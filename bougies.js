@@ -1,4 +1,5 @@
-/* Module G — Analyse de marché (phase 5) : lecture mécanique de la séquence de Juvince, à comparer avec sa préparation.
+/* (fichier renommé : les bloqueurs de publicité bloquent tout fichier appelé « analyse.js »)
+   Module G — Analyse de marché (phase 5) : lecture mécanique de la séquence de Juvince, à comparer avec sa préparation.
    BTC et or : Binance. EURUSD et GBPUSD : Kraken. AUDCAD et DXY : calculés à partir des paires de Kraken.
    NASDAQ : contrat qui suit l'indice (Hyperliquid). US30 et synthétiques : import des bougies (CSV).
    Deux modèles : 1.0 IRL → ERL et 1.1 BSL ↔ SSL, avec le même scénario d'exécution (exec.js). Aucun signal. */
