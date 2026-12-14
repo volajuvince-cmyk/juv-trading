@@ -6,7 +6,7 @@ self.addEventListener("fetch", (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== "GET" || u.origin !== location.origin) return; // rien d'externe n'est gardé ici
   e.respondWith(
-    fetch(e.request)
+    fetch(u.href, { cache: "no-cache" }) // toujours vérifier auprès du site : jamais un mélange de deux versions
       .then((r) => { if (r.ok) { const k = r.clone(); caches.open(C).then((c) => c.put(u.pathname, k)); } return r; })
       .catch(() => caches.open(C).then((c) => c.match(u.pathname)).then((r) => r || Response.error()))
   );

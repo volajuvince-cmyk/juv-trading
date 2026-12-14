@@ -318,7 +318,23 @@ function placeInd() {
   ind.style.transform = `translateX(${on.offsetLeft}px)`;
   if (first) { void ind.offsetWidth; ind.style.transition = ""; ind.dataset.ready = "1"; }
 }
+/* le navigateur peut garder une ancienne page avec du code neuf : on recharge tous les fichiers, une seule fois, sans toucher aux données */
+async function refreshApp() {
+  const files = [location.pathname, ...[...document.querySelectorAll("script[src], link[rel=stylesheet]")].map((e) => e.src || e.href).filter((u) => u.startsWith(location.origin))];
+  await Promise.all(files.map((u) => fetch(u, { cache: "reload" }).catch(() => {})));
+  location.reload();
+}
 function render(pop) {
+  try { draw(pop); sessionStorage.removeItem("juvheal"); }
+  catch (e) {
+    console.error(e);
+    if (!sessionStorage.getItem("juvheal")) { sessionStorage.setItem("juvheal", "1"); refreshApp(); return; }
+    const v = document.getElementById("view");
+    v.innerHTML = `<div class="card empty"><h2>Cette page n'a pas pu s'afficher</h2><p>Tes données sont intactes. Recharge l'application ; si ça continue, envoie-moi ce message :</p><p class="note">${esc(e.message || String(e))}</p><button class="btn red" id="healBtn">Recharger l'application</button></div>`;
+    document.getElementById("healBtn").addEventListener("click", refreshApp);
+  }
+}
+function draw(pop) {
   const id = current();
   const entering = id !== lastPage;
   lastPage = id;
