@@ -129,7 +129,7 @@ const CHECK = [
     id: "a", titre: "Avant · mes unités hautes", modele: true, items: [
       { id: "a1", t: "Ma préparation est relue : je connais mon scénario de la semaine et du jour", s: "Si je ne vois pas mon scénario se dessiner clairement, le marché n'est pas négociable aujourd'hui." },
       { id: "a2", t: "Le prix a atteint ma zone d'intérêt", s: "1.0 : la FVG Daily ou H1 (IRL). 1.1 : une liquidité H4 vient d'être prise (BSL ou SSL)." },
-      { id: "a3", t: "Ma prochaine liquidité est identifiée", s: "C'est mon objectif : ERL, BSL ou SSL." },
+      { id: "a3", t: "Ma prochaine liquidité est identifiée", s: "ERL, BSL ou SSL. Elle doit laisser la place à TP2 (2R)." },
     ],
   },
   {
@@ -145,7 +145,7 @@ const CHECK = [
   {
     id: "k", titre: "Risque et sortie · déjà décidés", items: [
       { id: "k1", t: "Lot 0,01 vérifié · 1 ou 2 trades maximum dans la journée" },
-      { id: "k2", t: "Stop loss derrière le dernier swing · objectif : la prochaine liquidité", s: "Breakeven prévu à 1R." },
+      { id: "k2", t: "Stop loss derrière le dernier swing · TP1 à 1R, TP2 à 2R", s: "TP1 atteint : je passe à BE et j'attends TP2." },
       { id: "k3", t: "Trade noté au journal avec capture et résultat en R" },
     ],
   },
@@ -168,7 +168,7 @@ function verdict() {
   const n = nChecked();
   if (CL.modele === "none") return { k: "stop", t: "Pas de trade sur cet actif aujourd'hui", s: "Ni FVG atteinte, ni liquidité H4 prise : aucun scénario de travail. Le marché n'est pas négociable pour moi aujourd'hui." };
   if (CL.blocked) return { k: "stop", t: "Pas de trade, on attend le prochain scénario", s: "Une case ne peut pas être cochée honnêtement. Si un seul élément manque, je me méfie du trade." };
-  if (n === TOTAL && CL.modele) return { k: "go", t: "Checklist complète : ta séquence 2.0 est respectée", s: "Toutes les cases sont cochées honnêtement. La décision reste la tienne : lot 0,01, stop derrière le dernier swing, objectif la prochaine liquidité." };
+  if (n === TOTAL && CL.modele) return { k: "go", t: "Checklist complète : ta séquence 2.0 est respectée", s: "Toutes les cases sont cochées honnêtement. La décision reste la tienne : lot 0,01, stop derrière le dernier swing, BE à TP1, sortie à TP2." };
   const reste = TOTAL - n + (CL.modele ? 0 : 1);
   return { k: "wait", t: "Pas encore : pas de trade tant qu'une case manque", s: `Il reste ${reste} élément${reste > 1 ? "s" : ""} à valider${CL.modele ? "" : ", dont ton modèle (1.0 ou 1.1)"}.` };
 }
@@ -202,7 +202,7 @@ function pageStrategie() {
   <div class="grid g4" style="margin-bottom:16px">
     <div class="card stat"><span class="lbl">Session</span><span class="big red">07h–10h</span><span class="sub">New York, heure de Toronto</span></div>
     <div class="card stat"><span class="lbl">Maximum</span><span class="big">2 trades</span><span class="sub">par jour · 2 pertes = journée fermée</span></div>
-    <div class="card stat"><span class="lbl">Objectif</span><span class="big sm">Prochaine liquidité</span><span class="sub">breakeven à 1R</span></div>
+    <div class="card stat"><span class="lbl">Objectif</span><span class="big">2R</span><span class="sub">TP1 à 1R : je passe à BE, puis TP2</span></div>
     <div class="card stat"><span class="lbl">Taille</span><span class="big">0,01</span><span class="sub">lot, pour le moment</span></div>
   </div>
 
@@ -215,7 +215,7 @@ function pageStrategie() {
     <div class="card-title"><h2>Mon seul scénario d'exécution</h2></div>
     <p>Quand le prix atteint ma zone d'intérêt, je n'entre pas : je descends en unité basse et j'attends ces 6 étapes, dans l'ordre.</p>
     <div class="seq two">${steps}</div>
-    <div class="rule" style="margin-top:14px">${svg("warn", "ic")}<div><b>Ensuite seulement :</b> j'entre à l'ouverture de la bougie suivante, stop loss derrière le dernier swing, objectif la prochaine liquidité. <b>Si un seul élément manque, je me méfie du trade.</b></div></div>
+    <div class="rule" style="margin-top:14px">${svg("warn", "ic")}<div><b>Ensuite seulement :</b> j'entre à l'ouverture de la bougie suivante, stop loss derrière le dernier swing, TP1 à 1R (je passe à BE), TP2 à 2R. <b>Si un seul élément manque, je me méfie du trade.</b></div></div>
   </section>
 
   <div class="grid g4" style="margin-bottom:16px">

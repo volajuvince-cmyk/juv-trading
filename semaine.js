@@ -2,7 +2,7 @@
    puis ses scénarios « si / alors ». Le DXY sert de boussole pour le forex et l'or. Aucun signal : c'est son analyse, rangée. */
 "use strict";
 
-const W = { week: null, m: null, step: "W", plan: false, busy: false };
+const W = { week: null, m: null, step: "W", plan: false, busy: false, view: "trace" };
 const WTF = [["W", "Weekly", "W"], ["D", "Daily", "D"], ["H4", "H4", "240"]];
 const WZONES = ["BISI", "SIBI", "Order block", "IFVG", "Aucune"];
 const WREACT = ["Pas encore touchée", "Réaction avec displacement", "Réaction sans displacement", "Cassée (IFVG)"];
@@ -65,29 +65,23 @@ function weekScenarios(wk, m) {
   };
 }
 
-/* ═════════ lecture automatique (or, BTC, EURUSD, GBPUSD) : remplit seulement les cases vides ═════════ */
-async function weekRead(wk, m) {
-  const bars = { W: await liveBars(m, "W"), D: await liveBars(m, "D"), H4: await liveBars(m, "H4") };
-  const w = JSON.parse(JSON.stringify(getWeek(wk, m))), px = bars.H4[bars.H4.length - 1].c;
-  const dec = mkOf(m).pip ? 5 : 2, r = (v) => (v == null ? "" : String(+v.toFixed(dec)));
+/* ═════════ lecture automatique : remplit seulement les cases vides, sauf s'il demande de tout remplacer ═════════ */
+async function weekRead(wk, m, force) {
+  const x = await readMarket(m), w = JSON.parse(JSON.stringify(getWeek(wk, m))), dec = mkOf(m).pip ? 5 : m === "DXY" ? 3 : 2, r = (v) => (v == null ? "" : String(+v.toFixed(dec)));
   let n = 0;
   WTF.forEach(([k]) => {
-    const B = closed(bars[k], k, (mkOf(m).auto || "").startsWith("binance")), s = structure(B, 3), leg = legInfo(s), d = s.st, at = atrArr(B), far = 6 * at[at.length - 1],
-      f = d ? pickFvg(fvgList(B).filter((x) => (d === 1 ? px - x.top : x.bot - px) <= far), d, px, leg) : null, z = (w[k] = w[k] || {});
-    const set = (key, v) => { if (v !== "" && v != null && !z[key]) { z[key] = v; n++; } };
+    const { d, f, leg, react, liq } = x.R[k];
+    if (force) w[k] = { note: (w[k] || {}).note, phase: (w[k] || {}).phase };
+    const z = (w[k] = w[k] || {}), set = (key, v) => { if (v !== "" && v != null && !z[key]) { z[key] = v; n++; } };
     set("biais", bTxt(d));
     if (f && !z.zone) {
       set("zone", d === 1 ? "BISI" : "SIBI"); set("bot", r(f.bot)); set("top", r(f.top));
-      if (leg) set("pos", f.ote ? "OTE" : (f.mid >= leg.eq ? "Premium" : "Discount"));
-      let strong = false, t0 = -1;
-      for (let i = f.iEnd + 1; i < B.length; i++) { if (t0 < 0 && (d === 1 ? B[i].l <= f.top : B[i].h >= f.bot)) t0 = i; if (t0 >= 0 && (B[i].c - B[i].o) * d >= at[i]) strong = true; }
-      set("react", t0 < 0 ? WREACT[0] : strong ? WREACT[1] : WREACT[2]);
+      if (leg) set("pos", f.ote ? "OTE" : f.mid >= leg.eq ? "Premium" : "Discount");
+      set("react", WREACT[react < 0 ? 0 : react ? 1 : 2]);
     }
-    const q = h4Liquidity(B, 3), lv = d === 1 ? q.bsl : d === -1 ? q.ssl : null;
-    if (lv && !z.liq) { z.liqT = d === 1 ? "BSL" : "SSL"; set("liq", r(lv)); }
+    if (liq && !z.liq) { z.liqT = d === 1 ? "BSL" : "SSL"; set("liq", r(liq)); }
   });
-  w._auto = true;
-  setWeek(wk, m, w);
+  if (n) { w._auto = true; setWeek(wk, m, w); }
   return n;
 }
 
@@ -131,7 +125,7 @@ function weekScForm(wk, m) {
     <p class="note" style="margin:0">La proposition reprend seulement tes biais, tes zones et tes niveaux. Corrige-la avec tes mots.</p>
     ${ta("a", "Scénario A · le principal", "Si… alors…")}
     <div class="row2"><label class="field"><span>Invalidation</span><input name="inval" value="${esc(s.inval || "")}" placeholder="ex. clôture H4 au-dessus de…"></label>
-    <label class="field"><span>Objectif : prochaine liquidité</span><input name="obj" value="${esc(s.obj || "")}" placeholder="ex. SSL Weekly…"></label></div>
+    <label class="field"><span>Liquidité visée</span><input name="obj" value="${esc(s.obj || "")}" placeholder="ex. SSL Weekly…"></label></div>
     ${ref ? "" : `<div class="field"><span>Modèle</span>${wSeg("modele", ["1.0", "1.1"], s.modele)}</div>`}
     ${ta("b", "Scénario B · si A est invalidé", "Si… alors…")}
     ${ta("c", "Quand je ne fais rien", "Entre ces deux niveaux, j'observe…", 2)}
@@ -172,11 +166,12 @@ function pageSemaine() {
   <p class="note" style="margin:6px 0 14px">${ready} marché${ready > 1 ? "s" : ""} sur ${WEEK_MARKETS.length} analysé${ready > 1 ? "s" : ""}.</p>
   <div class="wk-cards">${WEEK_MARKETS.map((x) => weekCard(wk, x)).join("")}</div>
 
-  <div class="sec-head" style="margin:22px 0 12px"><h2 style="margin:0">${esc(m)} <span class="note">${esc(k.nom)}</span></h2>
+  <div class="sec-head" style="margin:22px 0 12px"><h2 style="margin:0">${esc(m)} <span class="note wk-nm">${esc(k.nom)}</span></h2>
     ${k.auto ? `<button class="btn ghost" id="wkRead" ${W.busy ? "disabled" : ""}>${svg("analyse")}<span>${W.busy ? "Lecture en cours…" : "Lire le marché pour moi"}</span></button>` : ""}</div>
-  ${w._auto ? `<p class="note" style="color:var(--warn);margin-top:-4px">Des cases ont été remplies par la lecture automatique : vérifie-les sur ton graphique.${m === "XAUUSD" ? " Niveaux de l'or lus sur PAXG : environ 1 % d'écart possible avec ton XAUUSD." : ""}</p>` : ""}
+  ${w._auto ? `<p class="note" style="color:var(--warn);margin-top:-4px">Des cases ont été remplies par la lecture automatique : vérifie-les sur ton graphique.</p>` : ""}
   <div class="wk-work">
-    <div class="wk-left">${tvChart(m, iv, 460)}
+    <div class="wk-left">${k.auto ? `<div class="seg tr-seg"><button data-wv="trace" class="${W.view === "trace" ? "on" : ""}">Tracé</button><button data-wv="tv" class="${W.view === "tv" ? "on" : ""}">TradingView</button></div>` : `<p class="note" style="margin-top:0">Pas de bougies gratuites pour ${esc(m)} : l'application ne peut pas le lire ni tracer dessus. Analyse-le sur le graphique.</p>`}
+      ${k.auto && W.view === "trace" ? traceHtml(m, w) : tvChart(m, iv, 460)}
       ${bad.length ? `<div class="rule" style="margin-top:12px">${svg("warn", "ic")}<div>${bad.map(([d, q]) => `<b>${esc(dateFr(d))} : à éviter.</b> ${esc(q.reasons.find((r) => r.k === "bad").t)}`).join("<br>")}</div></div>` : ""}
       <section class="card" style="margin-top:12px"><h3>Annonces de la semaine</h3>${evs.length ? evs.map((e) => `<div class="ses-ev"><b>${esc(new Date(e.date + "T12:00:00Z").toLocaleDateString("fr-CA", { weekday: "short", timeZone: "UTC" }))} ${esc(e.time)}</b><span>${esc(e.title)}</span><em>${esc(e.cur || "USD")}</em></div>`).join("") : `<p class="note">Aucune annonce importante connue pour ce marché. Le calendrier de la semaine arrive le dimanche.</p>`}</section>
     </div>
@@ -195,13 +190,15 @@ function weekRefresh(view) {
   const nw = t.querySelector(".wk-work");
   if (!work || !nw) { render(); window.scrollTo(0, y); return; }
   const strip = (view.querySelector(".wk-cards") || {}).scrollLeft || 0;
-  const fr = work.querySelector("iframe"), nf = nw.querySelector("iframe");
-  if (fr.getAttribute("src") !== nf.getAttribute("src")) fr.setAttribute("src", nf.getAttribute("src"));
+  const left = work.querySelector(".wk-left"), nl = nw.querySelector(".wk-left"), fr = left.querySelector("iframe"), nf = nl.querySelector("iframe");
   [...view.children].forEach((c) => { if (c !== work) c.remove(); });
   [...t.children].forEach((c) => { if (c !== nw) view.insertBefore(c, work); });
-  const left = work.querySelector(".wk-left"), nl = nw.querySelector(".wk-left");
-  [...left.children].forEach((c) => { if (c !== fr) c.remove(); });
-  [...nl.children].forEach((c) => { if (c !== nf) left.appendChild(c); });
+  if (fr && nf) {
+    if (fr.getAttribute("src") !== nf.getAttribute("src")) fr.setAttribute("src", nf.getAttribute("src"));
+    [...left.children].forEach((c) => { if (c !== fr) c.remove(); });
+    let past = false;
+    [...nl.children].forEach((c) => { if (c === nf) past = true; else if (past) left.appendChild(c); else left.insertBefore(c, fr); });
+  } else left.replaceWith(nl);
   work.querySelector(".wk-form").replaceWith(nw.querySelector(".wk-form"));
   window.scrollTo(0, y);
   const ns = view.querySelector(".wk-cards"), act = ns.querySelector(".active");
@@ -224,12 +221,27 @@ BINDS.semaine = (view) => {
     if (i < 3) W.step = st[i + 1]; else if (nm) { W.m = nm; W.step = "W"; } else { W.plan = true; window.scrollTo(0, 0); }
     keep();
   });
-  q("#wkRead") && q("#wkRead").addEventListener("click", async () => {
-    W.busy = true; keep();
-    try { const n = await weekRead(wk, m); toast(n ? `${n} cases remplies. Vérifie-les sur ton graphique.` : "Tes cases étaient déjà remplies : rien n'a été changé.", 5000); }
-    catch (e) { toast("Lecture impossible : " + (e.message || e), 5000); }
-    W.busy = false; if (current() === "semaine") keep();
+  const redraw = () => { const v = document.querySelector("#view"); if (current() === "semaine" && !W.plan && v.querySelector(".wk-work")) weekRefresh(v); };
+  const lire = async (force) => {
+    W.busy = true; W.view = "trace"; if (W.step === "W" || W.step === "D") W.step = "H4"; // là où l'outil Long / Short est lisible
+    TR.err = null; delete TR.data[m]; keep();
+    try { const n = await weekRead(wk, m, force); toast(n ? `Tracé prêt, et ${n} cases remplies. Vérifie-les sur ton graphique.` : "Tracé prêt. Tes cases étaient déjà remplies : je n'ai rien changé.", 5000); }
+    catch (e) { TR.err = { m, t: e.message || String(e) }; }
+    W.busy = false; redraw();
+  };
+  q("#wkRead") && q("#wkRead").addEventListener("click", () => lire(false));
+  q("#trUse") && q("#trUse").addEventListener("click", () => { if (confirm("Remplacer tes biais, zones et niveaux par ceux de l'application ? Tes textes d'analyse restent.")) lire(true); });
+  q("#trRisk") && q("#trRisk").addEventListener("click", () => {
+    const P = TR.data[m].P, r = (v) => String(+v.toFixed(mkOf(m).pip ? 5 : 2)), t = TR.data[m].F.t1;
+    Object.assign(RK, { m, sens: P.d === 1 ? "Achat" : "Vente", en: r(P.en), sl: r(P.sl), tp: t ? r(t.p) : "" }); DB.set("riskForm", RK);
+    location.hash = "#checklist"; setTimeout(() => { const e = document.querySelector("[data-rkout]"); e && e.scrollIntoView({ block: "center" }); }, 500);
   });
+  q("#trRetry") && q("#trRetry").addEventListener("click", () => { TR.err = null; keep(); });
+  all("[data-wv]", (b) => b.addEventListener("click", () => { W.view = b.dataset.wv; keep(); }));
+  if (q("#trChart")) {
+    if (TR.data[m]) traceMount(m, W.step === "S" ? "H4" : W.step);
+    else if (!W.busy && !(TR.err && TR.err.m === m)) readMarket(m).catch((e) => { TR.err = { m, t: e.message || String(e) }; }).then(() => { if (W.m === m) redraw(); });
+  }
 
   // enregistrement automatique ; un choix redessine la page, le texte non (pour ne pas perdre le curseur)
   const bindForm = (f, write) => {

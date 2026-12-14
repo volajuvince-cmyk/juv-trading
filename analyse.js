@@ -1,5 +1,6 @@
 /* Module G — Analyse de marché (phase 5) : lecture mécanique de la séquence de Juvince, à comparer avec sa préparation.
-   BTC et or : API publique Binance. EURUSD et GBPUSD : API publique Kraken. Les autres : import des bougies (CSV).
+   BTC et or : Binance. EURUSD et GBPUSD : Kraken. AUDCAD et DXY : calculés à partir des paires de Kraken.
+   NASDAQ : contrat qui suit l'indice (Hyperliquid). US30 et synthétiques : import des bougies (CSV).
    Deux modèles : 1.0 IRL → ERL et 1.1 BSL ↔ SSL, avec le même scénario d'exécution (exec.js). Aucun signal. */
 "use strict";
 
@@ -18,23 +19,74 @@ async function binance(interval, limit, symbol = "BTCUSDT") {
   throw new Error("Binance ne répond pas (" + (last && last.message) + ")");
 }
 async function kraken(min, pair) {
-  const r = await fetch(`https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=${min}`);
-  if (!r.ok) throw new Error("Kraken ne répond pas (HTTP " + r.status + ")");
-  const j = await r.json();
-  if (j.error && j.error.length) throw new Error("Kraken : " + j.error[0]);
+  let j = null;
+  for (let a = 0; a < 4; a++) {
+    const r = await fetch(`https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=${min}`);
+    if (!r.ok) throw new Error("Kraken ne répond pas (HTTP " + r.status + ")");
+    j = await r.json();
+    if (!(j.error && j.error.length)) break;
+    if (a === 3 || !/Too many|limit/i.test(j.error[0])) throw new Error("Kraken : " + j.error[0]);
+    await new Promise((ok) => setTimeout(ok, 1500 * (a + 1))); // Kraken demande de ralentir
+  }
   const k = Object.keys(j.result).find((x) => x !== "last");
   return cleanFx(j.result[k].map((b) => ({ t: b[0] * 1000, o: +b[1], h: +b[2], l: +b[3], c: +b[4] })));
 }
 /* Kraken cote aussi le week-end et laisse parfois des mèches aberrantes : on garde les heures du vrai forex
    (dimanche 22 h → vendredi 22 h UTC) et on ramène une mèche démesurée à une taille plausible */
-function cleanFx(B) {
+/* mèche max = 1 fois la bougie médiane autour : réglage le plus proche des vraies bougies sur 2 ans (Yahoo) */
+function cleanFx(B, wick = 1) {
   const open = (b) => { const d = new Date(b.t), w = d.getUTCDay(), h = d.getUTCHours(); return !(w === 6 || (w === 5 && h >= 22) || (w === 0 && h < 22)); };
-  const O = B.filter(open), r = O.map((b) => b.h - b.l);
+  // une cotation folle (ex. USDCAD à 1,06 le 20/11/2026 sur Kraken) : la bougie est retirée
+  const mid = (l) => l.sort((x, y) => x - y)[l.length >> 1], rg = mid(B.map((b) => b.h - b.l));
+  const sane = (b, i, l) => { const m = mid(l.slice(Math.max(0, i - 5), i + 6).map((x) => x.c)); return Math.abs(b.c - m) < 8 * rg && Math.abs(b.o - m) < 8 * rg; };
+  const O = B.filter(open).filter(sane), r = O.map((b) => b.h - b.l);
   return O.map((b, i) => {
-    const near = r.slice(Math.max(0, i - 15), i + 16).sort((x, y) => x - y), lim = 5 * near[Math.floor(near.length / 2)], hi = Math.max(b.o, b.c), lo = Math.min(b.o, b.c);
+    const near = r.slice(Math.max(0, i - 15), i + 16).sort((x, y) => x - y), lim = wick * near[Math.floor(near.length / 2)], hi = Math.max(b.o, b.c), lo = Math.min(b.o, b.c);
     return { ...b, h: Math.min(b.h, hi + lim), l: Math.max(b.l, lo - lim) };
   });
 }
+/* contrat perpétuel qui suit le Nasdaq 100 ; il cote aussi la nuit et le week-end, on garde les heures du marché */
+async function hyper(iv, n, coin) {
+  const r = await fetch("https://api.hyperliquid.xyz/info", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "candleSnapshot", req: { coin, interval: iv, startTime: Date.now() - n * 1.5 * { "1d": 86400000, "4h": 14400000, "1h": 3600000, "15m": 900000, "5m": 300000 }[iv], endTime: Date.now() } }) });
+  if (!r.ok) throw new Error("source du NASDAQ indisponible (HTTP " + r.status + ")");
+  return cleanFx((await r.json()).map((b) => ({ t: b.t, o: +b.o, h: +b.h, l: +b.l, c: +b.c })), 5);
+}
+/* marchés calculés. DXY = formule officielle (6 devises) ; couronne suédoise : taux du jour de la BCE.
+   Hauts et bas estimés à mi-chemin des extrêmes possibles : vérifié sur 250 jours, écart médian ≈ 0,1 point de DXY */
+const CALC = {
+  DXY: { k: 50.14348112, w: { EURUSD: -0.576, USDJPY: 0.136, GBPUSD: -0.119, USDCAD: 0.091, USDCHF: 0.036 }, sek: 0.042 },
+  AUDCAD: { k: 1, w: { AUDUSD: 1, USDCAD: 1 } },
+};
+async function calcBars(id, min) {
+  const C = CALC[id], ps = Object.keys(C.w), maps = [];
+  // le yen est trop peu échangé sur Kraken sous le Daily : on le lit ailleurs
+  const ivH = { 240: "4h", 60: "1h", 15: "15m", 5: "5m" }[min];
+  for (const p of ps) maps.push(new Map((await (p === "USDJPY" && ivH ? once(`h|JPY|${min}`, () => hyper(ivH, 700, "xyz:JPY")) : once(`k|${p}|${min}`, () => kraken(min, p)))).map((b) => [b.t, b])));
+  let sek = null, days = [];
+  if (C.sek) {
+    sek = await once("sek", async () => { const r = await fetch(`https://api.frankfurter.dev/v1/${new Date(Date.now() - 1100 * 86400000).toISOString().slice(0, 10)}..?base=USD&symbols=SEK`); if (!r.ok) throw new Error("taux de la couronne suédoise indisponible"); return (await r.json()).rates; });
+    days = Object.keys(sek).sort();
+  }
+  let di = 0;
+  return [...maps[0].keys()].sort((a, b) => a - b).map((t) => {
+    const bs = maps.map((x) => x.get(t)); if (bs.some((b) => !b)) return null;
+    let k = C.k;
+    if (sek) { const d = new Date(t).toISOString().slice(0, 10); while (di + 1 < days.length && days[di + 1] <= d) di++; k *= Math.pow(sek[days[di]].SEK, C.sek); }
+    const f = (g) => bs.reduce((a, b, i) => a * Math.pow(g(b, C.w[ps[i]]), C.w[ps[i]]), k), o = f((b) => b.o), c = f((b) => b.c), hi = Math.max(o, c), lo = Math.min(o, c);
+    return { t, o, c, h: (hi + f((b, w) => (w > 0 ? b.h : b.l))) / 2, l: (lo + f((b, w) => (w > 0 ? b.l : b.h))) / 2 };
+  }).filter(Boolean);
+}
+/* même demande dans les 2 minutes = même réponse */
+const ONCE = {};
+function once(key, get) {
+  const o = ONCE[key];
+  if (o && Date.now() - o.at < 120000) return o.p;
+  const p = get(); ONCE[key] = { at: Date.now(), p };
+  p.catch(() => { delete ONCE[key]; });
+  return p;
+}
+/* d'où viennent les bougies, en une phrase */
+const liveNote = (m) => ({ XAUUSD: "Or lu sur PAXG, un jeton adossé à l'or : jusqu'à 1 % d'écart avec ton XAUUSD.", BTC: "Bougies de Binance.", DXY: "DXY calculé avec sa formule officielle : jusqu'à 0,5 point d'écart avec TradingView.", AUDCAD: "AUDCAD calculé avec AUDUSD et USDCAD : une vingtaine de pips d'écart possibles.", NASDAQ: "NASDAQ lu sur un contrat qui suit l'indice : les niveaux peuvent différer de ton courtier." }[m] || "Bougies de Kraken : quelques pips d'écart possibles avec ton courtier.");
 /* semaines du lundi au vendredi, à partir du Daily */
 function weeksFrom(D) {
   const out = [];
@@ -50,9 +102,12 @@ const TF_MS = { W: 5 * 86400000, D: 86400000, H4: 14400000, H1: 3600000, M15: 90
 const closed = (B, tf, src7 = false) => B.filter((b) => b.t + (tf === "W" && src7 ? 7 * 86400000 : TF_MS[tf]) <= Date.now());
 /* bougies en direct d'un marché à lecture automatique ; la dernière peut être en cours */
 function liveBars(market, tf) {
-  const [src, sym] = (mkOf(market).auto || "").split(":"), iv = LIVE_IV[tf];
-  if (src === "binance") return binance(iv[0], iv[2], sym);
-  if (src === "kraken") return tf === "W" ? kraken(1440, sym).then(weeksFrom) : kraken(iv[1], sym);
+  const [src, ...rest] = (mkOf(market).auto || "").split(":"), sym = rest.join(":"), iv = LIVE_IV[tf];
+  if (src === "binance") return once(`b|${sym}|${tf}`, () => binance(iv[0], iv[2], sym));
+  if (src && tf === "W") return liveBars(market, "D").then(weeksFrom);
+  if (src === "kraken") return once(`k|${sym}|${iv[1]}`, () => kraken(iv[1], sym));
+  if (src === "calc") return calcBars(sym, iv[1]);
+  if (src === "hl") return once(`h|${sym}|${tf}`, () => hyper(iv[0], tf === "D" ? 700 : iv[2], sym));
   return Promise.reject(new Error("pas de source automatique pour " + market));
 }
 const csvComplete = (market) => { const c = (DB.get("csv", {})[market]) || {}; return TFS.every(([k]) => c[k] && c[k].length >= 30); };
@@ -390,7 +445,7 @@ function pageAnalyse() {
       <button class="btn red" id="btnAnalyse" ${ready && !A.busy ? "" : "disabled"}>${svg("analyse")}<span>${A.busy ? "Analyse en cours…" : "Analyser"}</span></button>
     </div>
   </div>
-  <p class="note" style="margin:-6px 0 14px">${live && isGold ? "<b style='color:var(--warn)'>Or :</b> bougies PAXG/USDT (Binance), un jeton adossé à l'or physique. Les niveaux peuvent différer d'environ 1 % de ton XAUUSD. Pour les niveaux exacts, importe tes bougies ci-dessous." : live ? `Bougies en direct de ${mkOf(A.market).auto.startsWith("kraken") ? "Kraken : quelques pips d'écart possibles avec ton courtier" : "Binance"}. Seules les bougies clôturées sont lues.` : ready ? `Bougies importées par toi (${esc(A.market)}). Pense à les mettre à jour avant chaque analyse.` : `<b style="color:var(--warn)">Pas de source automatique gratuite pour ${esc(A.market)}.</b> Analyse-le sur le graphique ci-dessous, ou importe tes bougies pour que l'application les lise.`}</p>
+  <p class="note" style="margin:-6px 0 14px">${live ? `${esc(liveNote(A.market))} Seules les bougies clôturées sont lues.${isGold ? " Pour les niveaux exacts, importe tes bougies ci-dessous." : ""}` : ready ? `Bougies importées par toi (${esc(A.market)}). Pense à les mettre à jour avant chaque analyse.` : `<b style="color:var(--warn)">Pas de source automatique gratuite pour ${esc(A.market)}.</b> Analyse-le sur le graphique ci-dessous, ou importe tes bougies pour que l'application les lise.`}</p>
   ${!r ? `<div style="margin-bottom:16px">${tvChart(A.market, A.modele === "1.1" ? "240" : "60")}</div>` : ""}
   ${A.err ? `<div class="verdict stop" style="margin-bottom:16px"><div class="vi">${svg("stop")}</div><div><div class="vt">Analyse impossible</div><div class="vs">${esc(A.err)}</div></div></div>` : ""}
   ${r ? `
@@ -405,7 +460,7 @@ function pageAnalyse() {
     <section class="card" style="margin-bottom:16px"><h2>Ta préparation à côté du verdict</h2>${compareRows(r)}</section>` : ""}
   <section class="card" style="margin-bottom:16px">
     <div class="sec-head"><h2 style="margin:0">Alerte de zone</h2><button class="btn ${DB.get("zoneAlertOn", false) ? "red" : "ghost"}" id="zoneAlert">${DB.get("zoneAlertOn", false) ? "Activée" : "Activer"}</button></div>
-    <p class="note" style="margin:8px 0 0">Les jours de ton plan, de 06h à 11h, l'application relit l'or, BTC, EURUSD et GBPUSD toutes les 10 minutes. Quand le prix arrive sur une zone, tu reçois « descends en M5 ». Ce n'est pas un signal : tes 6 étapes et ta checklist restent à faire. La page doit rester ouverte.</p>
+    <p class="note" style="margin:8px 0 0">Les jours de ton plan, de 06h à 11h, l'application relit tes marchés à lecture automatique toutes les 10 minutes. Quand le prix arrive sur une zone, tu reçois « descends en M5 ». Ce n'est pas un signal : tes 6 étapes et ta checklist restent à faire. La page doit rester ouverte.</p>
   </section>
   ${validationHtml()}
   ${noCsv ? "" : `

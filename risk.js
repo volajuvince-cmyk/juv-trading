@@ -1,4 +1,5 @@
-/* Calculateur de risque : entrée + stop + prochaine liquidité → R visé, breakeven à 1R, perte et gain en $ selon le lot.
+/* Calculateur de risque : entrée + stop → TP1 à 1R (stop à BE), TP2 à 2R, perte et gain en $ selon le lot.
+   La prochaine liquidité, si elle est remplie, sert à vérifier que TP2 est atteignable.
    La taille d'un lot dépend du courtier : elle est modifiable et gardée pour chaque marché. */
 "use strict";
 
@@ -18,7 +19,7 @@ function riskCalc(id) {
     <div class="row2">
       <label class="field"><span>Entrée</span><input type="number" step="any" inputmode="decimal" data-rk="en" value="${esc(RK.en)}" placeholder="prix"></label>
       <label class="field"><span>Stop loss</span><input type="number" step="any" inputmode="decimal" data-rk="sl" value="${esc(RK.sl)}" placeholder="derrière le dernier swing"></label>
-      <label class="field"><span>Prochaine liquidité</span><input type="number" step="any" inputmode="decimal" data-rk="tp" value="${esc(RK.tp)}" placeholder="ton objectif"></label>
+      <label class="field"><span>Prochaine liquidité</span><input type="number" step="any" inputmode="decimal" data-rk="tp" value="${esc(RK.tp)}" placeholder="pour vérifier TP2"></label>
       <label class="field"><span>Lot</span><input type="text" inputmode="decimal" data-rk="lot" value="${esc(RK.lot)}"></label>
     </div>
     <div class="risk-out" data-rkout></div>
@@ -37,11 +38,11 @@ function riskOut(root) {
   const dec = en < 10 ? 5 : 2;
   const risk = dist * c * (isNaN(lot) ? 0 : lot);
   const mk = mkOf(RK.m), cur = mk.u ? " " + mk.u : "", tp = n(RK.tp);
-  const okTp = !isNaN(tp) && (tp - en) * d > 0, rr = okTp ? Math.abs(tp - en) / dist : 2;
+  const okTp = !isNaN(tp) && (tp - en) * d > 0, rr = okTp ? Math.abs(tp - en) / dist : null;
   const pts = mk.pip ? [fmtNum(dist / mk.pip, 1), "pips"] : [fmtNum(dist, dec), "points"];
-  const tiles = [okTp ? ["Ton objectif", fmtNum(rr, 1) + " R", "jusqu'à la prochaine liquidité"] : ["Repère 2R", fmtNum(en + d * 2 * dist, dec), "entre ta prochaine liquidité"], ["Breakeven à 1R", fmtNum(en + d * dist, dec), "remonte ton stop ici"], ["Distance du stop", pts[0], pts[1]], ["Risque", isNaN(lot) ? "—" : fmtUSD(-risk) + cur, `au lot ${String(RK.lot).replace(".", ",")}`], [`Gain à ${fmtNum(rr, 1)} R`, isNaN(lot) ? "—" : fmtUSD(rr * risk) + cur, "si l'objectif est atteint"]];
+  const tiles = [["TP2 · 2R", fmtNum(en + d * 2 * dist, dec), "objectif final"], ["TP1 · 1R", fmtNum(en + d * dist, dec), "atteint : stop à l'entrée (BE)"], ["Distance du stop", pts[0], pts[1]], ["Risque", isNaN(lot) ? "—" : fmtUSD(-risk) + cur, `au lot ${String(RK.lot).replace(".", ",")}`], ["Gain à TP2", isNaN(lot) ? "—" : fmtUSD(2 * risk) + cur, "si TP2 est atteint"]];
   out.innerHTML = `<div class="risk-tiles">${tiles.map(([l, v, s], i) => `<div class="rtile ${i === 0 ? "hot" : ""}"><span class="lbl">${l}</span><b>${v}</b><small>${s}</small></div>`).join("")}</div>
-    ${!isNaN(tp) && !okTp ? `<div class="rule" style="margin-top:10px">${svg("warn", "ic")}<div>Ton objectif est du mauvais côté de l'entrée pour ${RK.sens === "Achat" ? "un achat" : "une vente"}.</div></div>` : okTp && rr < 2 ? `<div class="rule" style="margin-top:10px">${svg("warn", "ic")}<div>La prochaine liquidité est à <b>moins de 2R</b> : le trade rapporte peu pour le risque pris.</div></div>` : ""}
+    ${!isNaN(tp) && !okTp ? `<div class="rule" style="margin-top:10px">${svg("warn", "ic")}<div>Cette liquidité est du mauvais côté de l'entrée pour ${RK.sens === "Achat" ? "un achat" : "une vente"}.</div></div>` : okTp && rr < 2 ? `<div class="rule" style="margin-top:10px">${svg("warn", "ic")}<div>La prochaine liquidité est à ${fmtNum(rr, 1)}R, <b>avant TP2</b> : le prix peut s'y retourner.</div></div>` : ""}
     ${!isNaN(lot) && lot > 0.01 ? `<div class="rule" style="margin-top:10px">${svg("warn", "ic")}<div>Ton plan dit <b>lot 0,01 pour le moment</b>.</div></div>` : ""}`;
 }
 function bindRisk(root) {
