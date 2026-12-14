@@ -1,0 +1,17 @@
+# Seuls les fichiers de l'application sont publiés : tout est ignoré, sauf cette liste.
+*
+!.gitignore
+!README.md
+!index.html
+!manifest.json
+!styles.css
+!*.js
+!server.py
+!icons/
+!icons/*.png
+!.github/
+!.github/workflows/
+!.github/workflows/*.yml
+# données personnelles : jamais publiées
+donnees/
+sauvegardes/

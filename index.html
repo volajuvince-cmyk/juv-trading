@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Juv Trading</title>
+<meta name="theme-color" content="#070708">
+<meta name="description" content="Plateforme personnelle de préparation et de journal de trading.">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://api.github.com https://api.kraken.com https://data-api.binance.vision https://api.binance.com; frame-src https://s.tradingview.com https://www.tradingview.com https://www.tradingview-widget.com; object-src 'none'; base-uri 'none'; form-action 'self'">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Juv Trading">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="fx" aria-hidden="true"><span class="orb o1"></span><span class="orb o2"></span></div>
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <div>
+      <div class="brand-name">JUV <b>TRADING</b></div>
+      <div class="brand-sub" id="today">—</div>
+    </div>
+  </div>
+  <div class="top-right">
+    <a class="chip dq-chip" id="dqChip" href="#calendrier" hidden></a>
+    <span class="chip red day-chip" id="dayChip" hidden>JOURNÉE FERMÉE</span>
+    <button class="btn session-btn" id="btnSession" type="button" title="Mode session : tout ce qu'il te faut entre 07h et 10h">
+      <span class="sdot"></span><span>Session</span>
+    </button>
+    <div class="clock">
+      <div class="clock-time" id="clock">--:--</div>
+      <div class="clock-sub" id="session">heure de Toronto</div>
+    </div>
+    <a class="mini-check" href="#checklist" id="miniCheck" title="Checklist du trade en cours">
+      <svg viewBox="0 0 36 36" class="mini-ring"><circle cx="18" cy="18" r="15" class="ring-bg"/><circle cx="18" cy="18" r="15" class="ring-fg" id="miniRing"/></svg>
+      <span id="miniTxt">0/12</span>
+    </a>
+  </div>
+</header>
+
+<main id="view"></main>
+
+<nav class="tabs" aria-label="Modules"><span class="tab-ind" id="tabInd"></span><div class="tabs-row" id="tabs"></div></nav>
+
+<script src="store.js"></script>
+<script src="exec.js"></script>
+<script src="app.js"></script>
+<script src="journal.js"></script>
+<script src="stats.js"></script>
+<script src="prep.js"></script>
+<script src="semaine.js"></script>
+<script src="calendar.js"></script>
+<script src="dayrisk.js"></script>
+<script src="analyse.js"></script>
+<script src="risk.js"></script>
+<script src="session.js"></script>
+<script src="sync.js"></script>
+</body>
+</html>

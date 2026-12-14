@@ -1,0 +1,181 @@
+/* Stockage : données en localStorage, captures d'écran en IndexedDB. Rien n'est envoyé ailleurs, sauf vers TON dépôt
+   GitHub privé si tu actives la synchronisation (sync.js). */
+"use strict";
+
+/* Avec le serveur local (Lancer Juv Trading.bat) : les données vivent dans le dossier du projet (donnees/),
+   le navigateur n'en garde qu'une copie. Sans serveur (index.html ouvert directement) : tout reste dans le navigateur. */
+/* SERVED = la page vient du serveur de l'ordinateur ; sinon (GitHub Pages) tout vit dans le navigateur. Vérifié au démarrage. */
+let SERVED = /^https?:/.test(location.protocol) && !/\.github\.io$/.test(location.hostname);
+const SYNC = { timers: {}, ok: null, pending: 0 };
+function pushKey(k) {
+  clearTimeout(SYNC.timers[k]);
+  SYNC.timers[k] = setTimeout(async () => {
+    try {
+      const r = await fetch("/api/store/" + encodeURIComponent(k), { method: "PUT", headers: { "Content-Type": "application/json" }, body: localStorage.getItem("juv." + k) || "null" });
+      SYNC.ok = r.ok;
+    } catch (e) { SYNC.ok = false; }
+  }, 600);
+}
+const DB = {
+  get(k, def) { try { const v = JSON.parse(localStorage.getItem("juv." + k)); return v == null ? def : v; } catch (e) { return def; } },
+  set(k, v) {
+    try { localStorage.setItem("juv." + k, JSON.stringify(v)); }
+    catch (e) { if (!SERVED) { toast("Sauvegarde impossible : stockage du navigateur plein ou bloqué."); return false; } }
+    if (SERVED) pushKey(k);
+    if (typeof syncTouch === "function") syncTouch(k);
+    return true;
+  },
+  /* au démarrage : le dossier du projet fait foi ; ce qui n'existe que dans ce navigateur y est envoyé (migration) */
+  async boot() {
+    if (!SERVED) return;
+    try {
+      const r = await fetch("/api/store", { cache: "no-store" });
+      if (r.status === 404) { SERVED = false; return; } // hébergement en ligne : pas de serveur local
+      if (!r.ok) throw new Error();
+      const srv = await r.json();
+      SYNC.ok = true;
+      Object.entries(srv).forEach(([k, v]) => { try { localStorage.setItem("juv." + k, JSON.stringify(v)); } catch (e) { /* copie locale impossible */ } });
+      for (let i = 0; i < localStorage.length; i++) {
+        const full = localStorage.key(i);
+        if (full && full.startsWith("juv.") && !(full.slice(4) in srv)) pushKey(full.slice(4));
+      }
+    } catch (e) { SYNC.ok = false; }
+  },
+};
+
+/* ── captures (IndexedDB) ── */
+const IMG = (() => {
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open("juvTrading", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("images");
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const tx = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction("images", mode), s = t.objectStore("images");
+      const r = fn(s);
+      t.oncomplete = () => res(r && r.result);
+      t.onerror = () => rej(t.error);
+    });
+  };
+  const local = {
+    put: (id, data) => tx("readwrite", (s) => s.put(data, id)),
+    get: (id) => tx("readonly", (s) => s.get(id)),
+    del: (id) => tx("readwrite", (s) => s.delete(id)),
+  };
+  return {
+    // avec le serveur, la capture est aussi enregistrée en .jpg dans donnees/captures/ (visible depuis le téléphone)
+    put: async (id, data) => {
+      await local.put(id, data).catch(() => {});
+      if (SERVED) { const r = await fetch("/api/img/" + id, { method: "PUT", body: data }); if (!r.ok) throw new Error("capture non enregistrée"); }
+      if (typeof syncImgPut === "function") syncImgPut(id, data);
+    },
+    get: async (id) => {
+      const v = await local.get(id).catch(() => null);
+      if (v) return v;
+      if (!SERVED) { const g = typeof syncImgGet === "function" ? await syncImgGet(id) : null; if (g) local.put(id, g).catch(() => {}); return g; }
+      try { const r = await fetch("/api/img/" + id); if (!r.ok) return null; const t = await r.text(); local.put(id, t).catch(() => {}); return t; } catch (e) { return null; }
+    },
+    del: async (id) => { await local.del(id).catch(() => {}); if (SERVED) await fetch("/api/img/" + id, { method: "DELETE" }).catch(() => {}); },
+    all: async () => {
+      if (SERVED) { try { const r = await fetch("/api/img-all"); if (r.ok) return await r.json(); } catch (e) { /* on retombe sur le navigateur */ } }
+      const db = await open();
+      return new Promise((res, rej) => {
+        const out = {}, t = db.transaction("images"), s = t.objectStore("images");
+        const c = s.openCursor();
+        c.onsuccess = () => { const cur = c.result; if (cur) { out[cur.key] = cur.value; cur.continue(); } };
+        t.oncomplete = () => res(out);
+        t.onerror = () => rej(t.error);
+      });
+    },
+  };
+})();
+
+/* image → JPEG compressé (max 1600 px) pour garder la base légère */
+function fileToImage(file, max = 1600, q = 0.82) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => {
+      const im = new Image();
+      im.onload = () => {
+        const k = Math.min(1, max / Math.max(im.width, im.height));
+        const cv = document.createElement("canvas");
+        cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k);
+        cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
+        res(cv.toDataURL("image/jpeg", q));
+      };
+      im.onerror = () => rej(new Error("image illisible"));
+      im.src = fr.result;
+    };
+    fr.onerror = () => rej(fr.error);
+    fr.readAsDataURL(file);
+  });
+}
+
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtR = (r) => (r > 0 ? "+" : "") + (Math.round(r * 100) / 100).toString().replace(".", ",") + "R";
+const fmtUSD = (v) => (v < 0 ? "−" : "") + "$" + Math.abs(v).toFixed(2).replace(".", ",");
+const fmtNum = (v, d = 2) => (v == null || isNaN(v) ? "—" : Number(v).toLocaleString("fr-CA", { maximumFractionDigits: d, minimumFractionDigits: 0 }));
+
+/* date locale de Toronto au format AAAA-MM-JJ */
+function isoToday(offsetDays = 0) {
+  const d = new Date(Date.now() + offsetDays * 86400000);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+function dateFr(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString("fr-CA", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+}
+function weekdayOf(iso) { const [y, m, d] = iso.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d, 12)).getUTCDay(); }
+function mondayOf(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 12));
+  const wd = (dt.getUTCDay() + 6) % 7;
+  dt.setUTCDate(dt.getUTCDate() - wd);
+  return dt.toISOString().slice(0, 10);
+}
+function addDays(iso, n) { const [y, m, d] = iso.split("-").map(Number); const dt = new Date(Date.UTC(y, m - 1, d, 12)); dt.setUTCDate(dt.getUTCDate() + n); return dt.toISOString().slice(0, 10); }
+
+/* petit message en bas d'écran */
+function toast(msg, ms = 2600) {
+  let t = document.getElementById("toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove("show"), ms);
+}
+
+/* téléchargement d'un fichier généré (export) */
+function download(name, text, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+/* ═════════ LES MARCHÉS : une seule liste, utilisée partout ═════════
+   days : jours de trading · cur : devises dont les annonces comptent · tv : graphique · auto : lecture automatique possible
+   dxy : -1 = va normalement à l'inverse du dollar · ref : sert de boussole, ne se trade pas · u : devise du résultat */
+const MK = [
+  { id: "XAUUSD", nom: "Or", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:XAUUSD", auto: "binance:PAXGUSDT", dxy: -1, lot: 100, aide: "1 lot = 100 onces : 0,01 lot = 1 $ par dollar de mouvement" },
+  { id: "BTC", nom: "Bitcoin", days: [2, 3, 4], cur: ["USD"], tv: "CRYPTO:BTCUSD", auto: "binance:BTCUSDT", lot: 1, aide: "1 lot = 1 BTC chez la plupart des courtiers" },
+  { id: "DXY", nom: "Dollar", days: [], cur: ["USD"], tv: "CAPITALCOM:DXY", ref: true },
+  { id: "EURUSD", nom: "Euro / Dollar", days: [2, 3, 4], cur: ["EUR", "USD"], tv: "OANDA:EURUSD", auto: "kraken:EURUSD", dxy: -1, lot: 100000, aide: "1 lot = 100 000 € : 0,01 lot = 0,10 $ par pip", pip: 0.0001 },
+  { id: "GBPUSD", nom: "Livre / Dollar", days: [2, 3, 4], cur: ["GBP", "USD"], tv: "OANDA:GBPUSD", auto: "kraken:GBPUSD", dxy: -1, lot: 100000, aide: "1 lot = 100 000 £ : 0,01 lot = 0,10 $ par pip", pip: 0.0001 },
+  { id: "AUDCAD", nom: "Dollar australien / canadien", days: [2, 3, 4], cur: ["AUD", "CAD"], tv: "OANDA:AUDCAD", lot: 100000, aide: "1 lot = 100 000 AUD : 0,01 lot = 0,10 $ CAD par pip", pip: 0.0001, u: "CAD" },
+  { id: "NASDAQ", nom: "Nasdaq 100", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:NAS100USD", lot: 1, aide: "dépend du courtier (souvent 1 $ ou 20 $ par point pour 1 lot)" },
+  { id: "US30", nom: "Dow Jones", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:US30USD", lot: 1, aide: "dépend du courtier (souvent 1 $ ou 10 $ par point pour 1 lot)" },
+  { id: "V100 (2s)", nom: "Volatility 100", days: [6], cur: [], tv: "DERIV:VOLATILITY_100_INDEX", lot: 1, aide: "vérifie la taille de contrat sur Deriv", synth: true },
+  { id: "V25 (1s)", nom: "Volatility 25", days: [6], cur: [], tv: "DERIV:VOLATILITY_25_1S_INDEX", lot: 1, aide: "vérifie la taille de contrat sur Deriv", synth: true },
+];
+const mkOf = (id) => MK.find((m) => m.id === id) || { id, nom: id, days: [], cur: ["USD"], lot: 1 };
+const MARKETS = MK.filter((m) => !m.ref).map((m) => m.id);          // ceux qui se tradent
+const WEEK_MARKETS = MK.filter((m) => !m.synth).map((m) => m.id);   // ceux de la préparation de la semaine
+/* graphique TradingView intégré (officiel, gratuit) : interval = "W", "D", "240", "60", "15", "5" */
+const tvChart = (id, interval, h = 420) => `<iframe class="tvc" style="height:${h}px" title="Graphique ${esc(id)}" src="https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent(mkOf(id).tv)}&interval=${interval}&theme=dark&style=1&hideideas=1&timezone=America%2FToronto&locale=fr"></iframe>`;

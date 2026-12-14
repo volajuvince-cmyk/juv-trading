@@ -1,0 +1,17 @@
+{
+  "name": "Juv Trading",
+  "short_name": "Juv Trading",
+  "description": "Ma plateforme de trading : préparation, stratégie, checklist, journal, stats, annonces, analyse.",
+  "lang": "fr-CA",
+  "start_url": "./#preparation",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070708",
+  "theme_color": "#070708",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
