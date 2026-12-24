@@ -157,13 +157,14 @@ function etOne(e) {
 PAGES.etudes = () => { const e = ET.id && etGet(ET.id); if (!e) ET.id = null; return `<div id="et">${e ? etOne(e) : etList()}</div>`; };
 
 /* ── vidéos de l'étude ouverte ── */
-async function etPlayers(box) {
-  for (const p of box.querySelectorAll("[data-vid]")) {
+async function etPlayers(box, only) {
+  if (syncOn()) vsFar(60000).then(vsShow, (e) => { VS.err = /fetch/i.test(e.message) ? "pas de connexion" : e.message; vsShow(); });
+  for (const p of box.querySelectorAll(only ? `[data-vid="${CSS.escape(only)}"]` : "[data-vid]")) {
     const id = p.dataset.vid, e = etGet(ET.id), v = e && e.vids.find((x) => x.id === id), url = await vidUrl(id);
     if (!p.isConnected || !v) return;
-    const inf = `<div class="et-pi"><span>${[v.dur && vTime(v.dur), v.size && vSize(v.size)].filter(Boolean).join(" · ")}</span>${url ? `<a class="lnk" href="${esc(url)}" download="${esc(etName(e).replace(/[\\/:*?"<>|]/g, " "))}.${esc(v.ext)}">Télécharger</a>` : ""}<button type="button" class="btn ghost" data-vdel="${esc(id)}">Retirer la vidéo</button></div>`;
-    if (!url) { p.innerHTML = `<p>${SERVED && !VX.list ? "Vidéo introuvable ici. Relance l'application sur ton ordinateur, puis réessaie." : "Cette vidéo est sur l'appareil où tu l'as enregistrée ou ajoutée. Les notes et les résultats, eux, sont ici."}</p>${inf}`; continue; }
-    p.innerHTML = `<video controls playsinline preload="metadata" src="${esc(url)}"></video>${inf}`;
+    const inf = `<div class="et-pi"><span class="et-pt">${[v.dur && vTime(v.dur), v.size && vSize(v.size)].filter(Boolean).join(" · ")}</span>${url ? `<span data-vs="${esc(id)}" data-here="1"></span>` : ""}${url ? `<a class="lnk" href="${esc(url)}" download="${esc(etName(e).replace(/[\\/:*?"<>|]/g, " "))}.${esc(v.ext)}">Télécharger</a>` : ""}<button type="button" class="btn ghost" data-vdel="${esc(id)}">Retirer la vidéo</button></div>`;
+    if (!url) { p.innerHTML = `<p>${SERVED && !VX.list ? "Vidéo introuvable ici. Relance l'application sur ton ordinateur, puis réessaie." : ""}</p>${inf}`; const w = p.querySelector("p"); if (!w.textContent) { w.dataset.vs = id; w.dataset.here = "0"; vsShow(); } continue; }
+    p.innerHTML = `<video controls playsinline preload="metadata" src="${esc(url)}"></video>${inf}`; vsShow();
     const el = p.querySelector("video");
     el.addEventListener("loadedmetadata", () => vidFix(el), { once: true });
     el.addEventListener("error", () => { if (el.isConnected) el.outerHTML = `<p>Ce navigateur ne sait pas lire cette vidéo. Télécharge-la pour la regarder.</p>`; });
@@ -171,7 +172,7 @@ async function etPlayers(box) {
 }
 function etSeek(m) {
   const v = document.querySelector(`#et [data-vid="${CSS.escape(m.v)}"] video`);
-  if (!v) { toast("La vidéo n'est pas sur cet appareil."); return; }
+  if (!v) { toast("Ouvre d'abord la vidéo sur cet appareil."); return; }
   v.currentTime = m.t; v.play().catch(() => {}); v.scrollIntoView({ block: "center", behavior: "smooth" });
 }
 async function etDelete() {
@@ -220,7 +221,7 @@ BINDS.etudes = (view) => {
     else if (d.big) { const s = await IMG.get(d.big); if (s) etZoom(s); }
     else if (d.idel) { if (!confirm("Retirer cette capture ?")) return; await IMG.del(d.idel).catch(() => {}); up((e) => { e.imgs = e.imgs.filter((i) => i !== d.idel); }); etRefresh(); }
     else if (d.vdel) {
-      if (!confirm("Retirer cette vidéo ? Le fichier sera effacé. Ce n'est pas réversible.")) return;
+      if (!confirm(`Retirer cette vidéo ? ${syncOn() ? "Elle disparaît de cette étude sur tous tes appareils." : "Le fichier sera effacé."} Ce n'est pas réversible.`)) return;
       const v = b.closest("[data-vid]").querySelector("video"); if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
       if (!(await vidDel(d.vdel))) { toast("Vidéo non effacée. Réessaie dans un instant."); etRefresh(); return; }
       const x = etGet(ET.id).vids.find((q) => q.id === d.vdel); if (x && x.img) await IMG.del(x.img).catch(() => {});

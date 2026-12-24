@@ -1,6 +1,6 @@
 /* Vidéos d'étude : enregistrement de l'écran et rangement.
    Version ordinateur : le fichier va dans donnees/etudes/. En ligne ou sur téléphone : il reste dans ce navigateur.
-   Une vidéo n'est jamais envoyée ailleurs, même avec la synchronisation (trop lourde) : seules les notes voyagent. */
+   Avec la synchronisation, elle part aussi dans ton dépôt privé pour tes autres appareils (envoi.js). */
 "use strict";
 
 const VX = { list: null, urls: {}, rec: null };
@@ -66,6 +66,7 @@ async function vidUrl(id) {
 async function vidDel(id) {
   if (VX.urls[id]) { URL.revokeObjectURL(VX.urls[id]); delete VX.urls[id]; }
   await VDB.del(id).catch(() => {});
+  if (syncOn()) await vsFarDel(id);
   const l = await vidList();
   if (!l || !l[id]) return true;
   try { return (await fetch(`/api/video/${id}`, { method: "DELETE" })).ok; } catch (e) { return false; }

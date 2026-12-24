@@ -87,6 +87,7 @@ async function syncNow() {
   SY.busy = false;
   const st = document.getElementById("syncState"), si = document.getElementById("saveInfo");
   if (st) st.innerHTML = syncLabel(); else if (si && syncOn() && !SERVED) si.innerHTML = `Synchronisation : ${syncLabel()}.`;
+  if (!SY.err) vidSync(); // les vidéos suivent, sans retenir le reste
   if (SY.again) { SY.again = false; clearTimeout(SY.tm); SY.tm = setTimeout(syncNow, 1500); }
 }
 /* des données sont arrivées d'un autre appareil : on rafraîchit, sauf si tu es en train d'écrire */

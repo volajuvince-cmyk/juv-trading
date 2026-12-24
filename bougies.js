@@ -377,6 +377,7 @@ async function zoneWatch() {
   if (!SESSIONS.some((s) => t.mins >= s.a - 60 && t.mins < s.b)) return; // de 1 h avant chaque session jusqu'à sa fin
   const done = DB.get("zoneAlerted", {});
   for (const m of MK.filter((x) => x.auto).map((x) => x.id)) {
+    if (saOn(m)) continue; // déjà surveillé étape par étape
     if (!(TRADE_DAYS[m] || []).includes(t.wd)) continue;
     if (typeof dayQuality === "function" && dayQuality(isoToday(), m).k === "bad") continue; // jour à éviter : pas d'alerte
     if (getWeek(mondayOf(isoToday()), m).prio === "Écarté") continue;

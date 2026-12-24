@@ -110,7 +110,7 @@ function tcBeep() {
   } catch (e) { /* son indisponible */ }
 }
 /* le navigateur n'autorise le son qu'après un geste */
-document.addEventListener("pointerdown", () => { if (tcGet() || TC.open) try { tcAc = tcAc || new (window.AudioContext || window.webkitAudioContext)(); if (tcAc.state === "suspended") tcAc.resume(); } catch (e) { /* sans son */ } });
+document.addEventListener("pointerdown", (e) => { if (tcGet() || TC.open || saList().length || e.target.closest("[data-sa]")) try { tcAc = tcAc || new (window.AudioContext || window.webkitAudioContext)(); if (tcAc.state === "suspended") tcAc.resume(); } catch (e) { /* sans son */ } });
 
 /* où j'en suis, en une phrase tirée de mon plan */
 function tcState(l) {

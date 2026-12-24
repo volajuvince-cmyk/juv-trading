@@ -268,7 +268,7 @@ function bindCard(view, m) {
 function anTile(x) {
   const m = x.id, r = AN.res[m], n = r ? anStage(r) : 0;
   const st = AN.busy[m] ? "Lecture…" : AN.err[m] ? "Indisponible" : r && !x.prio && m !== A.market && anOld(m) ? "À relire" : r ? (r.zone ? `${n}/6 · ${r.dir === 1 ? "achats" : "ventes"}` : "Je passe") : anCan(m) ? "À lire" : "Graphique";
-  return `<button data-am="${esc(m)}" class="mt ${A.market === m ? "on" : ""} ${r && r.zone ? (r.dir === 1 ? "up" : "dn") : ""}" aria-pressed="${A.market === m}"><b>${esc(m)}${r && r.zone ? `<i>${r.dir === 1 ? "▲" : "▼"}</i>` : ""}</b><small>${st}</small><span class="mt-p">${AN_STEPS.map((_, i) => `<u class="${i < n ? "f" : ""}"></u>`).join("")}</span></button>`;
+  return `<button data-am="${esc(m)}" class="mt ${A.market === m ? "on" : ""} ${r && r.zone ? (r.dir === 1 ? "up" : "dn") : ""}" aria-pressed="${A.market === m}"><b>${esc(m)}${saOn(m) ? `<span class="sa-d" title="Alertes d'étape activées"></span>` : ""}${r && r.zone ? `<i>${r.dir === 1 ? "▲" : "▼"}</i>` : ""}</b><small>${st}</small><span class="mt-p">${AN_STEPS.map((_, i) => `<u class="${i < n ? "f" : ""}"></u>`).join("")}</span></button>`;
 }
 const anDet = (id, t, h) => `<details class="card" data-det="${id}" ${AN.open[id] ? "open" : ""}><summary>${t}</summary>${h}</details>`;
 function pageAnalyse() {
@@ -284,6 +284,7 @@ function pageAnalyse() {
   <div class="${r ? "anw" : ""}">
     ${anCard(m)}
     ${r ? `<section class="card an-s"><h2>Ma séquence</h2>${anPath(r)}${anMarks(r)}
+      ${saHtml(m)}
       <div class="actions"><a class="btn ${now.k === "go" ? "red" : ""}" href="#checklist">Ouvrir ma checklist</a><a class="btn ghost" href="#preparation">Ma journée</a></div></section>` : ""}
   </div>
   <div class="grid calt">
