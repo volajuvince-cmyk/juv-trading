@@ -60,7 +60,7 @@ function bindFiches(view) {
   nt.addEventListener("input", () => { CL.note = nt.value; saveCL(); const s = ficheSame(); sv.disabled = top.disabled = s; top.textContent = s ? "Enregistrée" : "Enregistrer"; sv.textContent = s ? "Enregistrée" : ficheNow() ? "Mettre à jour" : "Enregistrer ma checklist"; });
   sv.addEventListener("click", save);
   all("[data-fi]", (d) => d.addEventListener("toggle", () => { FI.open[d.dataset.fi] = d.open; }));
-  all("[data-ftr]", (b) => b.addEventListener("click", () => { J.view = "edit"; J.editId = b.dataset.ftr; J.pending = {}; location.hash = "#journal"; }));
+  all("[data-ftr]", (b) => b.addEventListener("click", () => { J.view = "show"; J.back = "list"; J.editId = b.dataset.ftr; location.hash = "#journal"; }));
   all("[data-fdel]", (b) => b.addEventListener("click", () => {
     if (!confirm("Supprimer définitivement cette checklist enregistrée ? Ce n'est pas réversible.")) return;
     const id = b.dataset.fdel;
