@@ -5,7 +5,7 @@
    Stratégie 3.0 : FVG H4 (sinon H1) dans la bonne zone Fibonacci, puis confirmation M30 / M15 (exec.js). Aucun signal. */
 "use strict";
 
-const A = { market: "BTC", busy: false, res: null, err: null, tf: "M15" };
+const A = { market: "XAUUSD", tf: "M15" }; // tf : unité des bougies importées
 const TFS = [["H4", "H4"], ["H1", "H1"], ["M15", "M15"]];
 const TRADE_DAYS = Object.fromEntries(MK.map((m) => [m.id, m.days]));
 
@@ -49,8 +49,8 @@ function cleanFx(B, wick = 1) {
 /* contrat perpétuel qui suit le Nasdaq 100 ; il cote aussi la nuit et le week-end, on garde les heures du marché */
 async function hyper(iv, n, coin) {
   const r = await fetch("https://api.hyperliquid.xyz/info", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "candleSnapshot", req: { coin, interval: iv, startTime: Date.now() - n * 1.5 * { "1d": 86400000, "4h": 14400000, "1h": 3600000, "15m": 900000, "5m": 300000 }[iv], endTime: Date.now() } }) });
-  if (!r.ok) throw new Error("source du NASDAQ indisponible (HTTP " + r.status + ")");
-  return cleanFx((await r.json()).map((b) => ({ t: b.t, o: +b.o, h: +b.h, l: +b.l, c: +b.c })), 5);
+  if (!r.ok) throw new Error("source des prix indisponible (HTTP " + r.status + ")");
+  return cleanFx((await r.json()).map((b) => ({ t: b.t, o: +b.o, h: +b.h, l: +b.l, c: +b.c })), /GOLD/.test(coin) ? 12 : 5); // l'or fait de vraies grandes mèches aux annonces
 }
 /* marchés calculés. DXY = formule officielle (6 devises) ; couronne suédoise : taux du jour de la BCE.
    Hauts et bas estimés à mi-chemin des extrêmes possibles : vérifié sur 250 jours, écart médian ≈ 0,1 point de DXY */
@@ -77,17 +77,19 @@ async function calcBars(id, min) {
     return { t, o, c, h: (hi + f((b, w) => (w > 0 ? b.h : b.l))) / 2, l: (lo + f((b, w) => (w > 0 ? b.l : b.h))) / 2 };
   }).filter(Boolean);
 }
-/* même demande dans les 2 minutes = même réponse */
+/* quart d'heure en cours, avec 4 s de marge pour que la bougie clôturée soit disponible */
+const m15Slot = (t) => Math.floor((t - 4000) / 900000);
+/* même demande dans les 2 minutes = même réponse, sauf si une bougie M15 a clôturé entre-temps */
 const ONCE = {};
 function once(key, get) {
   const o = ONCE[key];
-  if (o && Date.now() - o.at < 120000) return o.p;
+  if (o && Date.now() - o.at < 120000 && m15Slot(o.at) === m15Slot(Date.now())) return o.p;
   const p = get(); ONCE[key] = { at: Date.now(), p };
   p.catch(() => { delete ONCE[key]; });
   return p;
 }
 /* d'où viennent les bougies, en une phrase */
-const liveNote = (m) => ({ XAUUSD: "Or lu sur PAXG, un jeton adossé à l'or : jusqu'à 1 % d'écart avec ton XAUUSD.", BTC: "Bougies de Binance.", DXY: "DXY calculé avec sa formule officielle : jusqu'à 0,5 point d'écart avec TradingView.", AUDCAD: "AUDCAD calculé avec AUDUSD et USDCAD : une vingtaine de pips d'écart possibles.", NASDAQ: "NASDAQ lu sur un contrat qui suit l'indice : les niveaux peuvent différer de ton courtier." }[m] || "Bougies de Kraken : quelques pips d'écart possibles avec ton courtier.");
+const liveNote = (m) => ({ XAUUSD: "Or lu sur un contrat qui suit le prix de l'or : environ 1 à 2 $ d'écart avec OANDA.", BTC: "Bougies de Binance.", DXY: "DXY calculé avec sa formule officielle : jusqu'à 0,5 point d'écart avec TradingView.", AUDCAD: "AUDCAD calculé avec AUDUSD et USDCAD : une vingtaine de pips d'écart possibles.", NASDAQ: "NASDAQ lu sur un contrat qui suit l'indice : les niveaux peuvent différer de ton courtier." }[m] || "Bougies de Kraken : quelques pips d'écart possibles avec ton courtier.");
 /* semaines du lundi au vendredi, à partir du Daily */
 function weeksFrom(D) {
   const out = [];
@@ -98,13 +100,36 @@ function weeksFrom(D) {
   return out;
 }
 const LIVE_IV = { W: ["1w", 10080, 300], D: ["1d", 1440, 300], H4: ["4h", 240, 500], H1: ["1h", 60, 500], M15: ["15m", 15, 500], M5: ["5m", 5, 500] };
-const TF_MS = { W: 5 * 86400000, D: 86400000, H4: 14400000, H1: 3600000, M15: 900000, M5: 300000 };
+const TF_MS = { W: 5 * 86400000, D: 86400000, H4: 14400000, H1: 3600000, M30: 1800000, M15: 900000, M5: 300000 };
 /* seules les bougies clôturées sont lues */
 const closed = (B, tf, src7 = false) => B.filter((b) => b.t + (tf === "W" && src7 ? 7 * 86400000 : TF_MS[tf]) <= Date.now());
+/* bougies H4 découpées comme sur TradingView, à partir du H1 (a = heure de New York d'ouverture) */
+const NY_H = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", hourCycle: "h23" });
+function h4From(B, a) {
+  const out = [];
+  B.forEach((b) => {
+    const t = b.t - ((+NY_H.format(b.t) - a + 24) % 4) * 3600000, w = out[out.length - 1];
+    if (w && w.t === t) { w.h = Math.max(w.h, b.h); w.l = Math.min(w.l, b.l); w.c = b.c; } else out.push({ ...b, t });
+  });
+  return out.slice(1); // la première peut être incomplète
+}
+/* bougie M15 en cours : le prix du moment */
+async function liveTick(market) {
+  const [src, ...rest] = (mkOf(market).auto || "").split(":"), sym = rest.join(":");
+  if (src === "binance") return (await binance("15m", 1, sym)).pop();
+  if (src === "hl") {
+    const r = await fetch("https://api.hyperliquid.xyz/info", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "candleSnapshot", req: { coin: sym, interval: "15m", startTime: Date.now() - 900000, endTime: Date.now() } }) });
+    const b = r.ok && (await r.json()).pop(); return b ? { t: b.t, o: +b.o, h: +b.h, l: +b.l, c: +b.c } : null;
+  }
+  return (await liveBars(market, "M15")).slice(-1)[0];
+}
 /* bougies en direct d'un marché à lecture automatique ; la dernière peut être en cours */
 function liveBars(market, tf) {
   const [src, ...rest] = (mkOf(market).auto || "").split(":"), sym = rest.join(":"), iv = LIVE_IV[tf];
+  const h1All = () => (src === "hl" ? once(`h|${sym}|H1`, () => hyper("1h", 1500, sym)) : liveBars(market, "H1"));
   if (src === "binance") return once(`b|${sym}|${tf}`, () => binance(iv[0], iv[2], sym));
+  if (src && tf === "H4" && mkOf(market).h4 != null) return h1All().then((B) => h4From(B, mkOf(market).h4));
+  if (src === "hl" && tf === "H1") return h1All().then((B) => B.slice(-500));
   if (src && tf === "W") return liveBars(market, "D").then(weeksFrom);
   if (src === "kraken") return once(`k|${sym}|${iv[1]}`, () => kraken(iv[1], sym));
   if (src === "calc") return calcBars(sym, iv[1]);
@@ -114,7 +139,7 @@ function liveBars(market, tf) {
 const csvComplete = (market) => { const c = (DB.get("csv", {})[market]) || {}; return TFS.every(([k]) => c[k] && c[k].length >= 30); };
 const isLive = (market) => !!mkOf(market).auto && !(market === "XAUUSD" && csvComplete("XAUUSD"));
 async function loadBars(market) {
-  // or : tes bougies importées si elles sont complètes, sinon PAXG/USDT (or physique tokenisé)
+  // or : tes bougies importées si elles sont complètes, sinon le contrat qui suit l'or
   if (isLive(market)) {
     const all = [];
     for (const t of ["D", "H4", "H1", "M15"]) all.push(await liveBars(market, t)); // l'une après l'autre : Kraken limite les rafales
@@ -264,67 +289,28 @@ const overlap = (a, b) => a && b && a.top >= b.bot && a.bot <= b.top;
 
 /* ═════════ JUV STRATÉGIE 3.0 ═════════ */
 function analyse(data, market) {
-  const { D, H4, H1, M15, px } = data, S = { zone: [], exec: [], ctx: [] };
-  const step = (arr, ok, t, d) => arr.push({ ok, t, d });
-  const dec = mkOf(market).pip ? 5 : px < 10 ? 5 : px < 1000 ? 3 : 2, f = (v) => fmtNum(v, dec);
-  const dirTxt = (st) => (st === 1 ? "Haussier" : st === -1 ? "Baissier" : "Neutre"), fvgN = (d) => (d === 1 ? "haussière" : "baissière");
-
+  const { D, H4, H1, M15, px } = data, dec = mkOf(market).pip ? 5 : px < 10 ? 5 : px < 1000 ? 3 : 2;
   // 1 · tendance et zone
   const { a, b, z: zone, leg, dir } = trendZone(H4, H1, px);
-  [a, b].forEach((u) => {
-    if (u === b && a.f) return; // le H4 suffit
-    const g = u.f;
-    step(S.zone, !!g, `FVG ${u.tf}`, g ? `${g.dir === 1 ? "Haussière" : "Baissière"} ${f(g.bot)}–${f(g.top)} : je cherche des ${g.dir === 1 ? "achats" : "ventes"}.`
-      : u.bad ? `FVG ${fvgN(u.bad.dir)} ${f(u.bad.bot)}–${f(u.bad.top)}, mais elle est en ${u.bad.side.toLowerCase()} : pas valide.` : "Aucune FVG encore intacte dans le mouvement en cours.");
-  });
-  let where = null;
+  let where = null, legT = null;
   if (zone) {
-    const at = atrArr(H1), away = dir === -1 ? zone.bot - px : px - zone.top;
-    step(S.zone, true, "Fibonacci", `En ${zone.side.toLowerCase()} · 50 % à ${f(leg.eq)} (mouvement ${f(leg.lo)}–${f(leg.hi)})`);
+    const at = atrArr(H1), away = dir === -1 ? zone.bot - px : px - zone.top, u = a.f ? a : b;
     where = away <= 0 ? "Sur la zone" : away <= at[at.length - 1] ? "Proche" : "En cours";
-    step(S.zone, where === "Sur la zone", "Prix vers la zone", `${where} · prix ${f(px)}`);
+    legT = (a.f ? H4 : H1)[u.s.protI].t; // début du mouvement qui porte le Fibonacci
   }
-
-  // 2 · confirmation M30 / M15
-  let x = { n: 0, at: [], state: M15_STATES[0], tf: "M30" }, late = false;
-  if (zone) {
-    x = readExec(M15, dir, zone);
-    const hr = (t) => new Date(t).toLocaleString("fr-CA", { timeZone: "America/Toronto", weekday: "short", hour: "2-digit", minute: "2-digit" });
-    EXEC_STEPS.forEach(([t, d], i) => {
-      const q = x.at[i];
-      step(S.exec, !!q, `${i + 1}. ${t}`, q ? `${hr(q.t)}${q.lvl != null ? ` · niveau ${f(q.lvl)}` : ""}${q.z ? ` · ${q.conf === "Breaker" ? "breaker" : "FVG"} ${f(q.z.bot)}–${f(q.z.top)}` : ""}` : i === x.n ? x.note || "J'attends. " + d : d);
-    });
-    if (x.restart) step(S.exec, false, "Une cassure précédente a échoué", "Son stop a été touché : l'application lit une nouvelle séquence.");
-    if (x.n === 4) {
-      // l'entrée se fait à la clôture de cassure : deux bougies plus tard, c'est trop tard
-      late = Date.now() - x.at[3].t > 3 * TF_MS[x.tf];
-      step(S.exec, true, "Repères de ton plan", `Stop derrière le dernier swing ${f(x.ext)} · BE à 1R · objectif 1,5R. À vérifier toi-même sur ton graphique.`);
-    }
-  }
-
+  // 2 · confirmation M30 / M15 ; l'entrée se fait à la clôture de cassure : deux bougies plus tard, c'est trop tard
+  let x = zone ? readExec(M15, dir, zone) : { n: 0, at: [], state: M15_STATES[0], tf: "M30" };
+  // une cassure passée n'est plus une occasion : on relit tout de suite la séquence suivante
+  let past = null;
+  const old = () => x.n === 4 && Date.now() - x.at[3].t > 3 * TF_MS[x.tf];
+  for (let g = 0; g < 40 && old(); g++) { past = { t: x.at[3].t + TF_MS[x.tf], tf: x.tf, conf: x.conf }; x = readExec(M15, dir, { ...zone, tEnd: past.t }); }
+  const late = old();
   // 3 · contexte
   const t = torontoNow(), day = (TRADE_DAYS[market] || []).includes(t.wd), ses = sessionAt(t.mins);
   const dq = typeof dayQuality === "function" ? dayQuality(isoToday(), market) : { k: "ok", reasons: [] };
-  step(S.ctx, dq.k === "ok", "Qualité du jour", dq.k === "ok" ? "Bon jour : rien de particulier." : `${dq.label} : ${dq.reasons.map((r) => r.t).join(" ")}`);
-  step(S.ctx, day && !!ses, "Session", !day ? "Pas un jour de trading de ton plan pour ce marché." : ses ? `${ses.id} en cours.` : `Hors session. Tes sessions : ${SES_TXT}.`);
-  const q4 = h4Liquidity(H4), obj = dir === 1 ? q4.bsl : dir === -1 ? q4.ssl : null;
-  if (dir) step(S.ctx, obj != null, "Prochaine liquidité H4", obj != null ? `${f(obj)} · distance ${f(Math.abs(obj - px))}` : "Aucune liquidité intacte repérée dans ce sens.");
-  const bias = D ? structure(D, 3).st : 0;
-  if (D) step(S.ctx, true, "Daily (facultatif)", `${dirTxt(bias)}${dir && bias ? (bias === dir ? " : même sens que ta FVG." : " : sens contraire à ta FVG. Ta règle reste la FVG H4 / H1.") : "."}`);
-
-  const why = []; let k = "form";
-  if (dq.k === "bad") { k = "none"; why.push(`Jour à éviter : ${dq.reasons.filter((r) => r.k === "bad").map((r) => r.t).join(" ")}`); }
-  else if (!zone) { k = "none"; why.push("Pas de FVG H4 ni H1 valable dans la bonne zone Fibonacci : je passe."); }
-  else {
-    if (!x.n) why.push("Le prix n'est pas encore arrivé dans la FVG.");
-    else if (x.n < 4) why.push(`Étape ${x.n}/4. Prochaine : « ${EXEC_STEPS[x.n][0]} ».`);
-    else if (late) why.push("La cassure est déjà passée : je ne cours pas après le prix.");
-    if (!day) why.push(mkOf(market).ref ? "Le DXY est ta boussole, tu ne le trades pas." : "Pas un jour de trading de ton plan pour ce marché.");
-    else if (!ses) why.push("Hors de tes sessions.");
-    if (dq.k === "warn") why.push("Prudence ce jour-là (voir « Qualité du jour »).");
-    if (!why.length) k = "aplus";
-  }
-  return { ltf: x.tf, bias, dir, zone, leg, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, S, k, why, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t };
+  const q4 = h4Liquidity(H4), liq = dir === 1 ? q4.bsl : dir === -1 ? q4.ssl : null, bias = D ? structure(D, 3).st : 0;
+  const k = dq.k === "bad" || !zone ? "none" : x.n === 4 && !late && day && ses && dq.k !== "warn" ? "aplus" : "form";
+  return { ltf: x.tf, bias, dir, zone, leg, legT, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, k, x, past, a, b, late, day, ses, dq, liq, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t, data: { H4, H1, M15 } };
 }
 
 /* ═════════ affichage ═════════ */
@@ -372,9 +358,7 @@ function validationHtml() {
   const tot = rows.reduce((s, r) => s + r.n, 0), okN = rows.reduce((s, r) => s + r.ok, 0);
   const pct = tot ? Math.round((okN / tot) * 100) : 0;
   const per = (name) => { const c = rows.flatMap((r) => r.cmp.filter((x) => x[0] === name)); return c.length ? Math.round((c.filter((x) => x[3]).length / c.length) * 100) + " %" : "—"; };
-  return `<section class="card" style="margin-bottom:16px">
-    <h2>Validation : toi contre l'application</h2>
-    <p class="note" style="margin-top:-6px">Chaque jour où tu remplis ta préparation à la main et où l'Analyse tourne, la plateforme compare les deux. Objectif du brief : 5 à 10 journées avant de te fier au verdict.</p>
+  return `<p class="note">Chaque jour où tu remplis ta préparation à la main et où l'Analyse tourne, la plateforme compare les deux. Objectif du brief : 5 à 10 journées avant de te fier au verdict.</p>
     <div class="grid g4" style="margin:12px 0">
       <div class="stat"><span class="lbl">Journées comparées</span><span class="big ${days >= 5 ? "" : "red"}">${days}</span><span class="sub">${days >= 10 ? "validation complète" : days >= 5 ? "minimum atteint" : `encore ${5 - days} au minimum`}</span></div>
       <div class="stat"><span class="lbl">Accord global</span><span class="big">${tot ? pct + " %" : "—"}</span><span class="sub">${okN} sur ${tot} éléments</span></div>
@@ -383,8 +367,7 @@ function validationHtml() {
     </div>
     ${rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Jour</th><th>Marché</th><th>Tendance</th><th>Fibonacci</th><th>Zone</th><th>Confirmation</th><th>Accord</th></tr></thead><tbody>
       ${rows.slice(0, 20).map((r) => { const g = (n) => { const c = r.cmp.find((x) => x[0] === n); return c ? (c[3] ? '<span class="pos">✓</span>' : `<span class="neg" title="toi : ${esc(c[1])} · app : ${esc(c[2])}">≠</span>`) : "—"; }; return `<tr><td>${esc(dateFr(r.d))}</td><td>${esc(r.m)}</td><td>${g("Tendance (FVG)")}</td><td>${g("Fibonacci")}</td><td>${g("Zone (prix)")}</td><td>${g("Confirmation")}</td><td>${Math.round((r.ok / r.n) * 100)} %</td></tr>`; }).join("")}
-    </tbody></table></div>${pct && tot >= 15 && pct < 70 ? `<div class="rule" style="margin-top:12px">${svg("warn", "ic")}<div>Accord sous 70 % : la logique de l'application doit être corrigée avant de t'y fier (jamais ta stratégie). Montre-moi les jours en écart.</div></div>` : ""}` : `<p>Pas encore de journée comparée. Remplis ta préparation à la main le matin, puis lance l'Analyse du même marché.</p>`}
-  </section>`;
+    </tbody></table></div>${pct && tot >= 15 && pct < 70 ? `<div class="rule" style="margin-top:12px">${svg("warn", "ic")}<div>Accord sous 70 % : la logique de l'application doit être corrigée avant de t'y fier (jamais ta stratégie). Montre-moi les jours en écart.</div></div>` : ""}` : `<p>Pas encore de journée comparée. Remplis ta préparation à la main le matin, puis ouvre l'Analyse du même marché.</p>`}`;
 }
 
 /* ═════════ alerte de zone : le prix arrive sur la zone d'attaque (marchés à lecture automatique, page ouverte) ═════════ */
@@ -412,87 +395,3 @@ async function zoneWatch() {
   DB.set("zoneAlerted", Object.fromEntries(keys.map((k) => [k, done[k]])));
 }
 document.addEventListener("juv:ready", () => { setTimeout(zoneWatch, 8000); setInterval(zoneWatch, 10 * 60000); });
-
-function pageAnalyse() {
-  const live = isLive(A.market), isGold = A.market === "XAUUSD", noCsv = live && !isGold;
-  const cs = noCsv ? null : csvStatus(A.market);
-  const ready = live || cs.every((x) => x.count >= 30);
-  const r = A.res && A.res.market === A.market ? A.res.r : null;
-  const vMap = { aplus: ["go", "Ta confirmation est là", "Lecture mécanique. Ce n'est pas une autorisation de trader : ta checklist reste obligatoire."], form: ["wait", "Scénario en formation", "Un élément manque, je me méfie."], none: ["stop", "Pas de trade", "Selon tes règles :"] };
-  const stepsHtml = (arr) => arr.map((s) => `<div class="astep ${s.ok ? "ok" : "no"}"><span class="adot">${s.ok ? "✓" : "✕"}</span><div><b>${s.t}</b><div class="note">${esc(s.d)}</div></div></div>`).join("");
-  return `
-  ${pageHead("Analyse", "Lecture du marché", "L'application lit les bougies avec ta stratégie 3.0, étape par étape. Compare-la avec ta propre préparation.")}
-  <div class="toolbar" style="margin-bottom:16px">
-    <div class="seg wrap">${MK.map((x) => x.id).map((m) => `<button data-am="${esc(m)}" class="${A.market === m ? "on" : ""}">${esc(m)}</button>`).join("")}</div>
-    <div class="actions">
-      <button class="btn red" id="btnAnalyse" ${ready && !A.busy ? "" : "disabled"}>${svg("analyse")}<span>${A.busy ? "Analyse en cours…" : "Analyser"}</span></button>
-    </div>
-  </div>
-  <p class="note" style="margin:-6px 0 14px">${live ? `${esc(liveNote(A.market))} Seules les bougies clôturées sont lues.${isGold ? " Pour les niveaux exacts, importe tes bougies ci-dessous." : ""}` : ready ? `Bougies importées par toi (${esc(A.market)}). Pense à les mettre à jour avant chaque analyse.` : `<b style="color:var(--warn)">Pas de source automatique gratuite pour ${esc(A.market)}.</b> Analyse-le sur le graphique ci-dessous, ou importe tes bougies pour que l'application les lise.`}</p>
-  ${!r ? `<div style="margin-bottom:16px">${tvChart(A.market, "240")}</div>` : ""}
-  ${A.err ? `<div class="verdict stop" style="margin-bottom:16px"><div class="vi">${svg("stop")}</div><div><div class="vt">Analyse impossible</div><div class="vs">${esc(A.err)}</div></div></div>` : ""}
-  ${r ? `
-    <div class="verdict ${vMap[r.k][0]}" style="margin-bottom:16px"><div class="vi">${svg(r.k === "aplus" ? "tick" : r.k === "none" ? "stop" : "wait")}</div>
-      <div><div class="vt">${vMap[r.k][1]} · ${esc(A.market)}</div><div class="vs">${vMap[r.k][2]} ${r.why.map(esc).join(" ")}</div>
-      <div class="note" style="margin-top:4px">${r.proxy ? "Source PAXG/USDT (proxy de l'or) · " : ""}Prix ${fmtNum(r.px, r.dec)} · dernière bougie M15 clôturée ${new Date(r.lastBar).toLocaleString("fr-CA", { timeZone: "America/Toronto", weekday: "short", hour: "2-digit", minute: "2-digit" })} (Toronto)</div></div></div>
-    <div class="grid g3" style="margin-bottom:16px">
-      <section class="card"><div class="card-title"><h2>Tendance et zone</h2></div>${stepsHtml(r.S.zone)}</section>
-      <section class="card"><div class="card-title"><h2>Confirmation ${r.ltf}</h2></div>${r.S.exec.length ? stepsHtml(r.S.exec) : '<p class="note">Pas de FVG valable en H4 ni en H1 : je ne descends pas.</p>'}</section>
-      <section class="card"><div class="card-title"><h2>Contexte</h2></div>${stepsHtml(r.S.ctx)}</section>
-    </div>
-    <section class="card" style="margin-bottom:16px"><h2>Ta préparation à côté du verdict</h2>${compareRows(r)}</section>` : ""}
-  <section class="card" style="margin-bottom:16px">
-    <div class="sec-head"><h2 style="margin:0">Alerte de zone</h2><button class="btn ${DB.get("zoneAlertOn", false) ? "red" : "ghost"}" id="zoneAlert">${DB.get("zoneAlertOn", false) ? "Activée" : "Activer"}</button></div>
-    <p class="note" style="margin:8px 0 0">Les jours de ton plan, d'une heure avant chaque session jusqu'à sa fin, l'application relit tes marchés à lecture automatique toutes les 10 minutes. Quand le prix arrive sur une zone, tu reçois « passe en M30 puis M15 ». Ce n'est pas un signal : ta confirmation et ta checklist restent à faire. La page doit rester ouverte.</p>
-  </section>
-  ${validationHtml()}
-  ${noCsv ? "" : `
-  <section class="card" style="margin-bottom:16px">
-    <h2>Importer les bougies · ${esc(A.market)}</h2>
-    <div class="csv-stat">${cs.map((x) => `<div class="chip ${x.count >= 30 ? "ok" : "red"}">${x.n} : ${x.count ? x.count + " bougies · dernière " + new Date(x.last).toLocaleDateString("fr-CA") : "aucune"}</div>`).join("")}</div>
-    <div class="fields" style="margin-top:12px">
-      <div class="field"><span>Unité de temps de ces bougies</span><div class="seg">${TFS.map(([k, n]) => `<button type="button" data-tf="${k}" class="${A.tf === k ? "on" : ""}">${n}</button>`).join("")}</div></div>
-      <label class="field"><span>Colle ici le CSV (colonnes : time, open, high, low, close), ou choisis un fichier</span><textarea id="csvTxt" rows="5" placeholder="time,open,high,low,close&#10;2026-11-24T14:00:00Z,44012.5,44120.0,43980.2,44101.7"></textarea></label>
-      <div class="actions"><button class="btn" id="csvSave">Enregistrer ces bougies ${A.tf}</button><label class="btn ghost">Choisir un fichier CSV<input type="file" accept=".csv,text/csv,text/plain" id="csvFile" hidden></label></div>
-      <p class="note">Depuis TradingView : menu du graphique → <b>Exporter les données du graphique</b>, une fois par unité (H4, H1, M15 ; le M30 est calculé). Seules des bougies clôturées doivent être dans le fichier.</p>
-    </div>
-  </section>`}
-  <section class="card">
-    <h2>Limites de ce module</h2>
-    <ul class="clean">
-      <li>L'application lit des bougies : elle ne voit pas le contexte et ne remplace pas ton jugement.</li>
-      <li>Elle ne donne <b>jamais</b> de probabilité de gain. Les étapes lues ici sont une lecture mécanique, pas une autorisation de trader : <a href="#checklist" class="lnk">ta checklist</a> reste obligatoire avant chaque trade.</li>
-      <li><b>Validation avant usage :</b> compare ses verdicts avec ta propre analyse sur 5 à 10 journées récentes. Si l'écart est trop grand, on corrige la logique de l'application, jamais ta stratégie.</li>
-    </ul>
-  </section>`;
-}
-
-BINDS.analyse = (view) => {
-  view.querySelectorAll("[data-am]").forEach((b) => b.addEventListener("click", () => { A.market = b.dataset.am; A.err = null; render(); }));
-  view.querySelectorAll("[data-tf]").forEach((b) => b.addEventListener("click", () => { A.tf = b.dataset.tf; render(); }));
-  const za = view.querySelector("#zoneAlert");
-  za && za.addEventListener("click", async () => {
-    const on = !DB.get("zoneAlertOn", false);
-    if (on && "Notification" in window && Notification.permission === "default") { try { await Notification.requestPermission(); } catch (e) { /* refusé */ } }
-    DB.set("zoneAlertOn", on);
-    toast(on ? "Alerte de zone activée (autour de tes sessions, page ouverte)." : "Alerte de zone désactivée.");
-    if (on) zoneWatch();
-    render();
-  });
-  const go = view.querySelector("#btnAnalyse");
-  go && go.addEventListener("click", async () => {
-    A.busy = true; A.err = null; render();
-    try { A.res = { market: A.market, r: await runAnalysis(A.market) }; }
-    catch (e) { A.err = e.message || String(e); }
-    A.busy = false; render();
-  });
-  const saveCsv = (txt) => {
-    const bars = parseCSV(txt);
-    if (bars.length < 30) { toast(`Seulement ${bars.length} bougie(s) lue(s) : il en faut au moins 30. Vérifie les colonnes time, open, high, low, close.`); return; }
-    const all = DB.get("csv", {}); all[A.market] = all[A.market] || {}; all[A.market][A.tf] = bars.slice(-600);
-    if (DB.set("csv", all)) { toast(`${bars.length} bougies ${A.tf} enregistrées pour ${A.market}.`); render(); }
-  };
-  const sv = view.querySelector("#csvSave"); sv && sv.addEventListener("click", () => saveCsv(view.querySelector("#csvTxt").value));
-  const cf = view.querySelector("#csvFile"); cf && cf.addEventListener("change", async () => { if (cf.files[0]) saveCsv(await cf.files[0].text()); });
-};
-PAGES.analyse = pageAnalyse;

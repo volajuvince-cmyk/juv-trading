@@ -283,7 +283,7 @@ function toCSV() {
   return "﻿" + [cols.map(q).join(";"), ...rows].join("\r\n");
 }
 async function exportAll() {
-  const keys = ["trades", "reviews", "monthReviews", "weeks", "prep", "events", "csv", "valid", "contracts", "riskDays"];
+  const keys = ["trades", "reviews", "monthReviews", "weeks", "prep", "events", "csv", "valid", "contracts", "riskDays", "checklists"];
   const data = { app: "Juv Trading", version: 2, exporte: new Date().toISOString(), images: await IMG.all().catch(() => ({})) };
   keys.forEach((k) => (data[k] = DB.get(k, null)));
   download(`juv-trading-sauvegarde-${isoToday()}.json`, JSON.stringify(data), "application/json");
@@ -301,6 +301,7 @@ async function importAll(file) {
   if (data.weeks) { const all = DB.get("weeks", {}); Object.entries(data.weeks).forEach(([w, v]) => (all[w] = Object.assign(all[w] || {}, v))); DB.set("weeks", all); }
   if (Array.isArray(data.riskDays)) { const rm = new Map(DB.get("riskDays", []).map((d) => [d.id, d])); data.riskDays.forEach((d) => rm.set(d.id, d)); DB.set("riskDays", [...rm.values()]); }
   ["reviews", "monthReviews", "prep", "valid", "contracts", "csv"].forEach((k) => { if (data[k]) DB.set(k, Object.assign(DB.get(k, {}), data[k])); });
+  if (Array.isArray(data.checklists)) { const cm = new Map(getFiches().map((c) => [c.id, c])); data.checklists.forEach((c) => cm.set(c.id, c)); DB.set("checklists", [...cm.values()]); }
   if (Array.isArray(data.events)) { const em = new Map(DB.get("events", []).map((e) => [e.id, e])); data.events.forEach((e) => em.set(e.id, e)); DB.set("events", [...em.values()]); }
   for (const [k, v] of Object.entries(data.images || {})) await IMG.put(k, v).catch(() => {});
   toast("Sauvegarde importée.");
@@ -459,7 +460,7 @@ BINDS.journal = (view) => {
     const list = getTrades().filter((x) => x.id !== rec.id); list.push(rec);
     if (setTrades(list)) {
       if (accView() !== "Tous" && accView() !== rec.compte) DB.set("compte", rec.compte); // le trade doit être visible dans la liste
-      if (!t) resetCL();
+      if (!t) { linkFiche(rec.id); resetCL(); }
       toast(t ? "Trade mis à jour." : "Trade ajouté au journal. Checklist remise à zéro pour le prochain.");
       J.view = "list"; J.pending = {}; J.forced = null; render(); window.scrollTo(0, 0);
     }

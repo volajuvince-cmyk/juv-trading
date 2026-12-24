@@ -288,13 +288,16 @@ function pageChecklist() {
       </div>
       <div class="actions">
         <button class="btn ${CL.blocked ? "" : "ghost"}" id="btnBlock">${svg("warn")}<span>${CL.blocked ? "Annuler : la case peut être cochée" : "Une case ne peut pas être cochée"}</span></button>
-        <button class="btn red" id="btnNew">Nouveau trade</button>
+        <button class="btn red" id="fiTop" ${ficheSame() ? "disabled" : ""}>${ficheSame() ? "Enregistrée" : "Enregistrer"}</button>
+        <button class="btn ghost" id="btnNew">Nouveau trade</button>
       </div>
       <p class="note" style="margin:0">${s.trading ? `Aujourd'hui : ${MARCHES[t.wd].join(", ")}. ${s.live ? `Session ${s.live.id} en cours.` : `Exécution seulement pendant mes sessions : ${SES_TXT}.`}` : "Aujourd'hui n'est pas un jour de trading de ton plan."}</p>
     </div>
   </div>
   <div style="margin-bottom:16px">${timeline()}</div>
   <div class="grid g2">${secs}</div>
+  ${ficheSaveHtml()}
+  ${fichesHtml()}
   <section class="card" style="margin-top:16px"><div class="card-title"><h2>Calculateur de risque</h2></div>${typeof riskCalc === "function" ? riskCalc("rkCheck") : ""}</section>`;
 }
 
@@ -368,8 +371,9 @@ function bindChecklist() {
   document.querySelectorAll("[data-modele]").forEach((b) => b.addEventListener("click", () => { CL.modele = CL.modele === b.dataset.modele ? null : b.dataset.modele; saveCL(); render(); }));
   document.getElementById("btnBlock").addEventListener("click", () => { CL.blocked = !CL.blocked; saveCL(); render(); });
   if (typeof bindRisk === "function") bindRisk(document.getElementById("rkCheck"));
+  bindFiches(document.getElementById("view"));
   document.getElementById("btnNew").addEventListener("click", () => {
-    if (nChecked() > 0 && !confirm("Remettre la checklist à zéro pour un nouveau trade ?")) return;
+    if (nChecked() > 0 && !confirm(ficheSame() ? "Commencer une nouvelle checklist ? Celle-ci reste dans tes checklists enregistrées." : "Cette checklist n'est pas enregistrée. La remettre à zéro quand même ?")) return;
     resetCL(); render();
   });
 }

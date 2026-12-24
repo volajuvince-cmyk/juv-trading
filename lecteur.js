@@ -1,0 +1,255 @@
+/* Page Analyse : la séquence de Juvince dans l'ordre (FVG H4/H1 → Fibonacci → prix dans la zone → liquidité → FVG contraire ou breaker → clôture),
+   dessinée sur le graphique. L'application lit, elle ne décide pas : ni signal, ni probabilité. */
+"use strict";
+
+const AN = { res: {}, err: {}, busy: {}, tf: null, chart: null, open: {} };
+const AN_STEPS = ["Ma FVG", "Fibonacci", "Prix dans ma zone", "Prise de liquidité", "FVG contraire ou breaker", "Clôture au-delà"];
+const anF = (r) => (v) => fmtNum(v, r.dec);
+const anHr = (t) => new Date(t).toLocaleString("fr-CA", { timeZone: "America/Toronto", weekday: "short", hour: "2-digit", minute: "2-digit" });
+const anHm = (t) => new Date(t).toLocaleTimeString("fr-CA", { timeZone: "America/Toronto", hour: "2-digit", minute: "2-digit" });
+const anClose = (r) => r.x.at[3].t + TF_MS[r.x.tf]; // heure de clôture de la bougie de cassure
+const anCan = (m) => isLive(m) || csvStatus(m).every((x) => x.count >= 30);
+
+/* où en est ta séquence : 0 à 6 étapes faites */
+function anStage(r) { return !r.zone ? 0 : 2 + r.x.n; }
+/* ce que tu fais maintenant, en une phrase */
+function anNow(r, m) {
+  const f = anF(r), z = r.zone, buy = r.dir === 1, x = r.x;
+  if (!z) {
+    const bad = r.a.bad || r.b.bad;
+    return { k: "stop", t: "Je passe", s: bad ? `La FVG ${bad.tf} est en ${bad.side.toLowerCase()} : mauvais côté du Fibonacci.` : "Aucune FVG intacte en H4 ni en H1." };
+  }
+  const zt = `${f(z.bot)} – ${f(z.top)}`;
+  if (x.n === 0) {
+    if (r.px <= z.top && r.px >= z.bot) return { k: "wait", t: "Le prix est dans ma zone", s: "Je passe en M30 et M15. J'attends la prise de liquidité." };
+    const edge = buy ? z.top : z.bot, pc = (Math.abs(r.px - edge) / r.px) * 100;
+    return { k: "wait", t: "J'attends le prix", s: (buy ? r.px < z.bot : r.px > z.top) ? `Il a dépassé ma zone. Si une bougie ${z.tf} clôture ${buy ? "sous" : "au-dessus de"} ${f(edge === z.top ? z.bot : z.top)}, elle n'est plus valable.` : `Il doit ${buy ? "descendre" : "monter"} jusqu'à ${f(edge)} (${fmtNum(pc, 2)} %).` };
+  }
+  if (x.n === 1) return { k: "wait", t: "J'attends la prise de liquidité", s: `Le prix a touché ma zone ${zt}. Je ne rentre pas encore.` };
+  if (x.n === 2) return { k: "wait", t: "Je trace la FVG contraire", s: "La liquidité est prise. Il manque la FVG contraire, ou le breaker." };
+  if (x.n === 3 && (buy ? r.px > x.at[2].z.top : r.px < x.at[2].z.bot)) return { k: "live", t: "Ça casse, j'attends la clôture", s: `Le prix est au-delà. La bougie ${x.tf} clôture à ${anHm(Math.ceil(Date.now() / TF_MS[x.tf]) * TF_MS[x.tf])}. Pas d'entrée avant.` };
+  if (x.n === 3) return { k: "wait", t: "J'attends la clôture", s: `Une bougie ${x.tf} doit clôturer ${buy ? "au-dessus de" : "sous"} ${f(buy ? x.at[2].z.top : x.at[2].z.bot)}. Une mèche ne compte pas.` };
+  if (mkOf(m).ref) return { k: "wait", t: "Séquence complète", s: "Le DXY est ma boussole : je ne le trade pas." };
+  if (r.late) return { k: "stop", t: "Trop tard, je ne cours pas après", s: `La cassure a clôturé ${anHr(anClose(r))}. J'attends une nouvelle séquence.` };
+  if (r.k === "aplus") return { k: "go", t: "Ma confirmation est là", s: `${x.conf} cassé en clôture ${x.tf}. Je passe par ma checklist avant tout.` };
+  return { k: "wait", t: "Séquence complète, mais hors plan", s: "Regarde le bandeau du jour : je ne prends pas ce trade." };
+}
+/* aujourd'hui, ai-je le droit de trader ce marché ? */
+function anDay(r, m) {
+  if (mkOf(m).ref) return "";
+  const tags = r.dq.reasons.map((q) => `<span class="chip ${q.k === "bad" ? "red" : "gold"}">${esc(q.s || q.t)}</span>`).join("");
+  const l = r.dq.k === "bad" ? ["bad", "Aujourd'hui, pas de trade"] : !r.day ? ["off", "Pas un jour de mon plan"] : !r.ses ? ["off", "Hors de mes sessions"] : r.dq.k === "warn" ? ["warn", "Prudence aujourd'hui"] : ["ok", `${r.ses.id} en cours`];
+  return `<div class="an-day d-${l[0]}"><b>${l[1]}</b>${tags}${r.dq.k === "bad" ? "<span>La lecture reste utile pour t'entraîner.</span>" : ""}</div>`;
+}
+
+/* règle du Fibonacci : discount en bas, premium en haut, ma zone et le prix dessus */
+function anFib(r) {
+  if (!r.leg) return "";
+  const f = anF(r), { lo, hi, eq } = r.leg, pc = (v) => Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100)), z = r.zone, buy = r.dir === 1;
+  const p = pc(r.px);
+  return `<div class="fb" role="img" aria-label="Fibonacci : zone en ${z.side}, prix à ${Math.round(p)} % du mouvement">
+    <div class="fb-px" style="left:${p}%"><span class="${p > 80 ? "r" : p < 20 ? "l" : ""}">Prix ${f(r.px)}</span></div>
+    <div class="fb-b"><i class="${buy ? "good" : ""}">Discount</i><i class="${buy ? "" : "good"}">Premium</i>
+      <u class="${buy ? "up" : "dn"}" style="left:${pc(z.bot)}%;width:${Math.max(1.5, pc(z.top) - pc(z.bot))}%"></u></div>
+    <div class="fb-l"><span>${f(lo)}</span><span>50 % · ${f(eq)}</span><span>${f(hi)}</span></div></div>`;
+}
+function anPath(r) {
+  const f = anF(r), n = anStage(r), x = r.x, z = r.zone, bad = r.a.bad || r.b.bad, buy = r.dir === 1;
+  const d = [
+    z ? `${z.tf} ${buy ? "haussière → achats" : "baissière → ventes"}<br>${f(z.bot)} – ${f(z.top)}${z.tf === "H1" ? "<br>Rien de valable en H4" : ""}` : bad ? `${bad.tf} ${f(bad.bot)} – ${f(bad.top)}` : "Aucune en H4 ni H1",
+    z ? `En ${z.side.toLowerCase()} : valable${z.bot < r.leg.eq && z.top > r.leg.eq ? "<br>Elle touche le 50 % : vérifie ton tracé" : ""}` : bad ? `En ${bad.side.toLowerCase()} : pas valable` : "",
+    x.n >= 1 ? anHr(x.at[0].t) : z ? (r.where === "En cours" ? "Pas encore" : r.where) : "",
+    x.n >= 2 ? `${f(x.at[1].lvl)}<br>${anHr(x.at[1].t)}` : "En M30 ou M15",
+    x.n >= 3 ? `${x.at[2].conf === "Breaker" ? "Breaker" : "FVG"} ${x.tf}<br>${f(x.at[2].z.bot)} – ${f(x.at[2].z.top)}` : "",
+    x.n >= 4 ? `${x.tf} · ${anHr(anClose(r))}` : "Une mèche ne compte pas",
+  ];
+  // sans zone valable, la séquence s'arrête : à la FVG s'il n'y en a pas, au Fibonacci si elle est du mauvais côté
+  const done = z ? n : bad ? 1 : 0;
+  return `<ol class="ap">${AN_STEPS.map((t, i) => `<li class="${i < done ? "ok" : i === done ? (z ? "cur" : "ko") : ""}"><i>${i < done ? "✓" : i === done && !z ? "✕" : i + 1}</i><div><b>${t}</b><small>${d[i]}</small></div></li>`).join("")}</ol>
+    ${r.past ? `<p class="note">Dernière cassure : ${anHr(r.past.t)} (${r.past.tf}), déjà passée. Je lis la séquence suivante.</p>` : ""}
+    ${x.restart ? `<p class="note">Une cassure précédente a échoué (stop touché) : c'est une nouvelle séquence.</p>` : ""}`;
+}
+/* repères : seulement ce qui sert à décider */
+function anMarks(r) {
+  const f = anF(r), c = [], x = r.x;
+  if (r.k === "aplus" && !mkOf(A.market).ref) { // pas de niveaux d'entrée quand le trade est hors plan
+    const en = x.open ? x.open.p : r.px, R = (x.ext - en) * -r.dir;
+    if (R > 0) c.push(["Entrée", f(en), ""], ["Stop", f(x.ext), "sl"], ["TP1 · BE", f(en + r.dir * PLAN.tp1 * R), "tp"], ["Objectif 1,5R", f(en + r.dir * PLAN.tp * R), "tp"]);
+  }
+  if (r.liq != null) c.push(["Prochaine liquidité H4", f(r.liq), ""]);
+  if (r.bias) c.push(["Daily (facultatif)", `${r.bias === 1 ? "Haussier" : "Baissier"}${r.dir ? (r.bias === r.dir ? ", même sens" : ", sens contraire") : ""}`, ""]);
+  return c.length ? `<div class="am">${c.map(([a, b, k]) => `<div class="${k}"><small>${a}</small><b>${b}</b></div>`).join("")}</div>` : "";
+}
+
+/* ═════════ graphique ═════════ */
+const AN_SHOW = { H4: 90, H1: 110, M30: 70, M15: 72 }, AN_AHEAD = 12;
+/* bougies clôturées, plus celle en cours reconstruite avec le M15 : le graphique finit toujours au prix du jour */
+function anBars(r, tf) {
+  const T = r.tick, C = r.data.M15, M = T && T.t > C[C.length - 1].t ? [...C, T] : C;
+  if (tf === "M15") return M;
+  const B = tf === "M30" ? m30From(C) : r.data[tf], end = B[B.length - 1].t + TF_MS[tf], w = M.filter((b) => b.t >= end);
+  if (!w.length || w[w.length - 1].t >= end + TF_MS[tf]) return B;
+  return [...B, { t: end, o: w[0].o, h: Math.max(...w.map((b) => b.h)), l: Math.min(...w.map((b) => b.l)), c: w[w.length - 1].c }];
+}
+const anTf = (r) => AN.tf || (r.x.n >= 1 ? r.x.tf : r.zone ? r.zone.tf : "H4");
+function anLayer(r, tf, B) {
+  let ch = null, se = null;
+  const f = anF(r), last = B.length - 1, z = r.zone, x = r.x, buy = r.dir === 1, big = tf === "H4" || tf === "H1", prices = [r.px];
+  const idx = (t) => { if (t <= B[0].t) return 0; let i = last; while (i > 0 && B[i].t > t) i--; return i; };
+  const boxes = [], lines = [], dots = [];
+  if (z) { boxes.push({ i: idx(z.tEnd - TF_MS[z.tf]), top: z.top, bot: z.bot, c: buy ? TR_COL.up : TR_COL.dn, n: `Ma FVG ${z.tf}` }); prices.push(z.top, z.bot); }
+  if (z && big) { const i = idx(r.legT); [[r.leg.eq, `50 % · ${f(r.leg.eq)}`, "#e4e4e7"], [r.leg.lo, "Bas du mouvement", TR_COL.liq], [r.leg.hi, "Haut du mouvement", TR_COL.liq]].forEach(([p, n, c]) => { lines.push({ i, p, n, c, d: p !== r.leg.eq }); prices.push(p); }); }
+  if (!big && x.n >= 2) { lines.push({ i: Math.max(0, idx(x.at[1].t) - 14), e: idx(x.at[1].t), p: x.at[1].lvl, n: "Liquidité prise", c: "#ffffff" }); prices.push(x.at[1].lvl); }
+  if (!big && x.n >= 3) {
+    const q = x.at[2]; boxes.push({ i: idx(q.t) - 2, e: x.n === 4 ? idx(x.at[3].t) : null, top: q.z.top, bot: q.z.bot, c: TR_COL.b, n: q.conf === "Breaker" ? "Breaker" : "FVG contraire" }); prices.push(q.z.top, q.z.bot);
+    if (x.n === 3) lines.push({ i: idx(q.t), p: buy ? q.z.top : q.z.bot, n: "Clôture attendue au-delà", c: TR_COL.b, d: true });
+  }
+  if (!big && x.n === 4) {
+    const k = idx(x.at[3].t); dots.push({ i: k, p: B[k].c, n: "Clôture : cassé", c: "#ffffff", s: buy ? 1 : -1 });
+    if (!r.late) { lines.push({ i: k, p: x.ext, n: `Stop ${f(x.ext)}`, c: TR_COL.dn, d: true }); prices.push(x.ext); }
+  }
+  const draw = (g, size) => {
+    const X = (i) => ch.timeScale().logicalToCoordinate(i), Y = (p) => se.priceToCoordinate(p), W = size.width, used = [];
+    g.font = "600 11px Inter, system-ui, sans-serif"; g.textBaseline = "middle";
+    const tag = (s, x0, y, c) => { const w = g.measureText(s).width + 10, a = Math.max(2, Math.min(W - w - 2, x0)); let yy = y; for (let k = 0; k < 8 && used.some((u) => Math.abs(u.y - yy) < 17 && a < u.a + u.w && a + w > u.a); k++) yy += 17; used.push({ a, w, y: yy }); g.fillStyle = "rgba(10,10,12,.88)"; g.fillRect(a, yy - 8, w, 16); g.fillStyle = c; g.fillText(s, a + 5, yy + 0.5); };
+    boxes.forEach((b) => { const a = X(b.i), y0 = Y(b.top), y1 = Y(b.bot), e = b.e != null ? X(b.e) : W + 4; if (a == null || y0 == null) return; g.globalAlpha = 0.22; g.fillStyle = b.c; g.fillRect(a, y0, e - a, Math.max(2, y1 - y0)); g.globalAlpha = 1; g.strokeStyle = b.c; g.lineWidth = 1; g.strokeRect(a, y0, e - a, Math.max(2, y1 - y0)); });
+    lines.forEach((l) => { const a = X(l.i), y = Y(l.p); if (y == null) return; g.setLineDash(l.d ? [5, 4] : []); g.strokeStyle = l.c; g.lineWidth = 1.3; g.beginPath(); g.moveTo(a, y); g.lineTo(l.e != null ? X(l.e) : W, y); g.stroke(); });
+    g.setLineDash([]);
+    dots.forEach((d) => { const a = X(d.i), y = Y(d.p); if (y == null) return; g.fillStyle = d.c; g.beginPath(); g.arc(a, y, 5, 0, 7); g.fill(); tag(d.n, a + 9, y, d.c); });
+    boxes.forEach((b) => tag(b.n, Math.max(4, X(b.i) + 3), (Y(b.top) + Y(b.bot)) / 2, b.c));
+    lines.forEach((l) => tag(l.n, Math.max(4, X(l.i) + 3), Y(l.p) - 11, l.c));
+  };
+  const view = { zOrder: () => "top", renderer: () => ({ draw: (t) => t.useMediaCoordinateSpace(({ context, mediaSize }) => { context.save(); draw(context, mediaSize); context.restore(); }) }) };
+  return { attached: (p) => { ch = p.chart; se = p.series; }, detached: () => {}, updateAllViews: () => {}, paneViews: () => [view], autoscaleInfo: () => ({ priceRange: { minValue: Math.min(...prices), maxValue: Math.max(...prices) } }) };
+}
+function anMount(r, tf) {
+  if (AN.chart) { AN.chart.remove(); AN.chart = null; }
+  const box = document.getElementById("anChart");
+  if (!box) return;
+  const L = LightweightCharts, seen = new Set(), B = anBars(r, tf).slice(-300).filter((b) => { const t = trTime(b.t, tf); if (seen.has(t)) return false; seen.add(t); return true; });
+  const key = A.market + "|" + tf;
+  const ch = L.createChart(box, { autoSize: true, layout: { background: { color: "transparent" }, textColor: "#a1a1aa", fontFamily: "Inter, system-ui, sans-serif" }, grid: { vertLines: { color: "rgba(255,255,255,.035)" }, horzLines: { color: "rgba(255,255,255,.035)" } }, rightPriceScale: { borderColor: "#33333a", scaleMargins: { top: 0.1, bottom: 0.08 } }, timeScale: { borderColor: "#33333a", timeVisible: true }, localization: { locale: "fr-CA" }, handleScroll: { vertTouchDrag: false } });
+  const se = ch.addSeries(L.CandlestickSeries, { upColor: "#26a69a", downColor: "#ef5350", wickUpColor: "#26a69a", wickDownColor: "#ef5350", borderVisible: false, priceFormat: { type: "price", precision: r.dec, minMove: 1 / 10 ** r.dec } });
+  const rows = B.map((b) => ({ time: trTime(b.t, tf), open: b.o, high: b.h, low: b.l, close: b.c })).sort((a, b) => a.time - b.time), end = rows[rows.length - 1].time;
+  for (let i = 1; i <= AN_AHEAD; i++) rows.push({ time: end + (i * TF_MS[tf]) / 1000 });
+  se.setData(rows); se.attachPrimitive(anLayer(r, tf, B));
+  const show = Math.round(AN_SHOW[tf] * (box.clientWidth < 480 ? 0.5 : 1));
+  ch.timeScale().setVisibleLogicalRange({ from: B.length - show, to: B.length + AN_AHEAD - 1 });
+  if (AN.zoom && AN.zoom.key === key) ch.timeScale().setVisibleLogicalRange(AN.zoom.r); // garde ton zoom
+  ch.timeScale().subscribeVisibleLogicalRangeChange((v) => { if (v && AN.chart === ch) AN.zoom = { key, r: v }; });
+  AN.chart = ch; AN.se = se;
+}
+
+/* ═════════ lecture : automatique à l'ouverture, puis à chaque clôture M15 ═════════ */
+const anMiss = (r) => r.live && r.lastBar < (m15Slot(Date.now()) - 1) * 900000 && Date.now() % 900000 < 180000 && Date.now() - r.at > 15000; // la bougie clôturée n'était pas encore servie
+const anOld = (m) => { const r = AN.res[m]; return !r || m15Slot(r.at.getTime()) !== m15Slot(Date.now()) || anMiss(r); };
+async function anRead(m) {
+  if (AN.busy[m] || !anCan(m)) return;
+  AN.busy[m] = true; delete AN.err[m]; if (!AN.res[m]) anPaint();
+  if (AN.res[m] && anMiss(AN.res[m])) Object.keys(ONCE).filter((k) => /\|(M15|15)$/.test(k)).forEach((k) => delete ONCE[k]);
+  try { AN.res[m] = await runAnalysis(m); } catch (e) { AN.err[m] = e.message || String(e); }
+  delete AN.busy[m]; anPaint();
+}
+/* le marché choisi d'abord, puis mes priorités, l'un après l'autre */
+async function anAuto() {
+  if (current() !== "analyse" || document.hidden) return;
+  for (const m of [A.market, ...MK.filter((x) => x.prio).map((x) => x.id)]) if (current() === "analyse" && anCan(m) && anOld(m) && !AN.err[m]) await anRead(m);
+}
+/* le prix en direct, toutes les 10 s : phrase, Fibonacci et dernière bougie bougent sans redessiner la page */
+async function anTick() {
+  const m = A.market, r = AN.res[m];
+  if (current() !== "analyse" || document.hidden || !r || !r.live || AN.busy[m]) return;
+  let b; try { b = await liveTick(m); } catch (e) { return; }
+  if (!b || r !== AN.res[m] || m !== A.market || current() !== "analyse") return;
+  if (b.t > r.lastBar) r.tick = b;
+  r.px = b.c; r.seen = Date.now();
+  const put = (s, h) => { const e = document.querySelector(s); if (e) e.outerHTML = h; };
+  put(".an-now", anNowHtml(r, m)); put(".fb", anFib(r));
+  if (AN.se && document.getElementById("anChart") && AN.tf !== "TV") {
+    const tf = anTf(r), l = anBars(r, tf).slice(-1)[0];
+    try { AN.se.update({ time: trTime(l.t, tf), open: l.o, high: l.h, low: l.l, close: l.c }, true); } catch (e) { /* redessiné à la prochaine clôture */ }
+  }
+}
+function anNowHtml(r, m) {
+  const now = anNow(r, m);
+  return `<section class="card an-now n-${now.k}"><div><small>${esc(m)} · ${fmtNum(r.px, r.dec)} · ${r.live ? "à " + new Date(r.seen || r.at).toLocaleTimeString("fr-CA", { timeZone: "America/Toronto" }) : "bougies importées"}</small><strong>${now.t}</strong><p>${now.s}</p></div>
+    <div class="an-n"><b>${anStage(r)}<span>/6</span></b><small>${r.zone ? (r.dir === 1 ? "achats" : "ventes") : "aucun sens"}</small></div></section>`;
+}
+/* redessine sans gêner : jamais pendant que tu écris */
+function anPaint() {
+  if (current() !== "analyse") return;
+  const a = document.activeElement; if (a && a.closest && a.closest("#view") && /TEXTAREA|INPUT/.test(a.tagName)) return;
+  const y = window.scrollY; render(); window.scrollTo(0, y);
+}
+
+/* ═════════ page ═════════ */
+function anTile(x) {
+  const m = x.id, r = AN.res[m], n = r ? anStage(r) : 0;
+  const st = AN.busy[m] ? "Lecture…" : AN.err[m] ? "Indisponible" : r && !x.prio && m !== A.market && anOld(m) ? "À relire" : r ? (r.zone ? `${n}/6 · ${r.dir === 1 ? "achats" : "ventes"}` : "Je passe") : anCan(m) ? "À lire" : "Graphique";
+  return `<button data-am="${esc(m)}" class="mt ${A.market === m ? "on" : ""} ${r && r.zone ? (r.dir === 1 ? "up" : "dn") : ""}" aria-pressed="${A.market === m}"><b>${esc(m)}${r && r.zone ? `<i>${r.dir === 1 ? "▲" : "▼"}</i>` : ""}</b><small>${st}</small><span class="mt-p">${AN_STEPS.map((_, i) => `<u class="${i < n ? "f" : ""}"></u>`).join("")}</span></button>`;
+}
+const anDet = (id, t, h) => `<details class="card" data-det="${id}" ${AN.open[id] ? "open" : ""}><summary>${t}</summary>${h}</details>`;
+function pageAnalyse() {
+  const m = A.market, r = AN.res[m], can = anCan(m), live = isLive(m), gold = m === "XAUUSD", csv = !live || gold, cs = csv ? csvStatus(m) : [];
+  const now = r && anNow(r, m), tv = !r || AN.tf === "TV", tf = r && !tv ? anTf(r) : null;
+  const zOn = DB.get("zoneAlertOn", false), zOk = zOn && notifPerm() === "granted";
+  return `
+  ${pageHead("Analyse", "Où en est ma séquence ?", "L'application lit les bougies avec ta stratégie. Toi, tu décides.", `<div class="actions"><button class="btn ghost" id="anGo" ${can && !AN.busy[m] ? "" : "disabled"}>${svg("refresh")}<span>${AN.busy[m] ? "Lecture…" : "Relire"}</span></button></div>`)}
+  <div class="mts">${[...MK].sort((a, b) => !!b.prio - !!a.prio || !!b.auto - !!a.auto || !!a.ref - !!b.ref).map(anTile).join("")}</div>
+  ${AN.err[m] ? `<div class="rule" style="margin-bottom:16px">${svg("warn", "ic")}<div><b>Lecture impossible.</b> ${esc(AN.err[m])}</div></div>` : ""}
+  ${r ? `${anDay(r, m)}
+  ${anNowHtml(r, m)}` : ""}
+  <div class="${r ? "anw" : ""}">
+    <section class="card an-c">
+      ${r ? `<div class="seg wrap an-tf" role="group" aria-label="Unité de temps">${["H4", "H1", "M30", "M15", "TV"].map((k) => `<button data-atf="${k}" class="${(tv ? "TV" : tf) === k ? "on" : ""}" aria-pressed="${(tv ? "TV" : tf) === k}">${k === "TV" ? "TradingView" : k}</button>`).join("")}</div>` : ""}
+      ${tv ? tvChart(m, "240", 460) : `<div id="anChart" class="an-chart"></div>`}
+      ${r && r.zone ? anFib(r) : ""}
+      <p class="note an-src">${r ? `Dernière bougie M15 clôturée : ${anHr(r.lastBar)}. ` : AN.busy[m] ? "Lecture des bougies… " : ""}${live ? esc(liveNote(m)) : can ? "Bougies importées par toi : pense à les mettre à jour." : `Pas de lecture automatique pour ${esc(m)}. Lis-le sur ce graphique, ou importe tes bougies plus bas.`}</p>
+    </section>
+    ${r ? `<section class="card an-s"><h2>Ma séquence</h2>${anPath(r)}${anMarks(r)}
+      <div class="actions"><a class="btn ${now.k === "go" ? "red" : ""}" href="#checklist">Ouvrir ma checklist</a><a class="btn ghost" href="#preparation">Ma journée</a></div></section>` : ""}
+  </div>
+  <div class="grid calt">
+    ${r ? anDet("cmp", "Ma préparation contre l'application", `<div class="tbl-wrap">${compareRows(r)}</div>`) : ""}
+    ${anDet("zone", `M'alerter quand le prix touche ma zone${zOk ? " · activé" : ""}`, `<p class="note">Autour de tes sessions, l'application relit tes marchés toutes les 10 minutes. Garde la page ouverte. Ce n'est pas un signal.</p>${zOn && !zOk ? `<p class="k-bad">Notifications bloquées par ce navigateur : tu verras seulement un message dans la page.</p>` : ""}<div class="actions"><button class="btn ${zOn ? "red" : "ghost"}" id="zoneAlert">${zOn ? "Désactiver" : "Activer"}</button></div>`)}
+    ${csv ? anDet("csv", `Importer mes bougies · ${esc(m)}`, `<div class="csv-stat">${cs.map((x) => `<div class="chip ${x.count >= 30 ? "ok" : "red"}">${x.n} : ${x.count ? x.count + " bougies · " + new Date(x.last).toLocaleDateString("fr-CA") : "aucune"}</div>`).join("")}</div>
+      <div class="fields" style="margin-top:12px"><div class="field"><span>Unité de ces bougies</span><div class="seg">${TFS.map(([k, n]) => `<button type="button" data-tf="${k}" class="${A.tf === k ? "on" : ""}">${n}</button>`).join("")}</div></div>
+      <label class="field"><span>Colle le CSV (time, open, high, low, close)</span><textarea id="csvTxt" rows="5" placeholder="time,open,high,low,close"></textarea></label>
+      <div class="actions"><button class="btn" id="csvSave">Enregistrer ces bougies ${A.tf}</button><label class="btn ghost">Choisir un fichier<input type="file" accept=".csv,text/csv,text/plain" id="csvFile" hidden></label></div>
+      <p class="note">Dans TradingView : <b>Exporter les données du graphique</b>, une fois par unité (H4, H1, M15 ; le M30 est calculé).</p></div>`) : ""}
+    ${anDet("val", "Puis-je me fier à cette lecture ?", `${validationHtml()}<ul class="clean" style="margin-top:12px"><li>L'application lit des bougies : elle ne voit pas le contexte et ne donne jamais de probabilité de gain.</li><li>Si l'écart avec toi est trop grand, on corrige l'application, jamais ta stratégie.</li></ul>`)}
+  </div>`;
+}
+PAGES.analyse = pageAnalyse;
+
+BINDS.analyse = (view) => {
+  const all = (s, f) => view.querySelectorAll(s).forEach(f), r = AN.res[A.market];
+  all("[data-am]", (b) => b.addEventListener("click", () => { A.market = b.dataset.am; AN.tf = null; delete AN.err[A.market]; anPaint(); if (anOld(A.market)) anRead(A.market); }));
+  all("[data-atf]", (b) => b.addEventListener("click", () => { AN.tf = b.dataset.atf; anPaint(); }));
+  all("[data-det]", (d) => d.addEventListener("toggle", () => { AN.open[d.dataset.det] = d.open; }));
+  all("[data-tf]", (b) => b.addEventListener("click", () => { A.tf = b.dataset.tf; anPaint(); }));
+  view.querySelector("#anGo").addEventListener("click", () => { Object.keys(ONCE).forEach((k) => delete ONCE[k]); anRead(A.market); });
+  view.querySelector("#zoneAlert").addEventListener("click", async () => {
+    const on = !DB.get("zoneAlertOn", false);
+    if (on && notifPerm() === "default") { try { await Notification.requestPermission(); } catch (e) { /* refusé */ } }
+    DB.set("zoneAlertOn", on); toast(on ? "Alerte de zone activée, page ouverte." : "Alerte de zone désactivée.");
+    if (on) zoneWatch();
+    anPaint();
+  });
+  const saveCsv = (txt) => {
+    const bars = parseCSV(txt), m = A.market;
+    if (bars.length < 30) { toast(`Seulement ${bars.length} bougie(s) lue(s) : il en faut au moins 30.`); return; }
+    const a = DB.get("csv", {}); a[m] = a[m] || {}; a[m][A.tf] = bars.slice(-600);
+    if (DB.set("csv", a)) { toast(`${bars.length} bougies ${A.tf} enregistrées pour ${m}.`); delete AN.res[m]; render(); anRead(m); }
+  };
+  const sv = view.querySelector("#csvSave"); sv && sv.addEventListener("click", () => saveCsv(view.querySelector("#csvTxt").value));
+  const cf = view.querySelector("#csvFile"); cf && cf.addEventListener("change", async () => { if (cf.files[0]) saveCsv(await cf.files[0].text()); });
+  if (r && AN.tf !== "TV") anMount(r, anTf(r));
+  setTimeout(anAuto, 0);
+};
+document.addEventListener("juv:ready", () => {
+  setInterval(anAuto, 5000); setInterval(anTick, 10000);
+  // un onglet en arrière-plan est mis en pause : au retour, on relit tout de suite
+  const back = () => { if (!document.hidden) { anAuto(); anTick(); } };
+  document.addEventListener("visibilitychange", back); window.addEventListener("focus", back);
+});

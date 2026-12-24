@@ -179,14 +179,15 @@ const withCur = (opts, cur) => (cur && !opts.includes(cur) ? [...opts, cur] : op
 /* ═════════ LES MARCHÉS : une seule liste, utilisée partout ═════════
    days : jours de trading · cur : devises dont les annonces comptent · tv : graphique · auto : lecture automatique possible
    dxy : -1 = va normalement à l'inverse du dollar · ref : sert de boussole, ne se trade pas · prio : marché prioritaire · u : devise du résultat */
+/* h4 : heure de New York où commencent les bougies H4 sur TradingView (vérifié le 24/12/2026) ; sans h4, découpage UTC (BTC) */
 const MK = [
-  { id: "DXY", nom: "Dollar", days: [], cur: ["USD"], tv: "CAPITALCOM:DXY", auto: "calc:DXY", ref: true },
-  { id: "XAUUSD", prio: true, nom: "Or", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:XAUUSD", auto: "binance:PAXGUSDT", dxy: -1, lot: 100, aide: "1 lot = 100 onces : 0,01 lot = 1 $ par dollar de mouvement" },
+  { id: "DXY", nom: "Dollar", days: [], cur: ["USD"], tv: "CAPITALCOM:DXY", auto: "calc:DXY", h4: 16, ref: true },
+  { id: "XAUUSD", prio: true, nom: "Or", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:XAUUSD", auto: "hl:xyz:GOLD", h4: 17, dxy: -1, lot: 100, aide: "1 lot = 100 onces : 0,01 lot = 1 $ par dollar de mouvement" },
   { id: "BTC", prio: true, nom: "Bitcoin", days: [2, 3, 4], cur: ["USD"], tv: "CRYPTO:BTCUSD", auto: "binance:BTCUSDT", lot: 1, aide: "1 lot = 1 BTC chez la plupart des courtiers" },
-  { id: "NASDAQ", prio: true, nom: "Nasdaq 100", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:NAS100USD", auto: "hl:xyz:XYZ100", lot: 1, aide: "dépend du courtier (souvent 1 $ ou 20 $ par point pour 1 lot)" },
-  { id: "EURUSD", nom: "Euro / Dollar", days: [2, 3, 4], cur: ["EUR", "USD"], tv: "OANDA:EURUSD", auto: "kraken:EURUSD", dxy: -1, lot: 100000, aide: "1 lot = 100 000 € : 0,01 lot = 0,10 $ par pip", pip: 0.0001 },
-  { id: "GBPUSD", nom: "Livre / Dollar", days: [2, 3, 4], cur: ["GBP", "USD"], tv: "OANDA:GBPUSD", auto: "kraken:GBPUSD", dxy: -1, lot: 100000, aide: "1 lot = 100 000 £ : 0,01 lot = 0,10 $ par pip", pip: 0.0001 },
-  { id: "AUDCAD", nom: "Dollar australien / canadien", days: [2, 3, 4], cur: ["AUD", "CAD"], tv: "OANDA:AUDCAD", auto: "calc:AUDCAD", lot: 100000, aide: "1 lot = 100 000 AUD : 0,01 lot = 0,10 $ CAD par pip", pip: 0.0001, u: "CAD" },
+  { id: "NASDAQ", prio: true, nom: "Nasdaq 100", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:NAS100USD", auto: "hl:xyz:XYZ100", h4: 17, lot: 1, aide: "dépend du courtier (souvent 1 $ ou 20 $ par point pour 1 lot)" },
+  { id: "EURUSD", nom: "Euro / Dollar", days: [2, 3, 4], cur: ["EUR", "USD"], tv: "OANDA:EURUSD", auto: "kraken:EURUSD", h4: 17, dxy: -1, lot: 100000, aide: "1 lot = 100 000 € : 0,01 lot = 0,10 $ par pip", pip: 0.0001 },
+  { id: "GBPUSD", nom: "Livre / Dollar", days: [2, 3, 4], cur: ["GBP", "USD"], tv: "OANDA:GBPUSD", auto: "kraken:GBPUSD", h4: 17, dxy: -1, lot: 100000, aide: "1 lot = 100 000 £ : 0,01 lot = 0,10 $ par pip", pip: 0.0001 },
+  { id: "AUDCAD", nom: "Dollar australien / canadien", days: [2, 3, 4], cur: ["AUD", "CAD"], tv: "OANDA:AUDCAD", auto: "calc:AUDCAD", h4: 17, lot: 100000, aide: "1 lot = 100 000 AUD : 0,01 lot = 0,10 $ CAD par pip", pip: 0.0001, u: "CAD" },
   { id: "US30", nom: "Dow Jones", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:US30USD", lot: 1, aide: "dépend du courtier (souvent 1 $ ou 10 $ par point pour 1 lot)" },
   { id: "V100 (2s)", nom: "Volatility 100", days: [6], cur: [], tv: "DERIV:VOLATILITY_100_INDEX", lot: 1, aide: "vérifie la taille de contrat sur Deriv", synth: true },
   { id: "V25 (1s)", nom: "Volatility 25", days: [6], cur: [], tv: "DERIV:VOLATILITY_25_1S_INDEX", lot: 1, aide: "vérifie la taille de contrat sur Deriv", synth: true },

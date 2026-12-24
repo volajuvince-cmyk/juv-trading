@@ -3,7 +3,7 @@
 "use strict";
 
 const SY = { key: "juvsync.cfg", metaKey: "juvsync.meta", busy: false, again: false, tm: null, last: 0, err: "", applying: false };
-const SYNC_KEYS = ["trades", "tradesDel", "reviews", "monthReviews", "weeks", "prep", "events", "riskDays", "contracts", "valid", "checklist.v1"];
+const SYNC_KEYS = ["trades", "tradesDel", "reviews", "monthReviews", "weeks", "prep", "events", "riskDays", "contracts", "valid", "checklist.v1", "checklists", "checklistsDel"];
 const syncCfg = () => { try { return JSON.parse(localStorage.getItem(SY.key)) || null; } catch (e) { return null; } };
 /* possible en ligne, et dans la version ordinateur ouverte sur ce PC. Pas par le Wi-Fi (adresse http sans protection) : la clé n'y serait pas à l'abri. */
 const syncable = () => !SERVED || ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -28,9 +28,9 @@ const b64 = (s) => { const u = new TextEncoder().encode(s); let o = ""; for (let
 const newer = (a, b) => (((b && b._t) || 0) > ((a && a._t) || 0) ? b : a || b);
 function syncMerge(k, L, Rm, tL, tR, del) {
   if (Rm == null) return L;
-  if (L == null) return k === "trades" ? Rm.filter((t) => !del.includes(t.id)) : Rm;
-  if (k === "tradesDel") return Array.from(new Set([...Rm, ...L])).slice(-300);
-  if (k === "trades") { const m = new Map(Rm.map((t) => [t.id, t])); L.forEach((t) => m.set(t.id, newer(t, m.get(t.id)))); return [...m.values()].filter((t) => !del.includes(t.id)); }
+  if (L == null) return k === "trades" || k === "checklists" ? Rm.filter((t) => !del.includes(t.id)) : Rm;
+  if (k === "tradesDel" || k === "checklistsDel") return Array.from(new Set([...Rm, ...L])).slice(-300);
+  if (k === "trades" || k === "checklists") { const m = new Map(Rm.map((t) => [t.id, t])); L.forEach((t) => m.set(t.id, newer(t, m.get(t.id)))); return [...m.values()].filter((t) => !del.includes(t.id)); }
   if (k === "weeks" || k === "prep") {
     const o = {};
     new Set([...Object.keys(L), ...Object.keys(Rm)]).forEach((d) => { o[d] = {}; new Set([...Object.keys(L[d] || {}), ...Object.keys(Rm[d] || {})]).forEach((m) => { o[d][m] = newer((L[d] || {})[m], (Rm[d] || {})[m]); }); });
@@ -60,7 +60,7 @@ async function syncNow() {
       } else if (r.status !== 404) throw new Error(r.status === 403 ? "clé sans accès au contenu du dépôt" : "GitHub répond " + r.status);
 
       const mL = syncMeta(), mR = remote.meta || {}, rd = remote.data || {}, meta = {}, data = {};
-      const del = Array.from(new Set([...DB.get("tradesDel", []), ...(rd.tradesDel || [])]));
+      const del = Array.from(new Set([...DB.get("tradesDel", []), ...(rd.tradesDel || []), ...DB.get("checklistsDel", []), ...(rd.checklistsDel || [])]));
       let changedHere = false;
       SY.applying = true;
       SYNC_KEYS.forEach((k) => {

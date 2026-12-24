@@ -134,7 +134,7 @@ BINDS.preparation = (view) => {
       Object.entries(auto).forEach(([k, val]) => { if (val != null && val !== "" && (p[k] == null || p[k] === "")) { p[k] = val; n++; } });
       p._prefill = true;
       setPrep(P.date, P.market, p);
-      toast(`${n} case(s) remplie(s) par l'Analyse. Vérifie et corrige ce qui ne colle pas.${r.proxy ? " Niveaux de l'or en PAXG : ajuste-les à ton XAUUSD." : ""}`, 6000);
+      toast(`${n} case(s) remplie(s) par l'Analyse. Vérifie et corrige ce qui ne colle pas.${r.proxy ? " Or : quelques dollars d'écart possibles avec ton courtier." : ""}`, 6000);
     } catch (e) { toast("Pré-remplissage impossible : " + (e.message || e)); }
     render();
   });

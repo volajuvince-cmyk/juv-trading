@@ -12,7 +12,7 @@ const TR_TEST = "Sur 2 ans (BTC, or, ETH), tes règles lues mécaniquement : 43 
 /* lit Daily, H4, H1, M15 ; gardé 3 minutes pour ne pas redemander les bougies à chaque clic */
 async function readMarket(m) {
   const old = TR.data[m];
-  if (old && Date.now() - old.at < 180000) return old;
+  if (old && Date.now() - old.at < 180000 && m15Slot(old.at) === m15Slot(Date.now())) return old;
   const B = {}; for (const k of ["D", "H4", "H1"]) B[k] = await liveBars(m, k);
   const px = B.H1[B.H1.length - 1].c, R = {};
   for (const k of ["D", "H4", "H1"]) {
