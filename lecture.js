@@ -17,7 +17,7 @@ function readTf(B, tf, px) {
 /* scénario principal et scénario d'annulation, avec les mêmes règles que la préparation de la semaine */
 function forecast(R, px) {
   const names = { D: "Daily", H4: "H4", H1: "H1" }, at = R.H4.atr;
-  const lv = (up) => ["H1", "H4", "D"].map((k) => ({ p: up ? R[k].bsl : R[k].ssl, k, n: `${up ? "BSL" : "SSL"} ${names[k]}` })).filter((x) => x.p != null && (up ? x.p - px : px - x.p) >= at)
+  const lv = (up) => ["H1", "H4", "D"].filter((k) => R[k]).map((k) => ({ p: up ? R[k].bsl : R[k].ssl, k, n: `${up ? "BSL" : "SSL"} ${names[k]}` })).filter((x) => x.p != null && (up ? x.p - px : px - x.p) >= at)
     .sort((x, y) => Math.abs(x.p - px) - Math.abs(y.p - px)).filter((x, i, l) => !i || Math.abs(x.p - l[i - 1].p) >= at);
   const up = lv(true), dn = lv(false), k = R.H4.f ? "H4" : R.H1.f ? "H1" : null;
   if (!k) return { d: 0, why: "Pas de FVG H4 ni H1 valable dans la bonne zone Fibonacci", up, dn };

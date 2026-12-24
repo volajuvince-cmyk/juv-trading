@@ -1,7 +1,7 @@
 /* Module E — Statistiques et discipline (phase 3) : tout est calculé depuis le journal, rien n'est saisi à la main */
 "use strict";
 
-const ST = { period: "tout" };
+const ST = { period: "tout", unit: "R", by: "Marché", off: false };
 
 function summarize(tr) {
   const n = tr.length;
@@ -13,118 +13,97 @@ function summarize(tr) {
   return { n, wins, be, loss, totR, avgR: n ? totR / n : 0, wr: n ? wins / n : 0, totUSD, hasUSD: usdT.length > 0, resp, disc: n ? resp / n : 0 };
 }
 
-/* courbe cumulée en SVG (R ou $) */
+/* courbe cumulée (R ou $) : touche ou survole pour lire chaque trade */
 function curve(points, unit) {
   if (points.length < 1) return `<div class="chart-empty">La courbe apparaîtra après ton premier trade.</div>`;
-  const W = 640, H = 200, P = 26;
-  const vals = [0, ...points];
-  const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), rng = hi - lo || 1;
-  const x = (i) => P + (i / Math.max(1, vals.length - 1)) * (W - 2 * P);
-  const y = (v) => H - P - ((v - lo) / rng) * (H - 2 * P);
-  const d = vals.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
-  const area = `${d} L${x(vals.length - 1).toFixed(1)},${y(0).toFixed(1)} L${x(0).toFixed(1)},${y(0).toFixed(1)} Z`;
-  const last = vals[vals.length - 1];
-  const col = last >= 0 ? "#22c55e" : "#ff3b4a";
-  const fmt = (v) => (unit === "R" ? fmtR(v) : fmtUSD(v));
-  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Évolution cumulée en ${unit}">
-    <defs><linearGradient id="g${unit}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".35"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
-    <line x1="${P}" x2="${W - P}" y1="${y(0)}" y2="${y(0)}" class="zero"/>
-    <text x="${P}" y="${y(0) - 6}" class="axis">0</text>
-    <text x="${W - P}" y="${P - 8}" class="axis" text-anchor="end">max ${fmt(hi)}</text>
-    <path d="${area}" fill="url(#g${unit})"/>
-    <path d="${d}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" class="draw"/>
-    ${vals.map((v, i) => (i ? `<circle cx="${x(i)}" cy="${y(v)}" r="3.5" fill="${col}"><title>Trade ${i} : ${fmt(v)}</title></circle>` : "")).join("")}
-  </svg>`;
+  const vals = [0, ...points.map((v) => Math.round(v * 100) / 100)], lo = Math.min(...vals), hi = Math.max(...vals), pad = (hi - lo || 1) * 0.12, a = lo - pad, b = hi + pad;
+  const x = (i) => (i / (vals.length - 1)) * 100, y = (v) => 100 - ((v - a) / (b - a)) * 100, f = unit === "R" ? fmtR : fmtUSD, last = vals[vals.length - 1], c = last < 0 ? "var(--red2)" : last > 0 ? "var(--ok)" : "var(--txt2)";
+  const d = vals.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(2)},${y(v).toFixed(2)}`).join(" ");
+  const ticks = [...new Set([hi, 0, lo])].filter((v, i, l) => !v || Math.abs(v) > (b - a) * 0.09);
+  return `<div class="cv" data-cv="${esc(JSON.stringify(vals.map((v, i) => [x(i), y(v), f(v)])))}" role="img" aria-label="Évolution cumulée en ${unit}, de 0 à ${esc(f(last))} en ${points.length} trade${points.length > 1 ? "s" : ""}" style="--c:${c}">
+    <div class="cv-y">${ticks.map((v) => `<span style="top:${y(v)}%">${v ? f(v) : "0"}</span>`).join("")}</div>
+    <div class="cv-p">${ticks.map((v) => `<hr class="${v ? "" : "z"}" style="top:${y(v)}%">`).join("")}
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="${d} L100,${y(0)} L0,${y(0)} Z" fill="var(--c)" fill-opacity=".1"/><path d="${d}" fill="none" stroke="var(--c)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>
+      <i class="cv-l" hidden></i><i class="cv-d" style="left:100%;top:${y(last)}%"></i><output class="cv-t" hidden></output></div></div>`;
+}
+/* lecture au survol ou au doigt, sur toutes les courbes de l'application */
+document.addEventListener("pointermove", (e) => {
+  const cv = e.target.closest && e.target.closest(".cv");
+  document.querySelectorAll(".cv.on").forEach((o) => { if (o !== cv) { o.classList.remove("on"); o.querySelector(".cv-l").hidden = o.querySelector(".cv-t").hidden = true; } });
+  if (!cv) return;
+  const P = JSON.parse(cv.dataset.cv), box = cv.querySelector(".cv-p"), r = box.getBoundingClientRect(), i = Math.max(0, Math.min(P.length - 1, Math.round(((e.clientX - r.left) / r.width) * (P.length - 1)))), [x, y, t] = P[i], l = cv.querySelector(".cv-l"), o = cv.querySelector(".cv-t");
+  cv.classList.add("on"); l.hidden = o.hidden = false; l.style.left = x + "%";
+  o.textContent = i ? `Trade ${i} · ${t}` : "Départ"; o.style.top = y + "%"; o.style.left = x + "%"; o.style.transform = `translate(${x > 70 ? "calc(-100% - 10px)" : "10px"}, -50%)`;
+});
+
+/* une ligne par groupe : la barre part de zéro, à droite les gains, à gauche les pertes */
+function barRows(rows) {
+  const on = rows.filter(([, s]) => s.n), off = rows.filter(([k, s]) => !s.n && !/Non renseignée|Pas rattachée/.test(k)).map(([k]) => k);
+  const max = Math.max(1, ...on.map(([, s]) => Math.abs(s.totR))), neg = on.some(([, s]) => s.totR < 0), pos = on.some(([, s]) => s.totR > 0), z = neg ? (pos ? 50 : 100) : 0, span = neg && pos ? 50 : 100;
+  return `${on.length ? `<ul class="br">${on.map(([k, s]) => { const w = (Math.abs(s.totR) / max) * span; return `<li><b>${esc(k)}</b><div class="br-t"><i style="left:${z}%"></i>${w ? `<u class="${s.totR < 0 ? "l" : "g"}" style="left:${s.totR < 0 ? z - w : z}%;width:${w}%"></u>` : ""}</div><strong>${s.totR ? fmtR(s.totR) : "0R"}</strong><small>${s.n} trade${s.n > 1 ? "s" : ""} · ${Math.round(s.wr * 100)} % gagnants · moyenne ${s.avgR ? fmtR(s.avgR) : "0R"}</small></li>`; }).join("")}</ul>` : `<p class="note">Aucun trade ici pour l'instant.</p>`}
+    ${off.length && on.length ? `<p class="note">Pas encore de trade : ${esc(off.join(", "))}.</p>` : ""}`;
 }
 
-function ring(p, label, sub) {
-  const c = 2 * Math.PI * 52, pct = Math.round(p * 100);
-  const col = p >= 0.8 ? "var(--ok)" : p >= 0.5 ? "var(--warn)" : "var(--red)";
-  return `<div class="gauge-wrap" style="width:140px;height:140px">
-    <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="ring-bg" style="stroke-width:10"/><circle cx="60" cy="60" r="52" class="ring-fg" style="stroke-width:10;stroke:${col};stroke-dasharray:${c};stroke-dashoffset:${c * (1 - p)}"/></svg>
-    <div class="gauge-center"><div class="big" style="font-size:30px">${pct}%</div><div class="lbl">${label}</div></div>
-  </div>${sub ? `<p class="note" style="margin-top:8px;text-align:center">${sub}</p>` : ""}`;
+/* les façons de regarder mes trades */
+function statGroups(tr, acc) {
+  const dq = (t) => dayQuality(t.date, t.marche).k, ann = new Set(getEvents().filter((e) => e.prem !== false).map((e) => e.date)), full = (t) => t.checklist && t.checklist.n === t.checklist.total && !t.checklist.blocked;
+  return [
+    ["Marché", MARKETS.map((m) => [m, (t) => t.marche === m])],
+    ["Session", [...SESSIONS.map((s) => [s.id, (t) => tradeSes(t) === s.id]), ["Hors session", (t) => tradeSes(t) === "Hors session"], ["Non renseignée", (t) => !t.hEntree]]],
+    ["Jour", [[2, "Mardi"], [3, "Mercredi"], [4, "Jeudi"], [6, "Samedi"]].map(([d, n]) => [n, (t) => weekdayOf(t.date) === d]).concat([["Hors plan", (t) => ![2, 3, 4, 6].includes(weekdayOf(t.date))]])],
+    ["Confirmation", [...CONFS.map((c) => [c, (t) => t.conf === c]), ["Non renseignée", (t) => !t.conf]]],
+    ["Cassure", [["M30", (t) => t.ltf === "M30"], ["M15", (t) => t.ltf === "M15"], ["Non renseignée", (t) => !t.ltf]]],
+    ["Zone", [["FVG H4", (t) => t.zoneTf === "H4"], ["FVG H1", (t) => t.zoneTf === "H1"], ...(tr.some((t) => t.zoneTf === "Daily") ? [["FVG Daily", (t) => t.zoneTf === "Daily"]] : []), ["Non renseignée", (t) => !t.zoneTf]]],
+    ["Qualité du jour", [["Bon jour", (t) => dq(t) === "ok"], ["Prudence", (t) => dq(t) === "warn"], ["Jour à éviter", (t) => dq(t) === "bad"]]],
+    ["Annonces", [["Jour avec annonce", (t) => ann.has(t.date)], ["Jour calme", (t) => !ann.has(t.date)]]],
+    ["Émotion", [...EMOS.map((e) => [e, (t) => t.emoAvant === e]), ["Non renseignée", (t) => !t.emoAvant]]],
+    ["Checklist", [["Complète", full], ["Incomplète", (t) => t.checklist && !full(t)], ["Pas rattachée", (t) => !t.checklist]]],
+    ...(acc === "Tous" ? [["Compte", [...COMPTES.map((c) => ["Compte " + c.toLowerCase(), (t) => t.compte === c]), ["Non renseignée", (t) => !COMPTES.includes(t.compte)]]]] : []),
+    ...(tr.some(isOld) ? [["Stratégie", [["3.0", (t) => !isOld(t)], ["Ancienne (1.0 / 1.1)", isOld]]]] : []),
+  ].map(([n, rows]) => [n, rows.map(([k, f]) => [k, summarize(tr.filter(f))])]);
 }
 
-function table(rows, keyName) {
-  return `<table class="tbl"><thead><tr><th>${keyName}</th><th>Trades</th><th>Gagnants</th><th>R total</th><th>R moyen</th><th>Plan respecté</th></tr></thead><tbody>
-    ${rows.map(([k, s]) => `<tr class="${s.n ? "" : "dim"}"><td><b>${k}</b></td><td>${s.n}</td><td>${s.n ? Math.round(s.wr * 100) + "%" : "—"}</td><td class="${s.totR > 0 ? "pos" : s.totR < 0 ? "neg" : ""}">${s.n ? fmtR(s.totR) : "—"}</td><td>${s.n ? fmtR(s.avgR) : "—"}</td><td>${s.n ? Math.round(s.disc * 100) + "%" : "—"}</td></tr>`).join("")}
-  </tbody></table>`;
-}
-
+const ST_MIN = 30; // en dessous, un résultat ne prouve encore rien
 function pageStats() {
   const acc = accView();
   let tr = accTrades().sort((a, b) => (a.date + (a.hEntree || "")).localeCompare(b.date + (b.hEntree || "")));
   if (ST.period === "30j") tr = tr.filter((t) => t.date >= addDays(isoToday(), -30));
   if (ST.period === "semaine") tr = tr.filter((t) => t.date >= mondayOf(isoToday()));
-  const s = summarize(tr);
+  const s = summarize(tr), usd = tr.filter((t) => t.usd != null && t.usd !== "" && !isNaN(t.usd));
   if (acc === "Tous") s.hasUSD = false; // l'argent de la démo et l'argent réel ne s'additionnent pas
-  let cR = 0, cU = 0;
-  const ptsR = tr.map((t) => (cR += +t.r || 0));
-  const ptsU = tr.filter((t) => t.usd != null && t.usd !== "" && !isNaN(t.usd)).map((t) => (cU += +t.usd));
-  const off = tr.filter((t) => !t.respect);
-  const motifCount = {};
-  off.forEach((t) => (t.manque || []).forEach((m) => (motifCount[m] = (motifCount[m] || 0) + 1)));
-  const byM = MARKETS.map((m) => [m, summarize(tr.filter((t) => t.marche === m))]);
-  const byD = [[2, "Mardi"], [3, "Mercredi"], [4, "Jeudi"], [6, "Samedi"]].map(([d, n]) => [n, summarize(tr.filter((t) => weekdayOf(t.date) === d))]);
-  const other = tr.filter((t) => ![2, 3, 4, 6].includes(weekdayOf(t.date)));
-  if (other.length) byD.push(["Autres jours (hors plan)", summarize(other)]);
-
-  // ce qui marche pour toi : découpages fins
-  const grp = (pairs) => pairs.map(([k, f]) => [k, summarize(tr.filter(f))]);
-  const annDays = new Set((typeof getEvents === "function" ? getEvents() : []).filter((e) => e.prem !== false).map((e) => e.date));
-  const ckFull = (t) => t.checklist && t.checklist.n === t.checklist.total && !t.checklist.blocked;
-  const fine = [
-    ...(acc === "Tous" ? [["Compte", grp([...COMPTES.map((c) => ["Compte " + c.toLowerCase(), (t) => t.compte === c]), ["Non renseignée", (t) => !COMPTES.includes(t.compte)]])]] : []),
-    ["Session", grp([...SESSIONS.map((s) => [`${s.id} ${sesHours(s)}`, (t) => tradeSes(t) === s.id]), ["Hors session", (t) => tradeSes(t) === "Hors session"], ["Non renseignée", (t) => !t.hEntree]])],
-    ["Confirmation", grp([...CONFS.map((c) => [c, (t) => t.conf === c]), ["Non renseignée", (t) => !t.conf]])],
-    ["Cassure en", grp([["M30", (t) => t.ltf === "M30"], ["M15", (t) => t.ltf === "M15"], ["Non renseignée", (t) => !t.ltf]])],
-    ["Zone d'attaque", grp([["FVG H4", (t) => t.zoneTf === "H4"], ["FVG H1", (t) => t.zoneTf === "H1"], ...(tr.some((t) => t.zoneTf === "Daily") ? [["FVG Daily", (t) => t.zoneTf === "Daily"]] : []), ["Non renseignée", (t) => !t.zoneTf]])],
-    ...(tr.some(isOld) ? [["Stratégie", grp([["3.0", (t) => !isOld(t)], ["Ancienne (1.0 / 1.1)", isOld]])]] : []),
-    ["Qualité du jour", grp([["Bon jour", (t) => typeof dayQuality !== "function" || dayQuality(t.date, t.marche).k === "ok"], ["Prudence", (t) => typeof dayQuality === "function" && dayQuality(t.date, t.marche).k === "warn"], ["Jour à éviter", (t) => typeof dayQuality === "function" && dayQuality(t.date, t.marche).k === "bad"]])],
-    ["Jours d'annonce", grp([["Jour avec annonce premium", (t) => annDays.has(t.date)], ["Jour calme", (t) => !annDays.has(t.date)]])],
-    ["Émotion avant d'entrer", grp(EMOS.map((e) => [e, (t) => t.emoAvant === e]).concat([["Non renseignée", (t) => !t.emoAvant]]))],
-    ["Checklist au moment du trade", grp([["Complète", ckFull], ["Incomplète", (t) => t.checklist && !ckFull(t)], ["Pas rattachée", (t) => !t.checklist]])],
-  ];
-  const ckN = tr.filter(ckFull).length;
-
-  const seg = `<div class="seg">${[["tout", "Tout"], ["30j", "30 jours"], ["semaine", "Cette semaine"]].map(([k, l]) => `<button data-period="${k}" class="${ST.period === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
-  return `
-  ${pageHead("Stats", "Statistiques et discipline", "Calculées depuis ton journal. C'est l'historique de tes propres trades, pas une promesse.", seg)}
-  ${accBar()}
-  <div class="grid g4" style="margin-bottom:16px">
-    <div class="card stat"><span class="lbl">Trades</span><span class="big">${s.n}</span><span class="sub">${s.wins} gagnants · ${s.be} BE · ${s.loss} perdants</span></div>
-    <div class="card stat"><span class="lbl">Taux de réussite</span><span class="big">${s.n ? Math.round(s.wr * 100) : 0}%</span><span class="sub">trades gagnants / tous les trades</span></div>
-    <div class="card stat"><span class="lbl">R moyen par trade</span><span class="big ${s.avgR < 0 ? "red" : ""}">${s.n ? fmtR(s.avgR) : "—"}</span><span class="sub">ton espérance réelle</span></div>
-    <div class="card stat"><span class="lbl">R total</span><span class="big ${s.totR < 0 ? "red" : ""}">${fmtR(s.totR)}</span><span class="sub">${s.hasUSD ? fmtUSD(s.totUSD) + " renseignés" : acc === "Tous" ? "choisis un compte pour voir les $" : "montants $ non renseignés"}</span></div>
-  </div>
-  <div class="grid g3" style="margin-bottom:16px">
-    <section class="card span2"><div class="card-title"><h2>Évolution cumulée en R</h2></div>${curve(ptsR, "R")}
-      ${s.hasUSD ? `<div class="card-title" style="margin-top:14px"><h2>Évolution cumulée en $</h2></div>${curve(ptsU, "$")}` : ""}</section>
-    <section class="card disc">
-      <div class="card-title"><h2>Score de discipline</h2></div>
-      ${ring(s.disc, "du plan", s.n ? `${s.resp} trade${s.resp > 1 ? "s" : ""} sur ${s.n} respectent toute la séquence · ${off.length} hors plan` : "Aucun trade pour l'instant.")}
-      ${Object.keys(motifCount).length ? `<div class="chips" style="justify-content:center;margin-top:10px">${Object.entries(motifCount).map(([m, c]) => `<span class="chip red">${esc(m)} × ${c}</span>`).join("")}</div>` : ""}
-      ${s.n ? `<p class="note" style="text-align:center;margin-top:10px">Checklist complète au moment de l'entrée : <b style="color:var(--txt)">${ckN} trade${ckN > 1 ? "s" : ""} sur ${s.n}</b></p>` : ""}
-    </section>
-  </div>
-  <div class="grid g2" style="margin-bottom:16px">
-    <section class="card"><h2>Par marché</h2><div class="tbl-wrap">${table(byM, "Marché")}</div></section>
-    <section class="card"><h2>Par jour de la semaine</h2><div class="tbl-wrap">${table(byD, "Jour")}</div></section>
-  </div>
-  <section class="card" style="margin-bottom:16px">
-    <h2>Ce qui marche pour toi</h2>
-    <p class="note" style="margin-top:-6px">Compare le R moyen d'une ligne à l'autre. Avec peu de trades, les écarts ne veulent encore rien dire : il en faut au moins 20 à 30 par ligne.</p>
-    <div class="grid g2">${fine.map(([n, rows]) => `<div><h3 style="margin-top:8px">${n}</h3><div class="tbl-wrap">${table(rows.filter(([k, x]) => x.n > 0 || !/Non renseignée|Pas rattachée/.test(k)), "")}</div></div>`).join("")}</div>
+  const unit = s.hasUSD ? ST.unit : "R", cum = (l, f) => { let c = 0; return l.map((t) => (c += f(t))); };
+  const pts = unit === "R" ? cum(tr, (t) => +t.r || 0) : cum(usd, (t) => +t.usd);
+  const off = tr.filter((t) => !t.respect), motifs = {}; off.forEach((t) => (t.manque || []).forEach((m) => (motifs[m] = (motifs[m] || 0) + 1)));
+  const G = statGroups(tr, acc), cur = G.find((g) => g[0] === ST.by) || G[0], pl = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
+  const seg = `<div class="seg">${[["tout", "Tout"], ["30j", "30 jours"], ["semaine", "Cette semaine"]].map(([k, l]) => `<button type="button" data-period="${k}" class="${ST.period === k ? "on" : ""}" aria-pressed="${ST.period === k}">${l}</button>`).join("")}</div>`;
+  const head = `${pageHead("Stats", "Mes résultats", "Calculés depuis mon journal.", seg)}${accBar()}`;
+  if (!s.n) return `${head}<section class="card empty"><h2>Aucun trade ici</h2><p>${ST.period === "tout" ? "Note ton premier trade au journal : tes résultats apparaîtront tout seuls." : "Choisis une période plus longue, ou un autre compte."}</p><a class="btn red" href="#journal">Ouvrir mon journal</a></section>`;
+  const parts = [["g", s.wins, "gagnant"], ["z", s.be, "à BE"], ["l", s.loss, "perdant"]], money = unit === "$" ? s.totUSD : s.totR;
+  return `${head}
+  <section class="card st">
+    <div class="st-a"><small>Résultat total</small><strong>${unit === "$" ? fmtUSD(money) : s.totR ? fmtR(s.totR) : "0R"}</strong><p>${pl(s.n, "trade")}${unit === "$" ? ` · ${s.totR ? fmtR(s.totR) : "0R"}` : s.hasUSD ? ` · ${fmtUSD(s.totUSD)}` : ""}</p>
+      <div class="st-s" role="img" aria-label="${parts.map(([, n, l]) => `${n} ${l}`).join(", ")}">${parts.filter((p) => p[1]).map(([k, n]) => `<i class="${k}" style="flex:${n}"></i>`).join("")}</div>
+      <p class="st-lg">${parts.map(([k, n, l]) => `<span><i class="${k}"></i>${n} ${l}${n > 1 && k !== "z" ? "s" : ""}</span>`).join("")}</p>
+      <dl><div><dt>Réussite</dt><dd>${Math.round(s.wr * 100)} %</dd></div><div><dt>Moyenne par trade</dt><dd>${s.avgR ? fmtR(s.avgR) : "0R"}</dd></div><div><dt>Plan respecté</dt><dd>${Math.round(s.disc * 100)} %</dd></div></dl></div>
+    <div class="st-b"><div class="sec-head"><h2>Mon évolution</h2>${s.hasUSD ? `<div class="seg" role="group" aria-label="Unité">${["R", "$"].map((u) => `<button type="button" data-unit="${u}" class="${unit === u ? "on" : ""}" aria-pressed="${unit === u}">${u}</button>`).join("")}</div>` : ""}</div>${curve(pts, unit)}
+      ${acc === "Tous" && usd.length ? `<p class="note">Choisis un compte pour voir les montants en $.</p>` : ""}</div>
   </section>
-  <section class="card">
-    <h2>Trades hors plan</h2>
-    ${off.length ? `<div class="tlist">${off.slice().reverse().map((t) => `<div class="offrow"><b>${dateFr(t.date)}</b> · ${esc(t.marche)} · <span style="color:${t.r < 0 ? "var(--red2)" : t.r > 0 ? "var(--ok)" : "var(--txt2)"}">${t.r === 0 ? "BE" : fmtR(t.r)}</span><div class="chips" style="margin-top:6px">${(t.manque || []).map((m) => `<span class="chip red">${esc(m)}</span>`).join("")}</div></div>`).join("")}</div>` : "<p>Aucun trade hors plan. C'est exactement ce qu'on veut.</p>"}
-  </section>`;
+  ${s.n < ST_MIN ? `<section class="card st-m"><div><b>${s.n} trade${s.n > 1 ? "s" : ""} sur ${ST_MIN}</b><p>Trop tôt pour conclure. À partir de ${ST_MIN} trades, ces chiffres commencent à vouloir dire quelque chose.</p></div><div class="st-mb"><i style="width:${(s.n / ST_MIN) * 100}%"></i></div></section>` : ""}
+  <div class="anw st-w">
+    <section class="card"><h2>Où je gagne, où je perds</h2>
+      <div class="st-by" role="group" aria-label="Classer mes trades par">${G.map(([n]) => `<button type="button" data-by="${esc(n)}" class="${n === cur[0] ? "on" : ""}" aria-pressed="${n === cur[0]}">${esc(n)}</button>`).join("")}</div>
+      ${barRows(cur[1])}</section>
+    <section class="card"><h2>Est-ce que je respecte mon plan ?</h2>
+      ${barRows([["Dans mon plan", summarize(tr.filter((t) => t.respect))], ["Hors plan", summarize(off)]])}
+      ${off.length ? `<h3>Ce qui revient le plus</h3><ul class="st-mo">${Object.entries(motifs).sort((a, b) => b[1] - a[1]).map(([m, n]) => `<li><span>${esc(m)}</span><b>${n}</b></li>`).join("") || `<li><span>Aucun motif noté</span></li>`}</ul>
+      <details data-det="stoff" ${ST.off ? "open" : ""}><summary>Voir ${off.length > 1 ? `les ${off.length} trades` : "le trade"} hors plan</summary>${off.slice().reverse().map((t) => `<div class="offrow"><b>${dateFr(t.date)}</b> · ${esc(t.marche)} · ${t.r === 0 ? "BE" : fmtR(t.r)}<div class="note">${esc((t.manque || []).join(", "))}</div></div>`).join("")}</details>` : `<p class="note">Aucun trade hors plan. C'est exactement ce qu'on veut.</p>`}</section>
+  </div>`;
 }
 
 BINDS.stats = (view) => {
   bindAcc(view);
-  view.querySelectorAll("[data-period]").forEach((b) => b.addEventListener("click", () => { ST.period = b.dataset.period; render(); }));
+  const on = (s, f) => view.querySelectorAll(s).forEach((b) => b.addEventListener("click", () => { const y = window.scrollY; f(b.dataset); render(); window.scrollTo(0, y); }));
+  on("[data-period]", (d) => { ST.period = d.period; }); on("[data-unit]", (d) => { ST.unit = d.unit; }); on("[data-by]", (d) => { ST.by = d.by; });
+  const o = view.querySelector('[data-det="stoff"]'); if (o) o.addEventListener("toggle", () => { ST.off = o.open; });
 };
 PAGES.stats = pageStats;

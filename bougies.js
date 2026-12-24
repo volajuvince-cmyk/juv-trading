@@ -310,7 +310,7 @@ function analyse(data, market) {
   const dq = typeof dayQuality === "function" ? dayQuality(isoToday(), market) : { k: "ok", reasons: [] };
   const q4 = h4Liquidity(H4), liq = dir === 1 ? q4.bsl : dir === -1 ? q4.ssl : null, bias = D ? structure(D, 3).st : 0;
   const k = dq.k === "bad" || !zone ? "none" : x.n === 4 && !late && day && ses && dq.k !== "warn" ? "aplus" : "form";
-  return { ltf: x.tf, bias, dir, zone, leg, legT, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, k, x, past, a, b, late, day, ses, dq, liq, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t, data: { H4, H1, M15 } };
+  return { ltf: x.tf, bias, dir, zone, leg, legT, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, k, x, past, a, b, late, day, ses, dq, liq, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t, data: { D, H4, H1, M15 }, m: market, px0: px };
 }
 
 /* ═════════ affichage ═════════ */

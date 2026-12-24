@@ -2,7 +2,10 @@
    dessinée sur le graphique. L'application lit, elle ne décide pas : ni signal, ni probabilité. */
 "use strict";
 
-const AN = { res: {}, err: {}, busy: {}, tf: null, chart: null, open: {} };
+/* le même graphique sert à l'Analyse, à la Journée et à la Semaine ; chaque page garde son unité de temps */
+const AN = { res: {}, err: {}, busy: {}, sel: {}, chart: null, open: {}, late: false, get tf() { return this.sel[current()] || null; }, set tf(v) { this.sel[current()] = v; } };
+const AN_MK = { analyse: () => A.market, preparation: () => P.market, semaine: () => (W.plan ? null : W.m) };
+const anHere = () => { const f = AN_MK[current()]; return f ? f() : null; };
 const AN_STEPS = ["Ma FVG", "Fibonacci", "Prix dans ma zone", "Prise de liquidité", "FVG contraire ou breaker", "Clôture au-delà"];
 const anF = (r) => (v) => fmtNum(v, r.dec);
 const anHr = (t) => new Date(t).toLocaleString("fr-CA", { timeZone: "America/Toronto", weekday: "short", hour: "2-digit", minute: "2-digit" });
@@ -91,11 +94,11 @@ function anBars(r, tf) {
   if (!w.length || w[w.length - 1].t >= end + TF_MS[tf]) return B;
   return [...B, { t: end, o: w[0].o, h: Math.max(...w.map((b) => b.h)), l: Math.min(...w.map((b) => b.l)), c: w[w.length - 1].c }];
 }
-const anTf = (r) => AN.tf || (r.x.n >= 1 ? r.x.tf : r.zone ? r.zone.tf : "H4");
-function anLayer(r, tf, B) {
-  let ch = null, se = null;
+const anTf = (r) => AN.tf || (current() === "semaine" ? (r.zone ? r.zone.tf : "H4") : current() === "preparation" && !P.app ? prepTf(getPrep(P.date, r.m)) : r.x.n >= 1 ? r.x.tf  : r.zone ? r.zone.tf : "H4");
+/* ce que l'application a lu, à dessiner */
+function anShapes(r, tf, B) {
   const f = anF(r), last = B.length - 1, z = r.zone, x = r.x, buy = r.dir === 1, big = tf === "H4" || tf === "H1", prices = [r.px];
-  const idx = (t) => { if (t <= B[0].t) return 0; let i = last; while (i > 0 && B[i].t > t) i--; return i; };
+  const idx = (t) => anIdx(B, t);
   const boxes = [], lines = [], dots = [];
   if (z) { boxes.push({ i: idx(z.tEnd - TF_MS[z.tf]), top: z.top, bot: z.bot, c: buy ? TR_COL.up : TR_COL.dn, n: `Ma FVG ${z.tf}` }); prices.push(z.top, z.bot); }
   if (z && big) { const i = idx(r.legT); [[r.leg.eq, `50 % · ${f(r.leg.eq)}`, "#e4e4e7"], [r.leg.lo, "Bas du mouvement", TR_COL.liq], [r.leg.hi, "Haut du mouvement", TR_COL.liq]].forEach(([p, n, c]) => { lines.push({ i, p, n, c, d: p !== r.leg.eq }); prices.push(p); }); }
@@ -108,6 +111,12 @@ function anLayer(r, tf, B) {
     const k = idx(x.at[3].t); dots.push({ i: k, p: B[k].c, n: "Clôture : cassé", c: "#ffffff", s: buy ? 1 : -1 });
     if (!r.late) { lines.push({ i: k, p: x.ext, n: `Stop ${f(x.ext)}`, c: TR_COL.dn, d: true }); prices.push(x.ext); }
   }
+  return { boxes, lines, dots, prices };
+}
+const anIdx = (B, t) => { if (t <= B[0].t) return 0; let i = B.length - 1; while (i > 0 && B[i].t > t) i--; return i; };
+/* le calque : zones, lignes, points, et la prévision s'il y en a une (fc) */
+function anLayer({ boxes, lines, dots, prices, fc }) {
+  let ch = null, se = null;
   const draw = (g, size) => {
     const X = (i) => ch.timeScale().logicalToCoordinate(i), Y = (p) => se.priceToCoordinate(p), W = size.width, used = [];
     g.font = "600 11px Inter, system-ui, sans-serif"; g.textBaseline = "middle";
@@ -115,6 +124,7 @@ function anLayer(r, tf, B) {
     boxes.forEach((b) => { const a = X(b.i), y0 = Y(b.top), y1 = Y(b.bot), e = b.e != null ? X(b.e) : W + 4; if (a == null || y0 == null) return; g.globalAlpha = 0.22; g.fillStyle = b.c; g.fillRect(a, y0, e - a, Math.max(2, y1 - y0)); g.globalAlpha = 1; g.strokeStyle = b.c; g.lineWidth = 1; g.strokeRect(a, y0, e - a, Math.max(2, y1 - y0)); });
     lines.forEach((l) => { const a = X(l.i), y = Y(l.p); if (y == null) return; g.setLineDash(l.d ? [5, 4] : []); g.strokeStyle = l.c; g.lineWidth = 1.3; g.beginPath(); g.moveTo(a, y); g.lineTo(l.e != null ? X(l.e) : W, y); g.stroke(); });
     g.setLineDash([]);
+    if (fc) fc(g, X, Y, W, tag);
     dots.forEach((d) => { const a = X(d.i), y = Y(d.p); if (y == null) return; g.fillStyle = d.c; g.beginPath(); g.arc(a, y, 5, 0, 7); g.fill(); tag(d.n, a + 9, y, d.c); });
     boxes.forEach((b) => tag(b.n, Math.max(4, X(b.i) + 3), (Y(b.top) + Y(b.bot)) / 2, b.c));
     lines.forEach((l) => tag(l.n, Math.max(4, X(l.i) + 3), Y(l.p) - 11, l.c));
@@ -122,19 +132,28 @@ function anLayer(r, tf, B) {
   const view = { zOrder: () => "top", renderer: () => ({ draw: (t) => t.useMediaCoordinateSpace(({ context, mediaSize }) => { context.save(); draw(context, mediaSize); context.restore(); }) }) };
   return { attached: (p) => { ch = p.chart; se = p.series; }, detached: () => {}, updateAllViews: () => {}, paneViews: () => [view], autoscaleInfo: () => ({ priceRange: { minValue: Math.min(...prices), maxValue: Math.max(...prices) } }) };
 }
+/* les heures à venir, sans le week-end quand le marché est fermé */
+function anNext(m, t, tf, n) {
+  const always = mkOf(m).synth || /^binance/.test(mkOf(m).auto || ""), out = [];
+  const shut = (x) => { const d = new Date(x), w = d.getUTCDay(), h = d.getUTCHours(); return w === 6 || (w === 5 && h >= 22) || (w === 0 && h < 22); };
+  while (out.length < n) { t += TF_MS[tf]; if (always || !shut(t)) out.push(t); }
+  return out;
+}
 function anMount(r, tf) {
   if (AN.chart) { AN.chart.remove(); AN.chart = null; }
   const box = document.getElementById("anChart");
   if (!box) return;
+  if (box.firstChild) box.textContent = "";
   const L = LightweightCharts, seen = new Set(), B = anBars(r, tf).slice(-300).filter((b) => { const t = trTime(b.t, tf); if (seen.has(t)) return false; seen.add(t); return true; });
-  const key = A.market + "|" + tf;
+  const key = [current(), r.m, tf].join("|"), small = box.clientWidth < 480, S = current() === "preparation" && !P.app ? prepShapes(r, tf, B) : anShapes(r, tf, B);
+  const ahead = current() === "semaine" ? trAdd(S, trData(r.m), tf, B, small) : AN_AHEAD;
   const ch = L.createChart(box, { autoSize: true, layout: { background: { color: "transparent" }, textColor: "#a1a1aa", fontFamily: "Inter, system-ui, sans-serif" }, grid: { vertLines: { color: "rgba(255,255,255,.035)" }, horzLines: { color: "rgba(255,255,255,.035)" } }, rightPriceScale: { borderColor: "#33333a", scaleMargins: { top: 0.1, bottom: 0.08 } }, timeScale: { borderColor: "#33333a", timeVisible: true }, localization: { locale: "fr-CA" }, handleScroll: { vertTouchDrag: false } });
   const se = ch.addSeries(L.CandlestickSeries, { upColor: "#26a69a", downColor: "#ef5350", wickUpColor: "#26a69a", wickDownColor: "#ef5350", borderVisible: false, priceFormat: { type: "price", precision: r.dec, minMove: 1 / 10 ** r.dec } });
-  const rows = B.map((b) => ({ time: trTime(b.t, tf), open: b.o, high: b.h, low: b.l, close: b.c })).sort((a, b) => a.time - b.time), end = rows[rows.length - 1].time;
-  for (let i = 1; i <= AN_AHEAD; i++) rows.push({ time: end + (i * TF_MS[tf]) / 1000 });
-  se.setData(rows); se.attachPrimitive(anLayer(r, tf, B));
-  const show = Math.round(AN_SHOW[tf] * (box.clientWidth < 480 ? 0.5 : 1));
-  ch.timeScale().setVisibleLogicalRange({ from: B.length - show, to: B.length + AN_AHEAD - 1 });
+  const rows = B.map((b) => ({ time: trTime(b.t, tf), open: b.o, high: b.h, low: b.l, close: b.c })).sort((a, b) => a.time - b.time);
+  anNext(r.m, B[B.length - 1].t, tf, ahead).forEach((t) => { const time = trTime(t, tf); if (time > rows[rows.length - 1].time) rows.push({ time }); });
+  se.setData(rows); se.attachPrimitive(anLayer(S));
+  const show = Math.round(AN_SHOW[tf] * (small ? 0.5 : 1));
+  ch.timeScale().setVisibleLogicalRange({ from: B.length - show, to: B.length + ahead - 1 });
   if (AN.zoom && AN.zoom.key === key) ch.timeScale().setVisibleLogicalRange(AN.zoom.r); // garde ton zoom
   ch.timeScale().subscribeVisibleLogicalRangeChange((v) => { if (v && AN.chart === ch) AN.zoom = { key, r: v }; });
   AN.chart = ch; AN.se = se;
@@ -150,21 +169,30 @@ async function anRead(m) {
   try { AN.res[m] = await runAnalysis(m); } catch (e) { AN.err[m] = e.message || String(e); }
   delete AN.busy[m]; anPaint();
 }
-/* le marché choisi d'abord, puis mes priorités, l'un après l'autre */
+/* la lecture du moment d'un marché, relue seulement si une bougie a clôturé depuis */
+async function anGet(m) {
+  while (AN.busy[m]) await new Promise((ok) => setTimeout(ok, 200));
+  if (anOld(m)) { delete AN.err[m]; await anRead(m); }
+  if (AN.err[m] || !AN.res[m]) throw new Error(AN.err[m] || "pas de bougies pour ce marché");
+  return AN.res[m];
+}
+/* le marché affiché d'abord ; dans l'Analyse, mes priorités ensuite, l'une après l'autre */
 async function anAuto() {
-  if (current() !== "analyse" || document.hidden) return;
-  for (const m of [A.market, ...MK.filter((x) => x.prio).map((x) => x.id)]) if (current() === "analyse" && anCan(m) && anOld(m) && !AN.err[m]) await anRead(m);
+  const pg = current(), first = anHere();
+  if (!first || document.hidden) return;
+  for (const m of pg === "analyse" ? [first, ...MK.filter((x) => x.prio).map((x) => x.id)] : [first]) if (current() === pg && anCan(m) && anOld(m) && !AN.err[m]) await anRead(m);
 }
 /* le prix en direct, toutes les 10 s : phrase, Fibonacci et dernière bougie bougent sans redessiner la page */
 async function anTick() {
-  const m = A.market, r = AN.res[m];
-  if (current() !== "analyse" || document.hidden || !r || !r.live || AN.busy[m]) return;
+  const m = anHere(), r = m && AN.res[m];
+  if (document.hidden || !r || !r.live || AN.busy[m]) return;
   let b; try { b = await liveTick(m); } catch (e) { return; }
-  if (!b || r !== AN.res[m] || m !== A.market || current() !== "analyse") return;
+  if (!b || r !== AN.res[m] || m !== anHere()) return;
   if (b.t > r.lastBar) r.tick = b;
   r.px = b.c; r.seen = Date.now();
   const put = (s, h) => { const e = document.querySelector(s); if (e) e.outerHTML = h; };
-  put(".an-now", anNowHtml(r, m)); put(".fb", anFib(r));
+  if (current() === "analyse") put(".an-now", anNowHtml(r, m));
+  put(".fb", anFibHere(r));
   if (AN.se && document.getElementById("anChart") && AN.tf !== "TV") {
     const tf = anTf(r), l = anBars(r, tf).slice(-1)[0];
     try { AN.se.update({ time: trTime(l.t, tf), open: l.o, high: l.h, low: l.l, close: l.c }, true); } catch (e) { /* redessiné à la prochaine clôture */ }
@@ -175,11 +203,65 @@ function anNowHtml(r, m) {
   return `<section class="card an-now n-${now.k}"><div><small>${esc(m)} · ${fmtNum(r.px, r.dec)} · ${r.live ? "à " + new Date(r.seen || r.at).toLocaleTimeString("fr-CA", { timeZone: "America/Toronto" }) : "bougies importées"}</small><strong>${now.t}</strong><p>${now.s}</p></div>
     <div class="an-n"><b>${anStage(r)}<span>/6</span></b><small>${r.zone ? (r.dir === 1 ? "achats" : "ventes") : "aucun sens"}</small></div></section>`;
 }
-/* redessine sans gêner : jamais pendant que tu écris */
+/* redessine sans gêner : jamais pendant que tu écris, mais dès que tu as fini */
+const anTyping = () => { const a = document.activeElement; return !!(a && a.closest && a.closest("#view") && /TEXTAREA|INPUT/.test(a.tagName) && !/radio|checkbox/.test(a.type)); };
 function anPaint() {
-  if (current() !== "analyse") return;
-  const a = document.activeElement; if (a && a.closest && a.closest("#view") && /TEXTAREA|INPUT/.test(a.tagName)) return;
+  if (!AN_MK[current()]) return;
+  if (anTyping()) { AN.late = true; return; }
+  AN.late = false;
+  if (current() !== "analyse") { softRender(); return; }
   const y = window.scrollY; render(); window.scrollTo(0, y);
+}
+document.addEventListener("focusout", () => setTimeout(() => { if (AN.late && !anTyping()) anPaint(); }, 600));
+/* redessine la page autour du graphique : s'il n'a pas changé, il reste en place avec son zoom */
+function swapAround(a, b, ka, kb) {
+  const ca = [...a.children].find((c) => c === ka || c.contains(ka)), cb = [...b.children].find((c) => c === kb || c.contains(kb));
+  [...a.childNodes].forEach((c) => { if (c !== ca) c.remove(); });
+  let past = false;
+  [...b.childNodes].forEach((c) => { if (c === cb) past = true; else if (past) a.appendChild(c); else a.insertBefore(c, ca); });
+  if (ca !== ka) swapAround(ca, cb, ka, kb);
+}
+function softRender() {
+  const v = document.getElementById("view"), y = window.scrollY, t = document.createElement("div"), ae = document.activeElement;
+  const f = ae && v.contains(ae) && ae.name ? `[name="${ae.name}"]${ae.type === "radio" ? `[value="${CSS.escape(ae.value)}"]` : ""}` : null, sx = (v.querySelector(".mts") || {}).scrollLeft || 0;
+  t.innerHTML = PAGES[current()]();
+  const a = v.querySelector(".an-c"), b = t.querySelector(".an-c");
+  v.classList.remove("enter");
+  if (a && b && a.dataset.key === b.dataset.key) swapAround(v, t, a, b); else v.replaceChildren(...t.childNodes);
+  BINDS[current()](v); updateTimeline();
+  const s = v.querySelector(".mts"), on = s && s.querySelector(".on"), e = f && v.querySelector(f);
+  if (s) { s.scrollLeft = sx; if (on && (on.offsetLeft < sx || on.offsetLeft + on.offsetWidth > sx + s.clientWidth)) s.scrollLeft = on.offsetLeft - 16; }
+  if (e) e.focus({ preventScroll: true });
+  window.scrollTo(0, y);
+}
+
+/* le graphique d'un marché : mêmes unités, mêmes bougies et même prix en direct sur les trois pages */
+const anFibHere = (r) => { const q = current() === "preparation" && !P.app ? prepAsRead(r) : r; return q && q.zone ? anFib(q) : ""; };
+function anCard(m) {
+  const r = AN.res[m], can = anCan(m), here = current() === "analyse", tv = !r || AN.tf === "TV", tf = r && !tv ? anTf(r) : null, busy = AN.busy[m] || (can && !r && !AN.err[m]);
+  const key = tv ? `${m}|TV` : [m, tf, +r.at, current() === "preparation" ? (P.app ? "app" : prepKey(getPrep(P.date, m))) : ""].join("|");
+  return `<section class="card an-c" data-key="${esc(key)}">
+      ${r ? `<div class="an-bar"><div class="seg wrap an-tf" role="group" aria-label="Unité de temps">${["H4", "H1", "M30", "M15", "TV"].map((k) => `<button type="button" data-atf="${k}" class="${(tv ? "TV" : tf) === k ? "on" : ""}" aria-pressed="${(tv ? "TV" : tf) === k}">${k === "TV" ? "TradingView" : k}</button>`).join("")}</div>${here ? "" : `<b class="an-m">${esc(m)}</b>`}</div>` : ""}
+      ${tv ? tvChart(m, "240", 460) : `<div id="anChart" class="an-chart"></div>`}
+      ${r ? anFibHere(r) : ""}
+      ${AN.err[m] && !here ? `<p class="note k-bad">Lecture impossible : ${esc(AN.err[m])} <button type="button" class="btn ghost" data-retry>Réessayer</button></p>` : ""}
+      <p class="note an-src">${r ? `Dernière bougie M15 clôturée : ${anHr(r.lastBar)}. ` : busy ? "Lecture des bougies… " : ""}${isLive(m) ? esc(liveNote(m)) : can ? "Bougies importées par toi : pense à les mettre à jour." : `Pas de lecture automatique pour ${esc(m)}. Lis-le sur ce graphique, ou importe tes bougies ${here ? "plus bas" : "dans l'Analyse"}.`}</p>
+    </section>`;
+}
+function bindCard(view, m) {
+  const c = view.querySelector(".an-c"), r = AN.res[m];
+  if (!c) return;
+  if (!c.dataset.bound) {
+    c.dataset.bound = "1";
+    c.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-atf], [data-retry]"); if (!b) return;
+      if (b.dataset.atf) AN.tf = b.dataset.atf; else { delete AN.err[anHere()]; anRead(anHere()); }
+      anPaint();
+    });
+  }
+  const box = c.querySelector("#anChart");
+  if (r && box && !box.firstChild) anMount(r, anTf(r));
+  setTimeout(anAuto, 0);
 }
 
 /* ═════════ page ═════════ */
@@ -191,7 +273,7 @@ function anTile(x) {
 const anDet = (id, t, h) => `<details class="card" data-det="${id}" ${AN.open[id] ? "open" : ""}><summary>${t}</summary>${h}</details>`;
 function pageAnalyse() {
   const m = A.market, r = AN.res[m], can = anCan(m), live = isLive(m), gold = m === "XAUUSD", csv = !live || gold, cs = csv ? csvStatus(m) : [];
-  const now = r && anNow(r, m), tv = !r || AN.tf === "TV", tf = r && !tv ? anTf(r) : null;
+  const now = r && anNow(r, m);
   const zOn = DB.get("zoneAlertOn", false), zOk = zOn && notifPerm() === "granted";
   return `
   ${pageHead("Analyse", "Où en est ma séquence ?", "L'application lit les bougies avec ta stratégie. Toi, tu décides.", `<div class="actions"><button class="btn ghost" id="anGo" ${can && !AN.busy[m] ? "" : "disabled"}>${svg("refresh")}<span>${AN.busy[m] ? "Lecture…" : "Relire"}</span></button></div>`)}
@@ -200,12 +282,7 @@ function pageAnalyse() {
   ${r ? `${anDay(r, m)}
   ${anNowHtml(r, m)}` : ""}
   <div class="${r ? "anw" : ""}">
-    <section class="card an-c">
-      ${r ? `<div class="seg wrap an-tf" role="group" aria-label="Unité de temps">${["H4", "H1", "M30", "M15", "TV"].map((k) => `<button data-atf="${k}" class="${(tv ? "TV" : tf) === k ? "on" : ""}" aria-pressed="${(tv ? "TV" : tf) === k}">${k === "TV" ? "TradingView" : k}</button>`).join("")}</div>` : ""}
-      ${tv ? tvChart(m, "240", 460) : `<div id="anChart" class="an-chart"></div>`}
-      ${r && r.zone ? anFib(r) : ""}
-      <p class="note an-src">${r ? `Dernière bougie M15 clôturée : ${anHr(r.lastBar)}. ` : AN.busy[m] ? "Lecture des bougies… " : ""}${live ? esc(liveNote(m)) : can ? "Bougies importées par toi : pense à les mettre à jour." : `Pas de lecture automatique pour ${esc(m)}. Lis-le sur ce graphique, ou importe tes bougies plus bas.`}</p>
-    </section>
+    ${anCard(m)}
     ${r ? `<section class="card an-s"><h2>Ma séquence</h2>${anPath(r)}${anMarks(r)}
       <div class="actions"><a class="btn ${now.k === "go" ? "red" : ""}" href="#checklist">Ouvrir ma checklist</a><a class="btn ghost" href="#preparation">Ma journée</a></div></section>` : ""}
   </div>
@@ -223,9 +300,8 @@ function pageAnalyse() {
 PAGES.analyse = pageAnalyse;
 
 BINDS.analyse = (view) => {
-  const all = (s, f) => view.querySelectorAll(s).forEach(f), r = AN.res[A.market];
+  const all = (s, f) => view.querySelectorAll(s).forEach(f);
   all("[data-am]", (b) => b.addEventListener("click", () => { A.market = b.dataset.am; AN.tf = null; delete AN.err[A.market]; anPaint(); if (anOld(A.market)) anRead(A.market); }));
-  all("[data-atf]", (b) => b.addEventListener("click", () => { AN.tf = b.dataset.atf; anPaint(); }));
   all("[data-det]", (d) => d.addEventListener("toggle", () => { AN.open[d.dataset.det] = d.open; }));
   all("[data-tf]", (b) => b.addEventListener("click", () => { A.tf = b.dataset.tf; anPaint(); }));
   view.querySelector("#anGo").addEventListener("click", () => { Object.keys(ONCE).forEach((k) => delete ONCE[k]); anRead(A.market); });
@@ -244,11 +320,10 @@ BINDS.analyse = (view) => {
   };
   const sv = view.querySelector("#csvSave"); sv && sv.addEventListener("click", () => saveCsv(view.querySelector("#csvTxt").value));
   const cf = view.querySelector("#csvFile"); cf && cf.addEventListener("change", async () => { if (cf.files[0]) saveCsv(await cf.files[0].text()); });
-  if (r && AN.tf !== "TV") anMount(r, anTf(r));
-  setTimeout(anAuto, 0);
+  bindCard(view, A.market);
 };
 document.addEventListener("juv:ready", () => {
-  setInterval(anAuto, 5000); setInterval(anTick, 10000);
+  setInterval(() => { if (AN.late) anPaint(); anAuto(); }, 5000); setInterval(anTick, 10000);
   // un onglet en arrière-plan est mis en pause : au retour, on relit tout de suite
   const back = () => { if (!document.hidden) { anAuto(); anTick(); } };
   document.addEventListener("visibilitychange", back); window.addEventListener("focus", back);
