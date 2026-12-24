@@ -12,9 +12,34 @@ const getTrades = () => DB.get("trades", []);
 const setTrades = (t) => DB.set("trades", t);
 const J = { view: "list", editId: null, pending: {}, week: mondayOf(isoToday()), month: isoToday().slice(0, 7), filter: "tous", forced: null, libSetup: "tous" };
 
-/* règle du plan : 1 à 2 trades par jour, après 1 perte il reste 1 trade, 2 pertes = journée fermée */
-function dayRule(date = isoToday()) {
-  const t = getTrades().filter((x) => x.date === date);
+/* ── deux comptes, deux séries de données : Réel et Démo. Le compte affiché est gardé sur cet appareil ── */
+const COMPTES = ["Réel", "Démo"];
+const accView = () => { const v = DB.get("compte", "Tous"); return COMPTES.includes(v) ? v : "Tous"; };
+const accTrades = () => { const v = accView(); return getTrades().filter((t) => v === "Tous" || t.compte === v); };
+const accNone = () => getTrades().filter((t) => !COMPTES.includes(t.compte));
+const accChip = (t) => (t.compte === "Réel" ? '<span class="chip gold">RÉEL</span>' : t.compte === "Démo" ? '<span class="chip dim">DÉMO</span>' : '<span class="chip red">compte ?</span>');
+/* le choix du compte, et les trades notés avant qui n'en ont pas encore */
+function accBar() {
+  const v = accView(), all = getTrades(), none = accNone().length, n = (k) => (k === "Tous" ? all.length : all.filter((t) => t.compte === k).length);
+  return `<div class="toolbar" style="margin-bottom:16px"><div class="seg" role="group" aria-label="Compte affiché">${[...COMPTES, "Tous"].map((k) => `<button data-acc="${k}" aria-pressed="${v === k}" class="${v === k ? "on" : ""}">${k === "Tous" ? "Tous" : "Compte " + k.toLowerCase()} · ${n(k)}</button>`).join("")}</div></div>
+  ${none ? `<div class="rule noprint" style="margin-bottom:16px">${svg("warn", "ic")}<div><b>${none} trade${none > 1 ? "s" : ""} sans compte.</b> ${none > 1 ? "Ils ont été notés" : "Il a été noté"} avant cette option et ${none > 1 ? "n'apparaissent" : "n'apparaît"} que dans « Tous ». C'était sur quel compte ?
+    <div class="actions" style="margin-top:8px">${COMPTES.map((c) => `<button class="btn ghost" data-accset="${c}">${c}</button>`).join("")}</div>${none > 1 ? `<span class="note">Pour en classer un seul, ouvre-le et choisis son compte.</span>` : ""}</div></div>` : ""}`;
+}
+function bindAcc(view) {
+  view.querySelectorAll("[data-acc]").forEach((b) => b.addEventListener("click", () => { DB.set("compte", b.dataset.acc); render(); }));
+  view.querySelectorAll("[data-accset]").forEach((b) => b.addEventListener("click", () => {
+    const c = b.dataset.accset, n = accNone().length;
+    if (n > 1 && !confirm(`Classer ces ${n} trades dans le compte ${c.toLowerCase()} ?`)) return;
+    setTrades(getTrades().map((t) => (COMPTES.includes(t.compte) ? t : { ...t, compte: c, _t: Date.now() })));
+    toast(`Classé dans le compte ${c.toLowerCase()}.`); render();
+  }));
+}
+
+/* règle du plan : 1 à 2 trades par jour, après 1 perte il reste 1 trade, 2 pertes = journée fermée.
+   Elle se compte par compte : la démo ne ferme pas la journée du réel. Un trade sans compte compte pour les deux. */
+const ruleAcc = () => (accView() === "Démo" ? "Démo" : "Réel");
+function dayRule(date = isoToday(), acc = ruleAcc()) {
+  const t = getTrades().filter((x) => x.date === date && (x.compte === acc || !COMPTES.includes(x.compte)));
   const losses = t.filter((x) => x.r < 0).length;
   let k = "ok", msg;
   if (losses >= 2) { k = "stop"; msg = "2 pertes aujourd'hui : journée fermée. On revient demain."; }
@@ -22,7 +47,13 @@ function dayRule(date = isoToday()) {
   else if (losses === 1) { k = "warn"; msg = "1 perte aujourd'hui : il te reste 1 trade, pas de revanche."; }
   else if (t.length === 1) { k = "warn"; msg = "1 trade pris aujourd'hui : il t'en reste 1 au maximum."; }
   else msg = "Aucun trade aujourd'hui : 2 trades maximum.";
-  return { k, msg, n: t.length, losses };
+  return { k, msg: `Compte ${acc.toLowerCase()} · ${msg}`, n: t.length, losses, acc };
+}
+/* étapes cochées d'office quand la journée de ce compte est fermée, ou quand le jour est à éviter */
+function forcedFor(acc) {
+  const dr = dayRule(isoToday(), acc), bad = typeof dayQuality === "function" && dayQuality(isoToday()).k === "bad";
+  const f = [].concat(dr.k === "stop" ? ["Au-delà du maximum du jour"] : [], dr.k === "stop" && dr.losses ? ["Revanche après une perte"] : [], bad ? ["Jour à éviter"] : []);
+  return f.length ? f : null;
 }
 
 /* ouvre le formulaire d'un nouveau trade ; si la journée est fermée, le trade est d'office noté hors plan */
@@ -33,7 +64,7 @@ function openNewTrade() {
   if (dr.k === "stop" || dq.k === "bad") {
     const why = [dr.k === "stop" ? dr.msg : "", dq.k === "bad" ? "Jour à éviter : " + dq.reasons.filter((r) => r.k === "bad").map((r) => r.t).join(" ") : ""].filter(Boolean).join("\n");
     if (!confirm(`${why}\n\nSi tu as quand même pris un trade, note-le honnêtement : il sera enregistré comme hors plan. Continuer ?`)) return false;
-    J.forced = [].concat(dr.k === "stop" ? ["Au-delà du maximum du jour"] : [], dr.k === "stop" && dr.losses ? ["Revanche après une perte"] : [], dq.k === "bad" ? ["Jour à éviter"] : []);
+    J.forced = forcedFor(dr.acc);
   }
   J.view = "edit"; J.editId = null; J.pending = {};
   if (location.hash !== "#journal") location.hash = "#journal"; else render();
@@ -46,7 +77,7 @@ function tradeRow(t) {
   const ck = t.checklist ? `<span class="chip ${t.checklist.n === t.checklist.total && !t.checklist.blocked ? "ok" : "dim"}">checklist ${t.checklist.n}/${t.checklist.total}</span>` : "";
   return `<button class="card trow" data-open="${t.id}">
     <div class="trow-main">
-      <div class="trow-top"><b>${esc(t.marche)}</b><span class="chip ${t.sens === "Vente" ? "red" : ""}">${esc(t.sens || "—")}</span>${t.setup === "A+" ? '<span class="chip red">A+</span>' : '<span class="chip dim">Standard</span>'}${t.respect ? "" : '<span class="chip red">hors plan</span>'}${ck}${t.favori ? '<span class="chip gold">★ modèle</span>' : ""}</div>
+      <div class="trow-top"><b>${esc(t.marche)}</b>${accChip(t)}<span class="chip ${t.sens === "Vente" ? "red" : ""}">${esc(t.sens || "—")}</span>${t.setup === "A+" ? '<span class="chip red">A+</span>' : '<span class="chip dim">Standard</span>'}${t.respect ? "" : '<span class="chip red">hors plan</span>'}${ck}${t.favori ? '<span class="chip gold">★ modèle</span>' : ""}</div>
       <div class="trow-sub">${dateFr(t.date)}${t.hEntree ? ` · ${esc(t.hEntree)}${t.hSortie ? "–" + esc(t.hSortie) : ""}` : ""}${tradeSes(t) ? " · " + esc(tradeSes(t)) : ""}${t.zoneTf ? " · FVG " + esc(t.zoneTf) : ""}${t.conf ? " · " + esc(t.conf) + (t.ltf ? " " + esc(t.ltf) : "") : ""}${t.modeleStrat ? " · modèle " + esc(t.modeleStrat) : ""}${t.golden ? " · golden zone" : ""}${t.fvgOte ? " · OTE" : ""}${t.emoAvant ? " · " + esc(t.emoAvant) : ""}</div>
     </div>
     <div class="trow-r" style="color:${col}">${t.r === 0 ? "BE" : fmtR(t.r)}${t.usd != null && t.usd !== "" ? `<small>${fmtUSD(+t.usd)}</small>` : ""}</div>
@@ -56,20 +87,20 @@ function tradeRow(t) {
 
 const SUBS = [["list", "Trades"], ["week", "Semaine"], ["month", "Mois"], ["lib", "Bibliothèque"]];
 function pageJournal() {
-  const all = getTrades().sort((a, b) => (b.date + (b.hEntree || "")).localeCompare(a.date + (a.hEntree || "")));
+  const all = accTrades().sort((a, b) => (b.date + (b.hEntree || "")).localeCompare(a.date + (a.hEntree || "")));
   const dr = dayRule();
   const head = pageHead("Journal", "Journal de trading", "Chaque trade noté honnêtement, avec ses captures et ce que tu as ressenti.",
     `<div class="actions"><button class="btn red" data-act="new">+ Nouveau trade</button></div>`);
   const seg = `<div class="seg noprint" role="tablist" style="margin-bottom:16px">${SUBS.map(([k, l]) => `<button data-view="${k}" class="${(J.view === k || (k === "list" && J.view === "edit")) && J.view !== "edit" ? "on" : ""}">${l}</button>`).join("")}</div>`;
   if (J.view === "edit") return head + pageEdit();
-  if (J.view === "week") return head + seg + pageWeek();
-  if (J.view === "month") return head + seg + pageMonth();
-  if (J.view === "lib") return head + seg + pageLib();
+  if (J.view === "week") return head + accBar() + seg + pageWeek();
+  if (J.view === "month") return head + accBar() + seg + pageMonth();
+  if (J.view === "lib") return head + accBar() + seg + pageLib();
 
   const rule = `<div class="rule ${dr.k === "ok" ? "soft" : ""}" style="margin-bottom:16px">${svg(dr.k === "stop" ? "stop" : dr.k === "warn" ? "warn" : "tick", "ic")}<div><b>Aujourd'hui : ${dr.n} trade${dr.n > 1 ? "s" : ""}.</b> ${dr.msg}</div></div>`;
   const filt = J.filter === "tous" ? all : all.filter((t) => t.marche === J.filter);
-  const list = filt.length ? filt.map(tradeRow).join("") : `<div class="card empty"><h2>Aucun trade pour l'instant</h2><p>Note ton premier trade avec le bouton « Nouveau trade ». Tes statistiques se calculeront toutes seules.</p></div>`;
-  return head + seg + rule + `
+  const list = filt.length ? filt.map(tradeRow).join("") : `<div class="card empty"><h2>Aucun trade ${accView() === "Tous" ? "" : `en compte ${accView().toLowerCase()} `}pour l'instant</h2><p>Note ton premier trade avec le bouton « Nouveau trade ». Tes statistiques se calculeront toutes seules.</p></div>`;
+  return head + accBar() + seg + rule + `
     <div class="toolbar">
       <div class="seg">${["tous", ...MARKETS].map((m) => `<button data-filter="${m}" class="${J.filter === m ? "on" : ""}">${m === "tous" ? "Tous" : m}</button>`).join("")}</div>
       <div class="actions">
@@ -83,20 +114,22 @@ function pageJournal() {
     <div class="tlist">${list}</div>`;
 }
 
+const forcedHtml = (f) => `<div class="verdict stop" style="margin-bottom:16px"><div class="vi">${svg("stop")}</div><div><div class="vt">${f.includes("Au-delà du maximum du jour") ? "Journée fermée" : "Jour à éviter"}</div><div class="vs">Ce trade est noté hors plan. Merci d'être honnête avec ton journal : c'est comme ça qu'on progresse.</div></div></div>`;
 function pageEdit() {
   const t = J.editId ? getTrades().find((x) => x.id === J.editId) : null;
   const forced = !t && J.forced;
   const old = !!t && isOld(t); // un ancien trade garde ses champs d'origine
-  const v = t || { strat: "3.0", conf: CONFS.includes(CL.modele) ? CL.modele : "", ltf: "", fib: true, date: isoToday(), marche: MARKETS[0], sens: "", hEntree: "", hSortie: "", setup: "Standard", zoneTf: "", fvgOte: false, golden: false, r: null, usd: "", respect: !forced, manque: forced || [], note: "", emoAvant: "", emoApres: "", favori: false, modele: "" };
+  const v = t || { compte: accView() === "Tous" ? "" : accView(), strat: "3.0", conf: CONFS.includes(CL.modele) ? CL.modele : "", ltf: "", fib: true, date: isoToday(), marche: MARKETS[0], sens: "", hEntree: "", hSortie: "", setup: "Standard", zoneTf: "", fvgOte: false, golden: false, r: null, usd: "", respect: !forced, manque: forced || [], note: "", emoAvant: "", emoApres: "", favori: false, modele: "" };
   const radios = (name, opts, cur) => `<div class="seg wrap">${withCur(opts, cur).map((o) => `<label class="seg-opt"><input type="radio" name="${name}" value="${esc(o)}" ${cur === o ? "checked" : ""}><span>${esc(o)}</span></label>`).join("")}</div>`;
   const yn = (name, cur) => radios(name, ["Oui", "Non"], cur ? "Oui" : "Non");
   const clNow = !t ? `<div class="readout">Checklist en cours : <b>${nChecked()}/${TOTAL}</b>${CL.blocked ? " · une case ne pouvait pas être cochée" : ""}. Elle sera rattachée à ce trade, puis remise à zéro.</div>` : t.checklist ? `<div class="readout">Checklist au moment du trade : <b>${t.checklist.n}/${t.checklist.total}</b>${t.checklist.blocked ? " · une case ne pouvait pas être cochée" : ""}${t.checklist.fvg ? " · FVG " + (t.checklist.fvg === "none" ? "ni H4 ni H1" : t.checklist.fvg.toUpperCase()) : ""}</div>` : "";
   return `
-  ${forced ? `<div class="verdict stop" style="margin-bottom:16px"><div class="vi">${svg("stop")}</div><div><div class="vt">${forced.includes("Jour à éviter") && !forced.includes("Au-delà du maximum du jour") ? "Jour à éviter" : "Journée fermée"}</div><div class="vs">Ce trade est noté hors plan. Merci d'être honnête avec ton journal : c'est comme ça qu'on progresse.</div></div></div>` : ""}
+  <div id="forcedBox">${forced ? forcedHtml(forced) : ""}</div>
   <form class="grid g2 jform" id="jform" autocomplete="off">
     <section class="card">
       <h2>${t ? "Modifier le trade" : "Nouveau trade"}</h2>
       <div class="fields">
+        <div class="field"><span>Compte</span>${radios("compte", COMPTES, v.compte)}</div>
         <label class="field"><span>Date</span><input type="date" name="date" value="${esc(v.date)}" required></label>
         <div class="field"><span>Marché</span>${radios("marche", MARKETS, v.marche)}</div>
         <div class="field"><span>Sens</span>${radios("sens", ["Achat", "Vente"], v.sens)}</div>
@@ -175,7 +208,7 @@ function sumBlock(tw) {
 }
 function pageWeek() {
   const ws = J.week, we = addDays(ws, 6);
-  const tw = getTrades().filter((t) => t.date >= ws && t.date <= we).sort((a, b) => a.date.localeCompare(b.date));
+  const tw = accTrades().filter((t) => t.date >= ws && t.date <= we).sort((a, b) => a.date.localeCompare(b.date));
   const rv = DB.get("reviews", {})[ws] || {};
   const [y, m, d] = ws.split("-");
   return `
@@ -199,7 +232,7 @@ function pageWeek() {
 }
 function pageMonth() {
   const mo = J.month;
-  const tm = getTrades().filter((t) => t.date.startsWith(mo)).sort((a, b) => (a.date + (a.hEntree || "")).localeCompare(b.date + (b.hEntree || "")));
+  const tm = accTrades().filter((t) => t.date.startsWith(mo)).sort((a, b) => (a.date + (a.hEntree || "")).localeCompare(b.date + (b.hEntree || "")));
   const rv = DB.get("monthReviews", {})[mo] || {};
   const [y, m] = mo.split("-").map(Number);
   const label = new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString("fr-CA", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -227,11 +260,11 @@ function pageMonth() {
   </section>`;
 }
 function pageLib() {
-  let lib = getTrades().filter((t) => t.favori).sort((a, b) => b.date.localeCompare(a.date));
+  let lib = accTrades().filter((t) => t.favori).sort((a, b) => b.date.localeCompare(a.date));
   if (J.libSetup !== "tous") lib = lib.filter((t) => (J.libSetup === "A+" ? t.setup === "A+" : CONFS.includes(J.libSetup) ? t.conf === J.libSetup : t.zoneTf === J.libSetup));
   const card = (t) => `<section class="card lib">
     <div class="lib-imgs"><div class="lib-img" data-thumb="${t.imgAvant || ""}"><span>Avant</span></div><div class="lib-img" data-thumb="${t.imgApres || ""}"><span>Après</span></div></div>
-    <div class="trow-top" style="margin-top:12px"><b>${esc(t.marche)}</b><span class="chip ${t.sens === "Vente" ? "red" : ""}">${esc(t.sens || "—")}</span>${t.setup === "A+" ? '<span class="chip red">A+</span>' : ""}${t.zoneTf ? `<span class="chip">FVG ${esc(t.zoneTf)}</span>` : ""}${t.conf ? `<span class="chip">${esc(t.conf)}</span>` : ""}${t.golden ? '<span class="chip gold">golden zone</span>' : ""}${t.fvgOte ? '<span class="chip">OTE</span>' : ""}<span class="chip ${t.r > 0 ? "ok" : t.r < 0 ? "red" : "dim"}">${t.r === 0 ? "BE" : fmtR(t.r)}</span></div>
+    <div class="trow-top" style="margin-top:12px"><b>${esc(t.marche)}</b>${accChip(t)}<span class="chip ${t.sens === "Vente" ? "red" : ""}">${esc(t.sens || "—")}</span>${t.setup === "A+" ? '<span class="chip red">A+</span>' : ""}${t.zoneTf ? `<span class="chip">FVG ${esc(t.zoneTf)}</span>` : ""}${t.conf ? `<span class="chip">${esc(t.conf)}</span>` : ""}${t.golden ? '<span class="chip gold">golden zone</span>' : ""}${t.fvgOte ? '<span class="chip">OTE</span>' : ""}<span class="chip ${t.r > 0 ? "ok" : t.r < 0 ? "red" : "dim"}">${t.r === 0 ? "BE" : fmtR(t.r)}</span></div>
     <p style="margin-top:8px"><b style="color:var(--txt)">Pourquoi c'est un modèle :</b> ${esc(t.modele || "—")}</p>
     <p class="note">${dateFr(t.date)}${t.hEntree ? " · " + esc(t.hEntree) : ""}</p>
     <button class="btn ghost" data-open="${t.id}" style="padding:7px 12px;font-size:13px">Ouvrir le trade</button>
@@ -244,9 +277,9 @@ function pageLib() {
 
 /* ── export / import ── */
 function toCSV() {
-  const cols = ["Date", "Marché", "Sens", "Heure entrée", "Heure sortie", "Setup", "Zone", "FVG en OTE", "Golden zone", "Résultat R", "Montant $", "Séquence respectée", "Étapes manquées", "Checklist", "Émotion avant", "Émotion après", "Modèle", "Note", "Stratégie", "Session", "Confirmation", "Unité de cassure", "Bon côté du Fibonacci"];
+  const cols = ["Date", "Marché", "Sens", "Heure entrée", "Heure sortie", "Setup", "Zone", "FVG en OTE", "Golden zone", "Résultat R", "Montant $", "Séquence respectée", "Étapes manquées", "Checklist", "Émotion avant", "Émotion après", "Modèle", "Note", "Stratégie", "Session", "Confirmation", "Unité de cassure", "Bon côté du Fibonacci", "Compte"];
   const q = (s) => `"${String(s == null ? "" : s).replace(/"/g, '""')}"`;
-  const rows = getTrades().sort((a, b) => a.date.localeCompare(b.date)).map((t) => [t.date, t.marche, t.sens, t.hEntree, t.hSortie, t.setup, t.zoneTf, t.fvgOte ? "oui" : "non", t.golden ? "oui" : "non", String(t.r).replace(".", ","), t.usd === "" || t.usd == null ? "" : String(t.usd).replace(".", ","), t.respect ? "oui" : "non", (t.manque || []).join(" / "), t.checklist ? `${t.checklist.n}/${t.checklist.total}` : "", t.emoAvant, t.emoApres, t.favori ? "oui" : "non", t.note, isOld(t) ? t.modeleStrat || "ancienne" : t.strat, tradeSes(t), t.conf, t.ltf, isOld(t) ? "" : t.fib ? "oui" : "non"].map(q).join(";"));
+  const rows = getTrades().sort((a, b) => a.date.localeCompare(b.date)).map((t) => [t.date, t.marche, t.sens, t.hEntree, t.hSortie, t.setup, t.zoneTf, t.fvgOte ? "oui" : "non", t.golden ? "oui" : "non", String(t.r).replace(".", ","), t.usd === "" || t.usd == null ? "" : String(t.usd).replace(".", ","), t.respect ? "oui" : "non", (t.manque || []).join(" / "), t.checklist ? `${t.checklist.n}/${t.checklist.total}` : "", t.emoAvant, t.emoApres, t.favori ? "oui" : "non", t.note, isOld(t) ? t.modeleStrat || "ancienne" : t.strat, tradeSes(t), t.conf, t.ltf, isOld(t) ? "" : t.fib ? "oui" : "non", t.compte].map(q).join(";"));
   return "﻿" + [cols.map(q).join(";"), ...rows].join("\r\n");
 }
 async function exportAll() {
@@ -316,6 +349,7 @@ async function saveInfo(el) {
 }
 
 BINDS.journal = (view) => {
+  bindAcc(view);
   view.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => { J.view = b.dataset.view; render(); }));
   view.querySelectorAll("[data-filter]").forEach((b) => b.addEventListener("click", () => { J.filter = b.dataset.filter; render(); }));
   view.querySelectorAll("[data-lib]").forEach((b) => b.addEventListener("click", () => { J.libSetup = b.dataset.lib; render(); }));
@@ -374,6 +408,17 @@ BINDS.journal = (view) => {
   form.querySelectorAll('input[name="respect"]').forEach((r) => r.addEventListener("change", () => {
     form.querySelector(".motifs").classList.toggle("hide", form.querySelector('input[name="respect"]:checked').value === "Oui");
   }));
+  // nouveau trade : la règle du jour suit le compte choisi
+  if (!t) form.querySelectorAll('input[name="compte"]').forEach((el) => el.addEventListener("change", () => {
+    const was = J.forced || [], now = forcedFor(el.value) || [];
+    if (was.join() === now.join()) return;
+    J.forced = now.length ? now : null;
+    view.querySelector("#forcedBox").innerHTML = now.length ? forcedHtml(now) : "";
+    form.querySelectorAll('input[name="manque"]').forEach((c) => { if (now.includes(c.value)) c.checked = true; else if (was.includes(c.value)) c.checked = false; });
+    const other = form.querySelectorAll('input[name="manque"]:checked').length > 0;
+    form.querySelector(`input[name="respect"][value="${other ? "Non" : "Oui"}"]`).checked = true;
+    form.querySelector(".motifs").classList.toggle("hide", !other);
+  }));
   form.favori.addEventListener("change", () => form.querySelector(".modele").classList.toggle("hide", !form.favori.checked));
   view.querySelector("#btnDict").addEventListener("click", (e) => toggleDict(form.note, view.querySelector("#dictState"), e.currentTarget));
   act("cancel").addEventListener("click", () => { if (REC) REC.stop(); J.view = "list"; J.forced = null; render(); });
@@ -390,12 +435,13 @@ BINDS.journal = (view) => {
     if (REC) REC.stop();
     const fd = new FormData(form);
     const r = parseFloat(String(fd.get("r")).replace(",", "."));
+    if (!fd.get("compte")) { toast("Choisis le compte : réel ou démo."); form.querySelector('input[name="compte"]').closest(".field").scrollIntoView({ block: "center" }); return; }
     if (!fd.get("marche")) { toast("Choisis le marché."); return; }
     if (isNaN(r)) { toast("Indique le résultat en R."); return; }
     const respect = fd.get("respect") === "Oui";
     const usdRaw = String(fd.get("usd") || "").replace(",", ".");
     const rec = Object.assign({}, t || { id: uid(), createdAt: new Date().toISOString() }, { _t: Date.now(),
-      date: fd.get("date") || isoToday(), marche: fd.get("marche"), sens: fd.get("sens") || "",
+      date: fd.get("date") || isoToday(), compte: fd.get("compte"), marche: fd.get("marche"), sens: fd.get("sens") || "",
       hEntree: fd.get("hEntree") || "", hSortie: fd.get("hSortie") || "", setup: fd.get("setup") || "Standard", zoneTf: fd.get("zoneTf") || "",
       ...(old ? { modeleStrat: fd.get("modeleStrat") || "", fvgOte: fd.get("fvgOte") === "Oui", golden: fd.get("golden") === "Oui" } : { strat: "3.0", fib: fd.get("fib") === "Oui", conf: fd.get("conf") || "", ltf: fd.get("ltf") || "" }), r,
       usd: usdRaw === "" ? null : parseFloat(usdRaw), respect, manque: respect ? [] : fd.getAll("manque"), note: fd.get("note") || "",
@@ -411,6 +457,7 @@ BINDS.journal = (view) => {
     }
     const list = getTrades().filter((x) => x.id !== rec.id); list.push(rec);
     if (setTrades(list)) {
+      if (accView() !== "Tous" && accView() !== rec.compte) DB.set("compte", rec.compte); // le trade doit être visible dans la liste
       if (!t) resetCL();
       toast(t ? "Trade mis à jour." : "Trade ajouté au journal. Checklist remise à zéro pour le prochain.");
       J.view = "list"; J.pending = {}; J.forced = null; render(); window.scrollTo(0, 0);

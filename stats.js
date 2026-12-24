@@ -53,10 +53,12 @@ function table(rows, keyName) {
 }
 
 function pageStats() {
-  let tr = getTrades().slice().sort((a, b) => (a.date + (a.hEntree || "")).localeCompare(b.date + (b.hEntree || "")));
+  const acc = accView();
+  let tr = accTrades().sort((a, b) => (a.date + (a.hEntree || "")).localeCompare(b.date + (b.hEntree || "")));
   if (ST.period === "30j") tr = tr.filter((t) => t.date >= addDays(isoToday(), -30));
   if (ST.period === "semaine") tr = tr.filter((t) => t.date >= mondayOf(isoToday()));
   const s = summarize(tr);
+  if (acc === "Tous") s.hasUSD = false; // l'argent de la démo et l'argent réel ne s'additionnent pas
   let cR = 0, cU = 0;
   const ptsR = tr.map((t) => (cR += +t.r || 0));
   const ptsU = tr.filter((t) => t.usd != null && t.usd !== "" && !isNaN(t.usd)).map((t) => (cU += +t.usd));
@@ -73,6 +75,7 @@ function pageStats() {
   const annDays = new Set((typeof getEvents === "function" ? getEvents() : []).filter((e) => e.prem !== false).map((e) => e.date));
   const ckFull = (t) => t.checklist && t.checklist.n === t.checklist.total && !t.checklist.blocked;
   const fine = [
+    ...(acc === "Tous" ? [["Compte", grp([...COMPTES.map((c) => ["Compte " + c.toLowerCase(), (t) => t.compte === c]), ["Non renseignée", (t) => !COMPTES.includes(t.compte)]])]] : []),
     ["Session", grp([...SESSIONS.map((s) => [`${s.id} ${sesHours(s)}`, (t) => tradeSes(t) === s.id]), ["Hors session", (t) => tradeSes(t) === "Hors session"], ["Non renseignée", (t) => !t.hEntree]])],
     ["Confirmation", grp([...CONFS.map((c) => [c, (t) => t.conf === c]), ["Non renseignée", (t) => !t.conf]])],
     ["Cassure en", grp([["M30", (t) => t.ltf === "M30"], ["M15", (t) => t.ltf === "M15"], ["Non renseignée", (t) => !t.ltf]])],
@@ -88,11 +91,12 @@ function pageStats() {
   const seg = `<div class="seg">${[["tout", "Tout"], ["30j", "30 jours"], ["semaine", "Cette semaine"]].map(([k, l]) => `<button data-period="${k}" class="${ST.period === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
   return `
   ${pageHead("Stats", "Statistiques et discipline", "Calculées depuis ton journal. C'est l'historique de tes propres trades, pas une promesse.", seg)}
+  ${accBar()}
   <div class="grid g4" style="margin-bottom:16px">
     <div class="card stat"><span class="lbl">Trades</span><span class="big">${s.n}</span><span class="sub">${s.wins} gagnants · ${s.be} BE · ${s.loss} perdants</span></div>
     <div class="card stat"><span class="lbl">Taux de réussite</span><span class="big">${s.n ? Math.round(s.wr * 100) : 0}%</span><span class="sub">trades gagnants / tous les trades</span></div>
     <div class="card stat"><span class="lbl">R moyen par trade</span><span class="big ${s.avgR < 0 ? "red" : ""}">${s.n ? fmtR(s.avgR) : "—"}</span><span class="sub">ton espérance réelle</span></div>
-    <div class="card stat"><span class="lbl">R total</span><span class="big ${s.totR < 0 ? "red" : ""}">${fmtR(s.totR)}</span><span class="sub">${s.hasUSD ? fmtUSD(s.totUSD) + " renseignés" : "montants $ non renseignés"}</span></div>
+    <div class="card stat"><span class="lbl">R total</span><span class="big ${s.totR < 0 ? "red" : ""}">${fmtR(s.totR)}</span><span class="sub">${s.hasUSD ? fmtUSD(s.totUSD) + " renseignés" : acc === "Tous" ? "choisis un compte pour voir les $" : "montants $ non renseignés"}</span></div>
   </div>
   <div class="grid g3" style="margin-bottom:16px">
     <section class="card span2"><div class="card-title"><h2>Évolution cumulée en R</h2></div>${curve(ptsR, "R")}
@@ -120,6 +124,7 @@ function pageStats() {
 }
 
 BINDS.stats = (view) => {
+  bindAcc(view);
   view.querySelectorAll("[data-period]").forEach((b) => b.addEventListener("click", () => { ST.period = b.dataset.period; render(); }));
 };
 PAGES.stats = pageStats;
