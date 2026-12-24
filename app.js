@@ -13,6 +13,8 @@ const I = {
   check: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8.5 12.5 2.5 2.5 5-6"/>',
   journal: '<path d="M6 4h10a2 2 0 0 1 2 2v14H8a2 2 0 0 1-2-2z"/><path d="M6 18a2 2 0 0 1 2-2h10M10 8h5M10 11h5"/>',
   stats: '<path d="M4 20V10m6 10V4m6 16v-7m4 7H2"/>',
+  etudes: '<path d="M12 5 2.5 9.5 12 14l9.5-4.5z"/><path d="M6.5 11.7V16c0 1.6 2.5 3 5.5 3s5.5-1.4 5.5-3v-4.3"/>',
+  play: '<path d="M8 5.5v13l10.5-6.5z"/>',
   cal: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4m6-4v4"/>',
   analyse: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5M8.5 11h5M11 8.5v5"/>',
   tick: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
@@ -34,6 +36,7 @@ const TABS = [
   { id: "checklist", nom: "Checklist", ic: "check" },
   { id: "journal", nom: "Journal", ic: "journal" },
   { id: "stats", nom: "Stats", ic: "stats" },
+  { id: "etudes", nom: "Études", ic: "etudes" },
   { id: "calendrier", nom: "Calendrier", ic: "cal" },
   { id: "analyse", nom: "Analyse", ic: "analyse" },
 ];

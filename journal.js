@@ -283,7 +283,7 @@ function toCSV() {
   return "﻿" + [cols.map(q).join(";"), ...rows].join("\r\n");
 }
 async function exportAll() {
-  const keys = ["trades", "reviews", "monthReviews", "weeks", "prep", "events", "csv", "valid", "contracts", "riskDays", "checklists"];
+  const keys = ["trades", "reviews", "monthReviews", "weeks", "prep", "events", "csv", "valid", "contracts", "riskDays", "checklists", "etudes"];
   const data = { app: "Juv Trading", version: 2, exporte: new Date().toISOString(), images: await IMG.all().catch(() => ({})) };
   keys.forEach((k) => (data[k] = DB.get(k, null)));
   download(`juv-trading-sauvegarde-${isoToday()}.json`, JSON.stringify(data), "application/json");
@@ -302,6 +302,7 @@ async function importAll(file) {
   if (Array.isArray(data.riskDays)) { const rm = new Map(DB.get("riskDays", []).map((d) => [d.id, d])); data.riskDays.forEach((d) => rm.set(d.id, d)); DB.set("riskDays", [...rm.values()]); }
   ["reviews", "monthReviews", "prep", "valid", "contracts", "csv"].forEach((k) => { if (data[k]) DB.set(k, Object.assign(DB.get(k, {}), data[k])); });
   if (Array.isArray(data.checklists)) { const cm = new Map(getFiches().map((c) => [c.id, c])); data.checklists.forEach((c) => cm.set(c.id, c)); DB.set("checklists", [...cm.values()]); }
+  if (Array.isArray(data.etudes)) { const sm = new Map(getEtudes().map((e) => [e.id, e])); data.etudes.forEach((e) => sm.set(e.id, newer(e, sm.get(e.id)))); DB.set("etudes", [...sm.values()]); }
   if (Array.isArray(data.events)) { const em = new Map(DB.get("events", []).map((e) => [e.id, e])); data.events.forEach((e) => em.set(e.id, e)); DB.set("events", [...em.values()]); }
   for (const [k, v] of Object.entries(data.images || {})) await IMG.put(k, v).catch(() => {});
   toast("Sauvegarde importée.");
