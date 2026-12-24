@@ -34,6 +34,8 @@ const DB = {
       if (!r.ok) throw new Error();
       const srv = await r.json();
       SYNC.ok = true;
+      // modifié depuis un autre navigateur (téléphone en Wi-Fi) : la synchronisation doit le savoir
+      Object.entries(srv).forEach(([k, v]) => { const l = DB.get(k, null); if (l != null && JSON.stringify(l) !== JSON.stringify(v) && typeof syncTouch === "function") syncTouch(k); });
       Object.entries(srv).forEach(([k, v]) => { try { localStorage.setItem("juv." + k, JSON.stringify(v)); } catch (e) { /* copie locale impossible */ } });
       for (let i = 0; i < localStorage.length; i++) {
         const full = localStorage.key(i);
@@ -76,8 +78,10 @@ const IMG = (() => {
     get: async (id) => {
       const v = await local.get(id).catch(() => null);
       if (v) return v;
-      if (!SERVED) { const g = typeof syncImgGet === "function" ? await syncImgGet(id) : null; if (g) local.put(id, g).catch(() => {}); return g; }
-      try { const r = await fetch("/api/img/" + id); if (!r.ok) return null; const t = await r.text(); local.put(id, t).catch(() => {}); return t; } catch (e) { return null; }
+      if (SERVED) { try { const r = await fetch("/api/img/" + id); if (r.ok) { const t = await r.text(); local.put(id, t).catch(() => {}); return t; } } catch (e) { /* on essaie le dépôt privé */ } }
+      const g = typeof syncImgGet === "function" ? await syncImgGet(id) : null;
+      if (g) { local.put(id, g).catch(() => {}); if (SERVED) fetch("/api/img/" + id, { method: "PUT", body: g }).catch(() => {}); } // capture d'un autre appareil : rangée aussi dans le dossier
+      return g;
     },
     del: async (id) => { await local.del(id).catch(() => {}); if (SERVED) await fetch("/api/img/" + id, { method: "DELETE" }).catch(() => {}); },
     all: async () => {

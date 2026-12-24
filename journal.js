@@ -344,7 +344,8 @@ async function saveInfo(el) {
   try {
     const i = await (await fetch("/api/info")).json();
     el.innerHTML = `${SYNC.ok === false ? "<b style='color:var(--red2)'>Serveur local injoignable : les dernières modifications restent dans ce navigateur.</b> " : ""}Version ordinateur : données dans le dossier du projet (donnees/). Copie hebdomadaire : ${i.backup ? "dernière le " + i.backup : "la première sera faite à ta prochaine modification"}.${i.lan && i.urls.length ? ` <b>Sur ton téléphone (même Wi-Fi) :</b> ${i.urls.map((u) => `<span class="chip">${esc(u)}</span>`).join(" ")}` : ""}`;
-    if (box) box.innerHTML = "";
+    if (syncOn()) el.innerHTML += ` Synchronisation : <span id="syncState">${syncLabel()}</span>.`;
+    if (box) { box.innerHTML = syncable() ? syncCard() : ""; if (syncable()) bindSync(box); }
   } catch (e) { el.textContent = ""; }
 }
 

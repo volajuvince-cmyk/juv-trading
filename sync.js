@@ -5,7 +5,9 @@
 const SY = { key: "juvsync.cfg", metaKey: "juvsync.meta", busy: false, again: false, tm: null, last: 0, err: "", applying: false };
 const SYNC_KEYS = ["trades", "tradesDel", "reviews", "monthReviews", "weeks", "prep", "events", "riskDays", "contracts", "valid", "checklist.v1"];
 const syncCfg = () => { try { return JSON.parse(localStorage.getItem(SY.key)) || null; } catch (e) { return null; } };
-const syncOn = () => !SERVED && !!syncCfg();
+/* possible en ligne, et dans la version ordinateur ouverte sur ce PC. Pas par le Wi-Fi (adresse http sans protection) : la clé n'y serait pas à l'abri. */
+const syncable = () => !SERVED || ["localhost", "127.0.0.1"].includes(location.hostname);
+const syncOn = () => syncable() && !!syncCfg();
 const syncMeta = () => { try { return JSON.parse(localStorage.getItem(SY.metaKey)) || {}; } catch (e) { return {}; } };
 const syncLabel = () => (SY.err ? `<b style="color:var(--red2)">${esc(SY.err)}</b>` : SY.last ? `à jour, ${new Date(SY.last).toLocaleTimeString("fr-CA", { hour: "2-digit", minute: "2-digit" })}` : "en cours");
 
@@ -83,7 +85,8 @@ async function syncNow() {
     }
   } catch (e) { SY.applying = false; SY.err = /fetch/i.test(e.message) ? "pas de connexion" : e.message; }
   SY.busy = false;
-  const si = document.getElementById("saveInfo"); if (si && syncOn()) si.innerHTML = `Synchronisation : ${syncLabel()}.`;
+  const st = document.getElementById("syncState"), si = document.getElementById("saveInfo");
+  if (st) st.innerHTML = syncLabel(); else if (si && syncOn() && !SERVED) si.innerHTML = `Synchronisation : ${syncLabel()}.`;
   if (SY.again) { SY.again = false; clearTimeout(SY.tm); SY.tm = setTimeout(syncNow, 1500); }
 }
 /* des données sont arrivées d'un autre appareil : on rafraîchit, sauf si tu es en train d'écrire */
@@ -153,7 +156,7 @@ function bindSync(box) {
   });
 }
 document.addEventListener("juv:ready", () => {
-  if (SERVED) return;
+  if (!syncable()) return;
   syncNow();
   setInterval(() => { if (!document.hidden) syncNow(); }, 5 * 60000);
   document.addEventListener("visibilitychange", () => { clearTimeout(SY.tm); syncNow(); });
