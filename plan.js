@@ -1,0 +1,118 @@
+/* Page Stratégie : le plan de Juvince montré étape par étape sur un graphique dessiné (exemple, pas un vrai marché).
+   Un achat est la même scène que la vente, retournée. */
+"use strict";
+
+const SG = { dir: -1, conf: "IFVG", step: 0 };
+/* bougies [ouverture, haut, bas, clôture] d'une vente */
+const SG_H4 = [[70, 78, 66, 76], [76, 86, 74, 84], [84, 92, 82, 88], [88, 90, 76, 78], [78, 83, 58, 60], [60, 66, 50, 52], [52, 59, 38, 40], [40, 51, 28, 30], [30, 39, 14, 18], [18, 30, 16, 28], [28, 42, 26, 40], [40, 50, 29, 46], [46, 60, 41, 58], [58, 71, 49, 68]];
+const SG_LTF = {
+  IFVG: { C: [[58, 61, 57, 60.5], [60.5, 64, 60, 63.5], [63.5, 67, 62, 66.5], [66.5, 70, 63.5, 69], [69, 69.5, 66, 66.5], [66.5, 67.5, 64.5, 65], [65, 66.5, 64, 66.2], [66.2, 69.8, 66, 69.5], [69.5, 73.5, 68.5, 71], [71, 72.5, 69.8, 70.2], [70.2, 70.8, 64.8, 69], [69, 69.9, 63.8, 64.4], [64.4, 66, 60.5, 61], [61, 62, 54, 55.5], [55.5, 58, 54.5, 57.5], [57.5, 58, 49.2, 50.4]], z: [66.5, 68.5], zi: 6, en: 64.4, sl: 74 },
+  Breaker: { C: [[58, 61, 57, 60.5], [60.5, 64, 60, 63.5], [63.5, 69, 62, 68.5], [68.5, 70, 65.5, 66.2], [66.2, 67.8, 65.6, 67.3], [67.3, 67.6, 65, 65.4], [65.4, 68.4, 65.2, 68], [68, 69.8, 67, 69.4], [69.4, 73.5, 68, 71], [71, 72.5, 69.5, 70], [70, 70.6, 64.4, 68], [68, 69.6, 63.6, 64], [64, 65.5, 60, 60.5], [60.5, 61.5, 53.6, 55], [55, 57.5, 54, 57], [57, 57.6, 48.4, 49.5]], z: [65, 67.6], zi: 5, en: 64, sl: 74 },
+};
+/* titre, phrase du moment ; b = achat, k = breaker */
+const SG_STEPS = [
+  ["Ma FVG", (b) => `Je cherche une FVG <b>${b ? "haussière" : "baissière"}</b> en H4. Si le H4 n'en a pas de valable, je regarde en H1. Elle me donne ma tendance : je cherche seulement des <b>${b ? "achats" : "ventes"}</b>.`],
+  ["Fibonacci", (b) => `Je le trace sur le mouvement en cours. Ma FVG doit être en <b>${b ? "discount, sous 50 %" : "premium, au-dessus de 50 %"}</b>. Sinon elle n'est pas valide : je passe.`],
+  ["Le prix arrive", () => "J'attends que le prix revienne dans ma FVG. Je le suis en <b>M30</b> pour avoir moins de bruit, puis en <b>M15</b> pour les détails."],
+  ["Prise de liquidité", (b) => `Le prix va chercher les stops ${b ? "sous le dernier creux" : "au-dessus du dernier sommet"}. <b>Je n'entre pas encore.</b>`],
+  ["FVG contraire ou breaker", (b, k) => (k ? `Le mouvement n'a pas laissé de FVG : je trace le <b>breaker</b>, le bloc de bougies juste avant l'impulsion.` : `Je trace la FVG <b>${b ? "baissière" : "haussière"}</b> laissée par le mouvement qui a pris la liquidité. S'il n'y en a pas, je prends le breaker.`)],
+  ["La clôture", (b, k) => `Une bougie M30 ou M15 <b>clôture ${b ? "au-dessus" : "en dessous"}</b> : ${k ? "le breaker est cassé" : "la FVG devient une IFVG"}, j'entre sans attendre de retest. La mèche d'avant ne comptait pas.`],
+  ["Je gère", (b) => `Stop ${b ? "sous le dernier creux" : "au-dessus du dernier sommet"}. À <b>1R</b>, je passe à BE. Objectif <b>1,5R</b>, jamais plus loin que 2R.`],
+];
+
+function sgChart() {
+  const small = window.innerWidth < 700, W = small ? 350 : 660, H = small ? 290 : 400, n = SG.step, h4 = n < 3, buy = SG.dir === 1, T = SG_LTF[SG.conf];
+  const all = h4 ? SG_H4 : T.C, shown = h4 ? (n < 2 ? 9 : 14) : n < 5 ? 10 : n < 6 ? 12 : 16;
+  const R = T.sl - T.en, tp1 = T.en - R, tp = T.en - PLAN.tp * R, lo = h4 ? 8 : tp - 2.5, hi = h4 ? 98 : 78;
+  const pad = 14, axis = small ? 8 : 20, step = (W - pad - axis) / (all.length + (h4 ? 1 : 0.5)), X = (i) => pad + step * (i + 0.5);
+  const Y = (v) => { const p = (hi - v) / (hi - lo); return 12 + (buy ? 1 - p : p) * (H - 24); };
+  const up = "var(--ok)", dn = "var(--red2)", zc = buy ? up : dn, fs = small ? 12 : 13;
+  const box = (a, b, x0, x1, c, o = 0.2, cls = "") => `<rect class="${cls}" x="${x0}" y="${Math.min(Y(a), Y(b))}" width="${x1 - x0}" height="${Math.abs(Y(a) - Y(b))}" fill="${c}" fill-opacity="${o}" stroke="${c}" stroke-opacity=".7"/>`;
+  const line = (v, x0, x1, c, dash = "", cls = "") => `<line class="${cls}" x1="${x0}" x2="${x1}" y1="${Y(v)}" y2="${Y(v)}" stroke="${c}" stroke-width="1.6" ${dash ? `stroke-dasharray="${dash}"` : ""}/>`;
+  const tag = (s, x, v, c, o = {}) => { const w = s.length * fs * 0.56 + 12, x0 = Math.max(2, Math.min(W - w - 2, o.end ? x - w : o.mid ? x - w / 2 : x)), y = Y(v) + (o.dy || 0) * (o.flip && buy ? -1 : 1); return `<g class="${o.cls || ""}"><rect x="${x0}" y="${y - 10}" width="${w}" height="20" rx="5" fill="#0a0a0c" fill-opacity=".9"/><text text-anchor="middle" x="${x0 + w / 2}" y="${y + 4.5}" fill="${c}" font-size="${fs}" font-weight="700">${s}</text></g>`; };
+  const candles = all.slice(0, shown).map(([o, h, l, c], i) => {
+    const bull = c > o !== buy, col = bull ? "#26a69a" : "#ef5350", w = step * 0.62, a = Math.min(Y(o), Y(c)), nw = i >= sgPrev(n);
+    return `<g class="${nw ? "sg-new" : ""}" style="${nw ? `animation-delay:${(i - sgPrev(n)) * 45}ms` : ""}"><line x1="${X(i)}" x2="${X(i)}" y1="${Y(h)}" y2="${Y(l)}" stroke="${col}" stroke-width="1.6"/><rect x="${X(i) - w / 2}" y="${a}" width="${w}" height="${Math.max(2, Math.abs(Y(o) - Y(c)))}" rx="1.5" fill="${col}"/></g>`;
+  }).join("");
+  let bg = "", fg = "";
+  if (h4) {
+    if (n === 1) { const mid = buy ? "discount" : "premium"; bg += `<rect class="sg-in" x="0" width="${W}" y="${Math.min(Y(92), Y(53))}" height="${Math.abs(Y(92) - Y(53))}" fill="#fff" fill-opacity=".045"/>`; fg += line(92, X(2), W, "var(--txt3)", "4 4", "sg-in") + line(14, X(2), W, "var(--txt3)", "4 4", "sg-in") + tag(buy ? "Discount : j'achète" : "Premium : je vends", W - 6, 85, "#fff", { end: 1, cls: "sg-in " + mid }) + tag(buy ? "Premium" : "Discount", W - 6, 30, "var(--txt3)", { end: 1, cls: "sg-in" }); }
+    if (n >= 1) fg += line(53, X(2), W, "#fff", "", "sg-in") + tag("50 %", W - 6, 53, "#fff", { end: 1, cls: "sg-in" });
+    bg += box(66, 76, X(3), W + 2, zc, 0.24, n ? "" : "sg-in");
+    fg += tag(`Ma FVG ${buy ? "haussière" : "baissière"} H4`, n === 2 ? X(5) + 8 : W - 6, 71, zc, { end: n !== 2 });
+    if (n === 2) fg += `<circle class="sg-pulse" cx="${X(13)}" cy="${Y(71)}" r="9" fill="none" stroke="#fff" stroke-width="2"/>`;
+  } else {
+    bg += `<rect x="0" width="${W}" y="${Math.min(Y(76), Y(66))}" height="${Math.abs(Y(76) - Y(66))}" fill="${zc}" fill-opacity=".09"/>`;
+    fg += tag(small ? "Ma FVG" : "Ma FVG H4 ou H1", 8, 75, zc, { dy: 6, flip: 1 });
+    fg += line(70, X(3), X(8), "#fff", "", n === 3 ? "sg-in" : "") + (n === 6 ? "" : tag("Liquidité prise", X(8), 73.5, "#fff", { mid: 1, dy: -14, flip: 1, cls: n === 3 ? "sg-in" : "" }));
+    if (n >= 4) { bg += box(T.z[0], T.z[1], X(T.zi) - step / 2, n >= 5 ? X(11) + step / 2 : W, "var(--warn)", 0.26, n === 4 ? "sg-in" : ""); if (n < 6) fg += tag(SG.conf === "Breaker" ? "Breaker" : "FVG contraire", n === 4 ? W - 6 : X(11) + step * 0.7, (T.z[0] + T.z[1]) / 2, "var(--warn)", { end: n === 4, cls: n === 4 ? "sg-in" : "" }); }
+    if (n === 5) fg += tag("Mèche : non", X(10) - step * 0.4, T.C[10][2], "var(--txt2)", { end: 1, dy: 14, flip: 1, cls: "sg-in" }) + tag("Clôture : j'entre", X(11) + step * 0.6, T.C[11][3], "#fff", { dy: 12, flip: 1, cls: "sg-in" }) + `<circle class="sg-pulse" cx="${X(11)}" cy="${Y(T.C[11][3])}" r="7" fill="none" stroke="#fff" stroke-width="2"/>`;
+    if (n === 6) {
+      const a = X(12) - step / 2; bg += box(T.sl, T.en, a, W - 4, dn, 0.2, "sg-in") + box(T.en, tp, a, W - 4, up, 0.16, "sg-in") + line(tp1, a, W - 4, up, "5 4", "sg-in");
+      fg += [["Stop", T.sl, dn, 0], ["Entrée", T.en, "#fff", 0], ["1R : BE", tp1, up, 0], ["Objectif 1,5R", tp, up, 0]].map(([s, v, c]) => tag(s, a - 4, v, c, { end: 1, cls: "sg-in" })).join("");
+    }
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Exemple dessiné, étape ${n + 1} : ${SG_STEPS[n][0]}">${bg}${candles}${fg}</svg><span class="sg-tf">${h4 ? "H4" : "M30 · M15"}</span>`;
+}
+/* première bougie nouvelle à cette étape */
+const sgPrev = (n) => [0, 9, 9, 0, 10, 10, 12][n];
+
+function sgHero() {
+  const buy = SG.dir === 1, n = SG.step, [t, d] = SG_STEPS[n], seg = (k, v, l, on) => `<button type="button" data-sg="${k}" data-v="${v}" class="${on ? "on" : ""}" aria-pressed="${on}">${l}</button>`;
+  return `<div class="sg-top"><div class="seg" role="group" aria-label="Sens">${seg("dir", -1, "Je vends", !buy)}${seg("dir", 1, "J'achète", buy)}</div>
+      <div class="seg" role="group" aria-label="Confirmation">${seg("conf", "IFVG", "IFVG", SG.conf === "IFVG")}${seg("conf", "Breaker", "Breaker", SG.conf === "Breaker")}</div></div>
+    <div class="sg-g"><div><div class="sg-c">${sgChart()}</div>
+      <div class="sg-cap" aria-live="polite"><strong><span>${n + 1}</span>${t}</strong><p>${d(buy, SG.conf === "Breaker")}</p></div></div>
+      <div class="sg-side"><ol class="sg-l">${SG_STEPS.map(([s], i) => `<li class="${i < n ? "ok" : i === n ? "cur" : ""}"><button type="button" data-sg="step" data-v="${i}" ${i === n ? 'aria-current="step"' : ""} aria-label="Étape ${i + 1} : ${s}"><i>${i + 1}</i><b>${s}</b></button></li>`).join("")}</ol>
+        <div class="actions"><button type="button" class="btn ghost" data-sg="step" data-v="${n - 1}" ${n ? "" : "disabled"}>Retour</button>${n < 6 ? `<button type="button" class="btn red" data-sg="step" data-v="${n + 1}">Étape suivante</button>` : `<a class="btn red" href="#analyse">Voir le marché</a>`}</div></div></div>`;
+}
+/* mèche ou clôture : la règle qui décide */
+function sgWick(ok) {
+  const y = ok ? 74 : 40, c = "#ef5350";
+  return `<svg viewBox="0 0 240 110" aria-hidden="true"><rect x="0" y="42" width="240" height="20" fill="var(--warn)" fill-opacity=".24"/><line x1="0" x2="240" y1="62" y2="62" stroke="var(--warn)" stroke-width="1.5"/>
+    <line x1="120" x2="120" y1="10" y2="${ok ? 88 : 90}" stroke="${c}" stroke-width="2.5"/><rect x="108" y="18" width="24" height="${y - 18}" rx="2" fill="${c}"/></svg>`;
+}
+const sgDet = (t, pts) => `<details class="card"><summary>${t}</summary><ul class="clean">${pts.map((p) => `<li>${p}</li>`).join("")}</ul></details>`;
+
+function pageStrategie() {
+  const t = torontoNow();
+  const day = (d) => `<div class="day ${MARCHES[d] ? "on" : ""} ${d === t.wd ? "today" : ""}"><b>${JOURS[d].slice(0, 3)}</b><span class="m">${d === 6 ? "V100 · V25" : MARCHES[d] ? "Je trade" : d === 0 ? "Prépa" : "Repos"}</span></div>`;
+  return `
+  ${pageHead("JUV STRATÉGIE 3.0", "Ma stratégie", "Une tendance, une zone, une confirmation.", `<div class="actions"><a class="btn" href="#checklist">Ma checklist</a></div>`)}
+  <section class="card sg" id="sgHero">${sgHero()}</section>
+
+  <section class="card sg-nums">${[["H4", "ma tendance, sinon H1"], ["M30 · M15", "ma confirmation"], ["1,5R", "objectif, BE à 1R"], ["2", "trades par jour, lot 0,01"]].map(([a, b]) => `<div><b>${a}</b><small>${b}</small></div>`).join("")}</section>
+
+  <div class="grid g2" style="margin-bottom:16px">
+    <section class="card"><h2>La clôture décide</h2><div class="sg-w">
+      <figure>${sgWick(false)}<figcaption><b class="neg">Ça ne compte pas</b>La mèche dépasse, la bougie ferme dedans. Le prix peut encore aller prendre de la liquidité.</figcaption></figure>
+      <figure>${sgWick(true)}<figcaption><b class="pos">J'entre</b>La bougie M30 ou M15 ferme au-delà.</figcaption></figure></div></section>
+    <section class="card"><h2>Je ne trade pas si</h2><ul class="sg-no">
+      ${["Ma FVG est du mauvais côté du 50 %", "Aucune bougie n'a clôturé au-delà", "Je suis hors de mes sessions", "C'est un jour à éviter : férié américain, séance courte, fêtes", "J'ai déjà 2 trades ou 2 pertes : journée fermée"].map((x) => `<li><i>✕</i>${x}</li>`).join("")}</ul></section>
+  </div>
+
+  ${timeline()}
+  <section class="card" style="margin:16px 0"><h2>Mes jours et mes marchés</h2>
+    <div class="week">${[1, 2, 3, 4, 5, 6, 0].map(day).join("")}</div>
+    <div class="sg-mk"><div><small>Mes priorités</small><p class="big">${["Or", "BTC", "NASDAQ"].map((x) => `<span>${x}</span>`).join("")}</p></div>
+      <div><small>Ensuite</small><p>EURUSD · GBPUSD · AUDCAD · US30</p></div><div><small>Samedi</small><p>Volatility 100 (2s) · Volatility 25 (1s)</p></div></div></section>
+
+  <div class="grid calt">
+    ${sgDet("IFVG et breaker, c'est quoi ?", ["<b>IFVG :</b> une FVG contraire à mon trade qui se fait casser en clôture. Pour vendre, c'est la FVG haussière laissée par la montée qui a pris la liquidité. Pour acheter, l'inverse.", "<b>Breaker :</b> quand il n'y a pas de FVG, le bloc de bougies juste avant l'impulsion. J'attends aussi sa cassure en clôture."])}
+    ${sgDet("Ma discipline", ["Mécanique et répétable, tous les jours. Le but n'est pas de toujours gagner : c'est de mettre les probabilités de mon côté.", "Pas de FVG valable = marché pas négociable ce jour-là.", "Après <b>1 perte</b>, il reste 1 trade. <b>2 pertes</b> = journée fermée, pas de revanche.", "Pas de signaux, pas de groupes de signaux."])}
+    ${sgDet("Le DXY, ma boussole", ["Je ne le trade pas.", "S'il baisse, l'or et le forex contre dollar montent en général, et l'inverse."])}
+  </div>`;
+}
+PAGES.strategie = pageStrategie;
+BINDS.strategie = (view) => {
+  const box = view.querySelector("#sgHero");
+  box.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-sg]"); if (!b || b.disabled) return;
+    const k = b.dataset.sg, side = b.closest(".actions") ? ".actions" : null;
+    SG[k] = k === "conf" ? b.dataset.v : +b.dataset.v;
+    if (k === "conf" && SG.step < 4) SG.step = 4; // montrer tout de suite la différence
+    box.innerHTML = sgHero();
+    const f = box.querySelector(side ? ".actions .btn.red" : `[data-sg="${k}"][data-v="${b.dataset.v}"]`); if (f) f.focus({ preventScroll: true });
+  });
+};
+window.matchMedia("(max-width: 699px)").addEventListener("change", () => { const b = document.getElementById("sgHero"); if (b) b.innerHTML = sgHero(); });

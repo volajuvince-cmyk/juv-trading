@@ -185,67 +185,6 @@ function pageHead(kicker, titre, lead, right = "") {
   return `<div class="page-head"><div><div class="kicker">${kicker}</div><h1>${titre}</h1>${lead ? `<p class="lead">${lead}</p>` : ""}</div>${right}</div>`;
 }
 
-function pageStrategie() {
-  const t = torontoNow();
-  const week = [1, 2, 3, 4, 5, 6, 0].map((d) => `<div class="day ${MARCHES[d] ? "on" : ""} ${d === t.wd ? "today" : ""}"><b>${JOURS[d].slice(0, 3)}</b><span class="m">${d === 6 ? "V100<br>V25" : MARCHES[d] ? "Or · BTC<br>Nasdaq<br>+ Forex" : d === 0 ? "Prépa<br>semaine" : "—"}</span></div>`).join("");
-  const steps = EXEC_STEPS.map(([tt, d], i) => `<div class="step"><div class="step-dot">${i + 1}</div><div class="step-body"><div class="t">${tt}</div><div class="d">${d}</div></div></div>`).join("");
-  const concept = (k, nom, pts) => `<section class="card"><div class="card-title"><span class="num wide">${k}</span><h2>${nom}</h2></div><ul class="clean">${pts.map((p) => `<li>${p}</li>`).join("")}</ul></section>`;
-  const sens = (k, nom, a, b, li) => `<section class="card"><div class="kicker">${k}</div><h2 style="margin:4px 0 12px">${nom}</h2>
-    <div class="flow"><span><small>Ma FVG</small>${a}</span><i>→</i><span class="hot"><small>Je cherche</small>${b}</span></div><ul class="clean" style="margin-top:12px">${li.map((p) => `<li>${p}</li>`).join("")}</ul></section>`;
-
-  return `
-  ${pageHead("JUV STRATÉGIE 3.0", "Ma stratégie", "Une tendance, une zone, une confirmation. Le but n'est pas de toujours gagner : c'est de mettre les probabilités de mon côté.")}
-  <div style="margin-bottom:16px">${timeline()}</div>
-  <div class="grid g4" style="margin-bottom:16px">
-    <div class="card stat"><span class="lbl">Tendance</span><span class="big red">H4</span><span class="sub">la FVG décide · H1 si le H4 n'en a pas</span></div>
-    <div class="card stat"><span class="lbl">Confirmation</span><span class="big">M30 / M15</span><span class="sub">IFVG, sinon breaker, en clôture</span></div>
-    <div class="card stat"><span class="lbl">Objectif</span><span class="big">1,5R</span><span class="sub">BE à 1R · jamais plus loin que 2R</span></div>
-    <div class="card stat"><span class="lbl">Maximum</span><span class="big">2 trades</span><span class="sub">par jour · 2 pertes = journée fermée · lot 0,01</span></div>
-  </div>
-
-  <div class="grid g2" style="margin-bottom:16px">
-    ${sens("Tendance haussière", "FVG haussière en discount", "sous 50 % du Fibonacci", "des ACHATS", ["Je trouve la FVG haussière en <b>H4</b>. S'il n'y en a pas, je regarde en <b>H1</b>.", "Je trace le Fibonacci : elle doit être <b>sous 50 %</b>.", "Sinon elle n'est pas valide : je passe à autre chose."])}
-    ${sens("Tendance baissière", "FVG baissière en premium", "au-dessus de 50 % du Fibonacci", "des VENTES", ["Je trouve la FVG baissière en <b>H4</b>. S'il n'y en a pas, je regarde en <b>H1</b>.", "Je trace le Fibonacci : elle doit être <b>au-dessus de 50 %</b>.", "Sinon elle n'est pas valide : je passe à autre chose."])}
-  </div>
-
-  <section class="card hot" style="margin-bottom:16px">
-    <div class="card-title"><h2>Ma confirmation d'entrée</h2></div>
-    <p>Je bascule en M30 pour avoir moins de bruit, puis en M15 pour plus de détails, et j'attends ces 4 étapes dans l'ordre.</p>
-    <div class="seq two">${steps}</div>
-    <div class="rule" style="margin-top:14px">${svg("warn", "ic")}<div><b>Pas de clôture au-delà = pas de confirmation = pas d'entrée.</b> Si le prix entre dans la FVG et se fait rejeter, elle n'est pas cassée : le marché peut encore aller prendre de la liquidité.</div></div>
-    <div class="rule soft" style="margin-top:10px">${svg("tick", "ic")}<div><b>Une fois entré :</b> stop loss derrière le dernier swing. À <b>1R</b>, je passe à BE. Le reste va à <b>1,5R</b>.</div></div>
-  </section>
-
-  <div class="grid g3" style="margin-bottom:16px">
-    ${concept("IFVG", "La FVG contraire cassée", ["Pour vendre : la FVG <b>haussière</b> laissée par la montée qui a pris la liquidité.", "Une bougie clôture dessous : elle devient une <b>IFVG</b>. Pour acheter, c'est l'inverse."])}
-    ${concept("BRK", "Le breaker", ["Quand il n'y a <b>pas de FVG</b> : le bloc de bougies juste avant l'impulsion.", "J'attends sa cassure en clôture, puis j'entre."])}
-    ${concept("50 %", "Premium et discount", ["Fibonacci tracé sur le mouvement en cours, en H4 ou H1.", "Au-dessus de 50 % = <b>premium</b>, je vends. En dessous = <b>discount</b>, j'achète."])}
-  </div>
-
-  <div class="grid g3">
-    <section class="card span2">
-      <div class="card-title"><h2>Marchés, jours et sessions</h2></div>
-      <div class="week" style="margin-bottom:14px">${week}</div>
-      <ul class="clean">
-        <li><b>Mes priorités :</b> or, BTC et NASDAQ. Ensuite : EURUSD, GBPUSD, AUDCAD et US30.</li>
-        <li><b>Mardi, mercredi, jeudi.</b> Samedi : Volatility 100 (2s) et Volatility 25 (1s). Dimanche : préparation de la semaine.</li>
-        <li><b>Sessions, heure de Toronto :</b> ${SES_TXT}.</li>
-        <li><b>DXY :</b> ma boussole, je ne le trade pas. S'il baisse, le forex contre dollar et l'or montent en général, et l'inverse.</li>
-      </ul>
-    </section>
-    <section class="card">
-      <div class="card-title"><h2>Discipline</h2></div>
-      <ul class="clean">
-        <li>Mécanique et répétable, tous les jours.</li>
-        <li>Pas de FVG valable = marché pas négociable ce jour-là.</li>
-        <li>Après <b>1 perte</b>, il reste 1 trade. <b>2 pertes</b> = journée fermée, pas de revanche.</li>
-        <li>Pas de signaux, pas de groupes de signaux.</li>
-        <li><b>Jours à éviter :</b> férié américain, séance courte, fêtes de fin d'année, et les jours que je marque.</li>
-      </ul>
-    </section>
-  </div>`;
-}
-
 function pageChecklist() {
   const t = torontoNow(), s = sessionState(t);
   const v = verdict(), n = nChecked();
@@ -301,7 +240,7 @@ function pageChecklist() {
   <section class="card" style="margin-top:16px"><div class="card-title"><h2>Calculateur de risque</h2></div>${typeof riskCalc === "function" ? riskCalc("rkCheck") : ""}</section>`;
 }
 
-const PAGES = { strategie: pageStrategie, checklist: pageChecklist };
+const PAGES = { checklist: pageChecklist };
 
 /* chaque module peut ajouter sa page (PAGES) et ses actions (BINDS) */
 const BINDS = {};

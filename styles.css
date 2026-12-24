@@ -643,6 +643,35 @@ body.ses-on { overflow: hidden; }
 .lib-img span { font-size: 11px; font-weight: 800; background: rgba(0, 0, 0, .6); padding: 2px 7px; border-radius: 6px; color: var(--txt2); }
 
 /* analyse */
+/* ── stratégie : le plan dessiné ── */
+.sg { margin-bottom: 16px; }
+.sg-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.sg-g { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 24px; }
+.sg-c { position: relative; background: var(--bg2); border-radius: 14px; overflow: hidden; }
+.sg-c svg { display: block; width: 100%; height: auto; }
+.sg-tf { position: absolute; left: 12px; bottom: 10px; font: 700 13px "Space Grotesk", Inter, sans-serif; color: var(--txt2); }
+.sg-cap { padding-top: 16px; min-height: 124px; } .sg-cap strong { display: flex; align-items: center; gap: 12px; font: 700 26px/1.2 "Space Grotesk", Inter, sans-serif; }
+.sg-cap strong span { color: var(--red2); } .sg-cap p { margin: 8px 0 0; font-size: 16px; color: var(--txt2); max-width: 62ch; } .sg-cap p b { color: var(--txt); }
+.sg-side { display: flex; flex-direction: column; gap: 16px; }
+.sg-l { list-style: none; margin: 0; padding: 0; }
+.sg-l button { font: inherit; color: var(--txt3); background: none; border: 0; padding: 9px 10px; width: 100%; text-align: left; display: flex; align-items: center; gap: 12px; cursor: pointer; border-radius: 12px; }
+.sg-l button:hover { color: var(--txt); } .sg-l button:focus-visible { outline: 2px solid var(--red2); }
+.sg-l i { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line2); display: grid; place-items: center; font-style: normal; font-weight: 700; font-size: 13px; flex: none; }
+.sg-l b { font-weight: 600; } .sg-l .ok button { color: var(--txt2); } .sg-l .ok i { border-color: var(--red); color: var(--txt); }
+.sg-l .cur button { color: #fff; background: var(--card2); } .sg-l .cur i { background: var(--red); border-color: var(--red); } .sg-l .cur b { font-weight: 800; }
+.sg a.btn, .page-head a.btn { text-decoration: none; }
+.sg-new, .sg-in { animation: sgin .4s ease-out both; } .sg-in { animation-delay: .3s; } @keyframes sgin { from { opacity: 0; } }
+.sg-pulse { transform-box: fill-box; transform-origin: center; animation: sgpulse 1.6s ease-in-out infinite; } @keyframes sgpulse { 50% { transform: scale(1.5); opacity: .4; } }
+.sg-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.sg-nums b { display: block; font: 700 30px/1.15 "Space Grotesk", Inter, sans-serif; white-space: nowrap; } .sg-nums small { color: var(--txt2); font-size: 13px; }
+.sg-w { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; } .sg-w figure { margin: 0; } .sg-w svg { width: 100%; height: 120px; background: var(--bg2); border-radius: 12px; display: block; }
+.sg-w figcaption { margin-top: 10px; font-size: 13.5px; color: var(--txt2); } .sg-w figcaption b { display: block; font-size: 15px; }
+.sg-no { list-style: none; margin: 12px 0 0; padding: 0; } .sg-no li { display: grid; grid-template-columns: 26px 1fr; padding: 9px 0; border-bottom: 1px solid var(--line); } .sg-no li:last-child { border: 0; } .sg-no i { font-style: normal; font-weight: 800; color: var(--red2); }
+.sg-mk { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 16px; margin-top: 18px; } .sg-mk small { color: var(--txt3); } .sg-mk p { margin: 2px 0 0; color: var(--txt2); }
+.sg-mk .big { display: flex; gap: 16px; font: 700 22px "Space Grotesk", Inter, sans-serif; color: var(--txt); margin: 0; }
+@media (prefers-reduced-motion: reduce) { .sg-new, .sg-in, .sg-pulse { animation: none; } }
+@media (max-width: 960px) { .sg-g { grid-template-columns: minmax(0, 1fr); gap: 14px; } .sg-side { order: -1; display: contents; } .sg-l { display: grid; grid-template-columns: repeat(7, 1fr); order: -1; } .sg-l button { justify-content: center; padding: 4px 0; background: none !important; } .sg-l b { display: none; } .sg-side .btn { flex: 1; justify-content: center; } }
+@media (max-width: 680px) { .sg-nums { grid-template-columns: 1fr 1fr; } .sg-nums b { font-size: 25px; } .sg-cap { min-height: 160px; } .sg-cap strong { font-size: 22px; } .sg-cap p { font-size: 15px; } .sg-mk { grid-template-columns: 1fr; } .sg-top .seg button { padding: 7px 10px; } .page-head a[href="#checklist"] { display: none; } }
 /* ── analyse : ma séquence sur le graphique ── */
 .mts { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; margin-bottom: 16px; }
 .mt { --k: var(--txt3); font: inherit; color: var(--txt); text-align: left; cursor: pointer; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg2); display: grid; gap: 2px; min-width: 0; transition: border-color .15s; }
