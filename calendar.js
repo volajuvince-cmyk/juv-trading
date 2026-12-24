@@ -109,15 +109,45 @@ function mergeFF(data) {
 }
 
 /* ═════════ alertes 30 minutes avant (page ouverte) ═════════ */
+/* ce que le navigateur permet vraiment : "granted", "denied", "default" (pas encore demandé) ou "none" (impossible ici) */
+const notifPerm = () => ("Notification" in window ? Notification.permission : "none");
+/* Android n'accepte les notifications que par le service worker ; l'ordinateur accepte les deux. Renvoie true si elle est partie. */
+async function showNotif(title, body, tag, url = "./#calendrier") {
+  if (notifPerm() !== "granted") return false;
+  const opt = { body, tag, icon: "icons/icon-192.png", requireInteraction: true, data: { url } };
+  try {
+    const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : null;
+    if (reg && reg.active) { await reg.showNotification(title, opt); return true; }
+    const n = new Notification(title, opt);
+    n.onclick = () => { window.focus(); location.hash = url.split("#")[1] || "calendrier"; n.close(); };
+    return true;
+  } catch (e) { return false; }
+}
+/* rappels dans l'agenda du téléphone ou de l'ordinateur : ils sonnent même application fermée */
+function torontoUTC(date, time) { // heure de Toronto → instant réel, été comme hiver
+  const t = Date.parse(`${date}T${time}:00Z`);
+  for (const h of [4, 5]) { const d = new Date(t + h * 36e5), p = torontoParts(d.toISOString()); if (p.date === date && p.time === time) return d; }
+  return new Date(t + 5 * 36e5);
+}
+const agendaEvents = () => uniqEv(getEvents().filter((e) => e.prem !== false && e.time && minutesUntil(e) > 0)).sort((a, b) => minutesUntil(a) - minutesUntil(b));
+function toICS(list) {
+  const z = (d) => d.toISOString().replace(/[-:]|\.\d{3}/g, ""), t = (s) => String(s).replace(/([\\;,])/g, "\\$1").replace(/\r?\n/g, "\\n");
+  // une ligne d'agenda ne dépasse pas 75 octets : la suite continue sur la ligne d'après
+  const fold = (l) => { const enc = new TextEncoder(); let out = "", n = 0; for (const c of l) { const b = enc.encode(c).length; if (n + b > 73) { out += "\r\n "; n = 1; } out += c; n += b; } return out; };
+  const ev = (e) => { const a = torontoUTC(e.date, e.time); return ["BEGIN:VEVENT", `UID:${e.id}@juv-trading`, `DTSTAMP:${z(new Date())}`, `DTSTART:${z(a)}`, `DTEND:${z(new Date(+a + 15 * 6e4))}`, `SUMMARY:${t("Annonce : " + e.title)}`,
+    `DESCRIPTION:${t(`Attendu ${e.forecast || "—"}, précédent ${e.previous || "—"}. Plus de nouvelle entrée 30 min avant. Pas d'entrée sur le spike.`)}`,
+    "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT30M", `DESCRIPTION:${t(`Dans 30 min : ${e.title}. Plus de nouvelle entrée.`)}`, "END:VALARM", "END:VEVENT"]; };
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Juv Trading//Annonces//FR", "CALSCALE:GREGORIAN", ...list.flatMap(ev), "END:VCALENDAR"].map(fold).join("\r\n") + "\r\n";
+}
 function notifyCheck() {
   if (!DB.get("notifOn", false)) return;
   const done = DB.get("notified", []);
-  getEvents().filter((e) => e.prem !== false).forEach((e) => {
+  uniqEv(getEvents().filter((e) => e.prem !== false && e.time)).forEach((e) => {
     const m = minutesUntil(e);
     if (m > 0 && m <= 30 && !done.includes(e.id)) {
       done.push(e.id);
       const body = `${e.time} (Toronto) · consensus ${e.forecast || "—"} · précédent ${e.previous || "—"}. Plus de nouvelle entrée maintenant : ouvre ton plan d'annonce.`;
-      try { if ("Notification" in window && Notification.permission === "granted") new Notification(`Annonce dans ${m} min : ${e.title}`, { body }); } catch (err) { /* notifications indisponibles */ }
+      showNotif(`Annonce dans ${m} min : ${e.title}`, body, e.id);
       toast(`Annonce dans ${m} min : ${e.title}`, 6000);
     }
   });
@@ -258,8 +288,22 @@ function calDay(sel) {
     ${evs.length ? evs.map(evRow).join("") : `<p class="cday-0">${none}</p>`}
   </section>`;
 }
+function alertCard() {
+  const on = DB.get("notifOn", false), p = notifPerm(), n = agendaEvents().length;
+  const etat = p === "denied" ? `<b class="k-bad">Bloquées par ce navigateur.</b> Autorise-les : clique sur l'icône à gauche de l'adresse du site → Notifications → Autoriser, puis recharge la page.`
+    : p === "none" ? `<b class="k-bad">Pas possibles ici.</b> Sur iPhone, ajoute d'abord l'application à l'écran d'accueil et ouvre-la de là.`
+    : on && p === "granted" ? `<b class="k-ok">Actives sur cet appareil</b>, tant que l'application est ouverte.`
+    : `Pas encore activées sur cet appareil.`;
+  return `<details class="card" id="alertCard" ${CAL.alert ? "open" : ""}><summary>Mes alertes 30 min avant</summary>
+    <h3>Application fermée : ton agenda</h3>
+    <p class="note">Le plus sûr : ton agenda te prévient, même application fermée. Vérifie sur la première annonce que le rappel de 30 min est bien là. À refaire chaque semaine.</p>
+    <div class="actions"><button class="btn red" id="calIcs" ${n ? "" : "disabled"}>${n ? `Ajouter ${n} annonce${n > 1 ? "s" : ""} à mon agenda` : "Aucune annonce à venir"}</button></div>
+    <h3>Application ouverte : notification</h3>
+    <p class="note">${etat}</p>
+    <div class="actions"><button class="btn ghost" id="notifTest">Tester maintenant</button></div></details>`;
+}
 function pageCal() {
-  const today = isoToday(), sync = DB.get("calSync", {}), fileMode = !/^https?:/.test(location.protocol), notif = DB.get("notifOn", false);
+  const today = isoToday(), sync = DB.get("calSync", {}), fileMode = !/^https?:/.test(location.protocol), notif = DB.get("notifOn", false), blocked = notif && notifPerm() !== "granted";
   const sel = CAL.sel || today, from = addDays(mondayOf(today), 7 * (CAL.off || 0));
   const next = getEvents().filter((e) => e.prem !== false && minutesUntil(e) > -15).sort((a, b) => minutesUntil(a) - minutesUntil(b))[0];
   const syncTxt = fileMode ? "Suivi automatique : seulement en ligne ou avec le lanceur"
@@ -267,11 +311,12 @@ function pageCal() {
     : sync.error ? `Suivi en erreur (${esc(sync.error)}), nouvel essai dans 30 min` : "Mise à jour…";
   return `
   ${pageHead("Calendrier", "Je trade ou pas ?", "Choisis un jour. Heures de Toronto.",
-    `<div class="actions"><button class="btn ${notif ? "red" : "ghost"}" id="calNotif" aria-pressed="${notif}">${notif ? "Alerte 30 min activée" : "M'alerter 30 min avant"}</button><button class="btn ghost" id="calRefresh" ${fileMode ? "disabled" : ""}>${svg("refresh")}<span>Actualiser</span></button></div>`)}
+    `<div class="actions"><button class="btn ${notif && !blocked ? "red" : "ghost"}" id="calNotif" aria-pressed="${notif}">${blocked ? "Alerte bloquée" : notif ? "Alerte 30 min activée" : "M'alerter 30 min avant"}</button><button class="btn ghost" id="calRefresh" ${fileMode ? "disabled" : ""}>${svg("refresh")}<span>Actualiser</span></button></div>`)}
   <p class="note cal-s"><span class="dot ${sync.ok && !fileMode ? "on" : ""}"></span>${syncTxt}</p>
   ${next ? `<button class="nx" data-day="${next.date}"><span><small>Prochaine annonce</small><b>${esc(next.title)}</b><em>${esc(dateFr(next.date))} · ${esc(next.time)}</em></span><strong>${minutesUntil(next) > 0 ? fmtDur(minutesUntil(next)) : "maintenant"}</strong></button>` : ""}
   <div class="calw">${calGrid(from, sel)}${calDay(sel)}</div>
-  <div class="grid g3 calt">
+  <div class="grid calt">
+    ${alertCard()}
     ${dayRiskTool(sel)}
     <details class="card"><summary>Ajouter une annonce</summary>
       <form id="evForm" class="fields" autocomplete="off">
@@ -313,10 +358,23 @@ BINDS.calendrier = (view) => {
   rf && rf.addEventListener("click", async () => { rf.disabled = true; const s = await calSync(true); toast(s.ok ? `Calendrier à jour : ${s.n} annonce(s) premium cette semaine.` : "Calendrier indisponible : " + (s.error || "erreur")); render(); });
   view.querySelector("#calNotif").addEventListener("click", async () => {
     const on = !DB.get("notifOn", false);
-    if (on && "Notification" in window && Notification.permission === "default") { try { await Notification.requestPermission(); } catch (e) { /* refusé */ } }
-    DB.set("notifOn", on);
-    toast(on ? "Alerte activée : je te préviens 30 min avant chaque annonce premium, tant que la plateforme est ouverte." : "Alerte désactivée.");
-    render();
+    if (on) { await tryNotif(); return; }
+    DB.set("notifOn", false); toast("Alerte désactivée."); keep();
+  });
+  /* on ne dit « activée » que si une vraie notification est partie */
+  async function tryNotif() {
+    if (notifPerm() === "default") { try { await Notification.requestPermission(); } catch (e) { /* refusé */ } }
+    const ok = await showNotif("Juv Trading : alerte de test", "Si tu vois ce message, tes alertes marchent sur cet appareil.", "test");
+    if (ok) DB.set("notifOn", true);
+    CAL.alert = true;
+    toast(ok ? "Notification de test envoyée. Tu ne la vois pas ? Vérifie les notifications de ton appareil et le mode Ne pas déranger." : "Ce navigateur bloque les notifications : regarde « Mes alertes » en bas.", 7000);
+    keep();
+  }
+  view.querySelector("#notifTest").addEventListener("click", tryNotif);
+  view.querySelector("#alertCard").addEventListener("toggle", (e) => { CAL.alert = e.target.open; });
+  view.querySelector("#calIcs").addEventListener("click", () => {
+    download(`juv-annonces-${isoToday()}.ics`, toICS(agendaEvents()), "text/calendar");
+    toast("Ouvre le fichier et accepte l'ajout à ton agenda.", 6000);
   });
   const ff = view.querySelector("#ffFile");
   ff && ff.addEventListener("change", async () => {

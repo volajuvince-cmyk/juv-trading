@@ -540,7 +540,8 @@ input::placeholder, textarea::placeholder { color: #55555e; }
 .sc3 span { color: var(--txt2); font-size: 13px; }
 .sc3 em { font-style: normal; font-weight: 700; font-size: 14px; color: var(--k); }
 .plan-risk { margin-top: 16px; }
-.calt { align-items: start; }
+.calt { align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
+.calt h3 { margin: 16px 0 6px; }
 .calt summary { cursor: pointer; font-weight: 700; }
 .calt details[open] summary { margin-bottom: 14px; }
 @media (min-width: 861px) { .calg { position: sticky; top: 84px; } }

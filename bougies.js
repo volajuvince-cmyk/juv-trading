@@ -403,7 +403,7 @@ async function zoneWatch() {
       if (r.where === "Sur la zone" && r.zone && !done[key]) {
         done[key] = Date.now();
         const msg = `${m} : le prix est sur ta zone d'attaque (FVG ${r.zTf} ${fmtNum(r.zone.bot, r.dec)}–${fmtNum(r.zone.top, r.dec)}). Passe en M30 puis M15 et attends ta confirmation.`;
-        try { if ("Notification" in window && Notification.permission === "granted") new Notification("Juv Trading · zone atteinte", { body: msg }); } catch (e) { /* notifications indisponibles */ }
+        showNotif("Juv Trading · zone atteinte", msg, "zone-" + m, "./#analyse");
         toast(msg, 8000);
       }
     } catch (e) { /* données indisponibles : on réessaie au prochain passage */ }
