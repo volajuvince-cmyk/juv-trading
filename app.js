@@ -231,7 +231,8 @@ function pageChecklist() {
       <div class="actions">
         <button class="btn ${CL.blocked ? "" : "ghost"}" id="btnBlock">${svg("warn")}<span>${CL.blocked ? "Annuler : la case peut être cochée" : "Une case ne peut pas être cochée"}</span></button>
         <button class="btn red" id="fiTop" ${ficheSame() ? "disabled" : ""}>${ficheSame() ? "Enregistrée" : "Enregistrer"}</button>
-        <button class="btn ghost" id="btnNew">Nouveau trade</button>
+        <button class="btn ghost" id="btnNew">Nouvelle checklist</button>
+        ${tcBtn()}
       </div>
       <p class="note" style="margin:0">${s.trading ? `Aujourd'hui : ${MARCHES[t.wd].join(", ")}. ${s.live ? `Session ${s.live.id} en cours.` : `Exécution seulement pendant mes sessions : ${SES_TXT}.`}` : "Aujourd'hui n'est pas un jour de trading de ton plan."}</p>
     </div>

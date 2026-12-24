@@ -3,7 +3,7 @@
 "use strict";
 
 const SY = { key: "juvsync.cfg", metaKey: "juvsync.meta", busy: false, again: false, tm: null, last: 0, err: "", applying: false };
-const SYNC_KEYS = ["trades", "tradesDel", "reviews", "monthReviews", "weeks", "prep", "events", "riskDays", "contracts", "valid", "checklist.v1", "checklists", "checklistsDel", "etudes", "etudesDel"];
+const SYNC_KEYS = ["trades", "tradesDel", "reviews", "monthReviews", "weeks", "prep", "events", "riskDays", "contracts", "valid", "checklist.v1", "checklists", "checklistsDel", "etudes", "etudesDel", "live"];
 const syncCfg = () => { try { return JSON.parse(localStorage.getItem(SY.key)) || null; } catch (e) { return null; } };
 /* possible en ligne, et dans la version ordinateur ouverte sur ce PC. Pas par le Wi-Fi (adresse http sans protection) : la clé n'y serait pas à l'abri. */
 const syncable = () => !SERVED || ["localhost", "127.0.0.1"].includes(location.hostname);

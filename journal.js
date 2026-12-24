@@ -2,7 +2,7 @@
    bibliothèque de setups, export / import, impression PDF. */
 "use strict";
 
-const MOTIFS = ["Pas de FVG H4 ni H1", "FVG du mauvais côté du Fibonacci", "Prix pas arrivé dans la zone", "Pas de prise de liquidité", "Entrée avant la clôture de cassure", "Ni IFVG ni breaker", "Stop pas derrière le dernier swing", "Pas passé à BE à 1R", "Entrée forcée", "Hors session", "Revanche après une perte", "Au-delà du maximum du jour", "Jour à éviter"];
+const MOTIFS = ["Pas de FVG H4 ni H1", "FVG du mauvais côté du Fibonacci", "Prix pas arrivé dans la zone", "Pas de prise de liquidité", "Entrée avant la clôture de cassure", "Ni IFVG ni breaker", "Stop pas derrière le dernier swing", "Pas passé à BE à 1R", "Stop déplacé", "Sortie avant l'objectif", "Entrée forcée", "Hors session", "Revanche après une perte", "Au-delà du maximum du jour", "Jour à éviter"];
 /* la session d'un trade se déduit de son heure d'entrée : rien à remplir */
 const tradeSes = (t) => { if (!t.hEntree) return null; const [h, m] = t.hEntree.split(":").map(Number), s = sessionAt(h * 60 + m); return s ? s.id : "Hors session"; };
 /* trades notés avec l'ancienne stratégie (1.0 / 1.1) */
@@ -66,7 +66,7 @@ function openNewTrade() {
     if (!confirm(`${why}\n\nSi tu as quand même pris un trade, note-le honnêtement : il sera enregistré comme hors plan. Continuer ?`)) return false;
     J.forced = forcedFor(dr.acc);
   }
-  J.view = "edit"; J.editId = null; J.pending = {}; J.draft = null; J.back = "list";
+  J.view = "edit"; J.editId = null; J.pending = {}; J.draft = null; J.back = "list"; J.live = null;
   if (location.hash !== "#journal") location.hash = "#journal"; else render();
   window.scrollTo(0, 0);
   return true;
@@ -483,7 +483,7 @@ BINDS.journal = (view) => {
     const list = getTrades().filter((x) => x.id !== rec.id); list.push(rec);
     if (setTrades(list)) {
       if (accView() !== "Tous" && accView() !== rec.compte) DB.set("compte", rec.compte); // le trade doit être visible dans la liste
-      if (!t) { linkFiche(rec.id); resetCL(); }
+      if (!t) { linkFiche(rec.id); resetCL(); const l = tcGet(); if (l && J.live === l.id) tcClear(); J.live = null; }
       toast(t ? "Trade mis à jour." : "Trade ajouté au journal. Checklist remise à zéro pour le prochain.");
       J.month = rec.date.slice(0, 7); J.day = null; J.view = "show"; J.editId = rec.id; if (!t) J.back = "list"; J.pending = {}; J.forced = null; J.draft = null; render(); window.scrollTo(0, 0);
     } else sub.disabled = false;

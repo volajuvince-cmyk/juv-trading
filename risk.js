@@ -43,7 +43,8 @@ function riskOut(root) {
   const tiles = [["Objectif · 1,5R", fmtNum(en + d * PLAN.tp * dist, dec), `maximum 2R : ${fmtNum(en + d * PLAN.max * dist, dec)}`], ["TP1 · 1R", fmtNum(en + d * dist, dec), "atteint : stop à l'entrée (BE)"], ["Distance du stop", pts[0], pts[1]], ["Risque", isNaN(lot) ? "—" : fmtUSD(-risk) + cur, `au lot ${String(RK.lot).replace(".", ",")}`], ["Gain à 1,5R", isNaN(lot) ? "—" : fmtUSD(PLAN.tp * risk) + cur, "si l'objectif est atteint"]];
   out.innerHTML = `<div class="risk-tiles">${tiles.map(([l, v, s], i) => `<div class="rtile ${i === 0 ? "hot" : ""}"><span class="lbl">${l}</span><b>${v}</b><small>${s}</small></div>`).join("")}</div>
     ${!isNaN(tp) && !okTp ? `<div class="rule" style="margin-top:10px">${svg("warn", "ic")}<div>Cette liquidité est du mauvais côté de l'entrée pour ${RK.sens === "Achat" ? "un achat" : "une vente"}.</div></div>` : okTp && rr < PLAN.tp ? `<div class="rule" style="margin-top:10px">${svg("warn", "ic")}<div>La prochaine liquidité est à ${fmtNum(rr, 1)}R, <b>avant ton objectif</b> : le prix peut s'y retourner.</div></div>` : ""}
-    ${!isNaN(lot) && lot > 0.01 ? `<div class="rule" style="margin-top:10px">${svg("warn", "ic")}<div>Ton plan dit <b>lot 0,01 pour le moment</b>.</div></div>` : ""}`;
+    ${!isNaN(lot) && lot > 0.01 ? `<div class="rule" style="margin-top:10px">${svg("warn", "ic")}<div>Ton plan dit <b>lot 0,01 pour le moment</b>.</div></div>` : ""}
+    <div class="actions"><button type="button" class="btn" data-tc="risk">${tcGet() ? "Voir mon trade en cours" : "Je suis entré, suivre ce trade"}</button></div>`;
 }
 function bindRisk(root) {
   if (!root) return;

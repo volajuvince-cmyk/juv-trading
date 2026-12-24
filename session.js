@@ -38,7 +38,7 @@ function sessionHtml() {
         <div class="verdict ${v.k}" style="margin:10px 0 12px;padding:12px 14px"><div class="vi" style="width:36px;height:36px">${svg(v.k === "go" ? "tick" : v.k === "stop" ? "stop" : "wait")}</div><div><div class="vt" style="font-size:15px">${v.t}</div><div class="vs" style="font-size:13px">${v.s}</div></div></div>
         <div class="seg" style="margin-bottom:10px">${Object.entries(CONF_BTN).map(([f, l]) => `<button data-smod="${f}" class="${CL.modele === f ? "on" : ""}">${l}</button>`).join("")}</div>
         <div class="ses-cl">${CHECK.map((sec) => `<div class="ses-sec">${esc(sec.titre)}</div>${sec.items.map((i) => `<label class="cl-item compact ${CL.checked[i.id] ? "on" : ""}" data-sid="${i.id}" tabindex="0"><span class="box">${svg("tick")}</span><span class="tx">${i.t}</span></label>`).join("")}`).join("")}</div>
-        <div class="actions" style="margin-top:12px"><button class="btn ghost" id="sesBlock">${CL.blocked ? "Annuler : la case peut être cochée" : "Une case ne peut pas être cochée"}</button><button class="btn" id="sesSave" ${ficheSame() ? "disabled" : ""}>${ficheSame() ? "Checklist enregistrée" : "Enregistrer la checklist"}</button><button class="btn red" id="sesLog">Noter le trade au journal</button></div>
+        <div class="actions" style="margin-top:12px"><button class="btn ghost" id="sesBlock">${CL.blocked ? "Annuler : la case peut être cochée" : "Une case ne peut pas être cochée"}</button><button class="btn" id="sesSave" ${ficheSame() ? "disabled" : ""}>${ficheSame() ? "Checklist enregistrée" : "Enregistrer la checklist"}</button>${tcBtn()}<button class="btn red" id="sesLog">Noter le trade au journal</button></div>
       </section>
     </div>`}
   </div>`;
@@ -48,7 +48,7 @@ function renderSession() {
   let ov = document.getElementById("sessionOv");
   if (!SES.open) {
     if (ov) { ov.remove(); if (["checklist", "journal"].includes(current())) render(); }
-    document.body.classList.remove("ses-on");
+    if (!TC.open) document.body.classList.remove("ses-on");
     return;
   }
   if (!ov) { ov = document.createElement("div"); ov.id = "sessionOv"; ov.className = "ses-ov"; document.body.appendChild(ov); }
