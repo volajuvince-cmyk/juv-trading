@@ -49,13 +49,14 @@ function dayQuality(date, market) {
   // 2. fêtes de fin d'année
   if (md >= "12-22" || md <= "01-02") add("bad", "Période des fêtes de fin d'année : liquidité très faible, marché facile à manipuler.");
   // 3. Londres fermée
-  if (UK_HOLIDAYS[date] || ffH.some((h) => h.startsWith("GBP"))) add("warn", `Jour férié au Royaume-Uni (${UK_HOLIDAYS[date] || "Bank Holiday"}) : Londres fermée, ta préparation sur la session de Londres est moins fiable, et l'or comme le forex ont moins de volume.`);
+  if (UK_HOLIDAYS[date] || ffH.some((h) => h.startsWith("GBP"))) add("warn", `Jour férié au Royaume-Uni (${UK_HOLIDAYS[date] || "Bank Holiday"}) : Londres fermée, ta session de Londres est moins fiable, et l'or comme le forex ont moins de volume.`);
   // 4. annonces du jour
   const evs = (typeof eventsOn === "function" ? eventsOn(date) : []).filter((e) => (market ? mkOf(market).cur : ["USD"]).includes(e.cur || "USD"));
-  if (evs.some((e) => e.kind === "fomc")) add("warn", "Jour de décision FOMC (14h) : le matin, le marché attend souvent (range, fausses cassures). La vraie volatilité arrive après ta session.");
+  if (evs.some((e) => e.kind === "fomc")) add("warn", "Jour de décision FOMC (14h) : le matin, le marché attend souvent (range, fausses cassures). La vraie volatilité arrive pendant ta session de l'après-midi : suis le plan d'annonce.");
   evs.filter((e) => e.kind !== "fomc" && e.kind !== "presser").forEach((e) => {
     const mins = toMin(e.time);
-    if (mins >= 6 * 60 && mins <= 10 * 60) add("warn", `${e.title} à ${e.time}, ${mins >= 7 * 60 ? "pendant" : "juste avant"} ta session : suis le plan d'annonce, aucune entrée sur le spike.`);
+    const s = sessionAt(mins), nx = SESSIONS.find((x) => x.a > mins && x.a - mins <= 60);
+    if (s || nx) add("warn", `${e.title} à ${e.time}, ${s ? "pendant" : "juste avant"} ta session ${(s || nx).id} : suis le plan d'annonce, aucune entrée sur le spike.`);
   });
   // 5. fin de mois / de trimestre
   if (isWeekday(date) && lastWeekdayOfMonth(date) === date) add("warn", ["03", "06", "09", "12"].includes(date.slice(5, 7)) ? "Dernier jour du trimestre : rééquilibrage des gros fonds, mouvements parfois sans logique technique." : "Dernier jour du mois : rééquilibrages, mouvements parfois sans logique technique.");

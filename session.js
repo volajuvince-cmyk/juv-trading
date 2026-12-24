@@ -1,5 +1,5 @@
-/* Mode session : un seul écran pour 07h–10h. Heure, règle du jour, prochaine annonce, checklist, calculateur de risque.
-   S'ouvre tout seul à 07h00 les jours de trading (si la plateforme est ouverte) et se ferme à 10h00. */
+/* Mode session : un seul écran pour mes sessions (Londres, New York matin et après-midi). Heure, règle du jour, prochaine annonce, checklist, calculateur de risque.
+   S'ouvre tout seul au début de chaque session les jours de trading (si la plateforme est ouverte) et se ferme à la fin. */
 "use strict";
 
 const SES = { open: false, manual: false };
@@ -7,7 +7,7 @@ const SES = { open: false, manual: false };
 function sessionHtml() {
   const t = torontoNow(), s = sessionState(t), dr = dayRule(), v = verdict(), n = nChecked();
   const mk = MARCHES[t.wd];
-  const cd = !s.trading ? "Pas un jour de trading de ton plan" : s.inNY ? `Fin de session dans ${fmtDur(10 * 60 - t.mins)}` : t.mins < 7 * 60 ? `Ouverture New York dans ${fmtDur(7 * 60 - t.mins)}` : "Session terminée";
+  const cd = !s.trading ? "Pas un jour de trading de ton plan" : s.live ? `${s.live.id} · fin dans ${fmtDur(s.live.b - t.mins)}` : s.next ? `${s.next.id} dans ${fmtDur(s.next.a - t.mins)}` : "Sessions terminées";
   const evs = (typeof eventsOn === "function" ? eventsOn(isoToday()) : []).sort((a, b) => a.time.localeCompare(b.time));
   const nextEv = evs.find((e) => minutesUntil(e) > -30);
   const closed = dr.k === "stop";
@@ -15,7 +15,7 @@ function sessionHtml() {
     <div class="ses-head">
       <div><div class="kicker">Mode session · ${mk ? MARCHES_COURT[t.wd] : "hors plan"}</div>
         <div class="ses-clock">${String(t.h).padStart(2, "0")}:${String(t.m).padStart(2, "0")}</div>
-        <div class="ses-cd ${s.inNY && s.trading ? "live" : ""}">${cd}</div></div>
+        <div class="ses-cd ${s.live ? "live" : ""}">${cd}</div></div>
       <button class="icon-btn ses-x" id="sesClose" aria-label="Fermer le mode session">✕</button>
     </div>
     ${typeof dayBanner === "function" ? dayBanner(isoToday(), null, true) : ""}
@@ -36,7 +36,7 @@ function sessionHtml() {
       <section class="card">
         <div class="sec-head"><h3 style="margin:0">Checklist · trade n° ${CL.trade}</h3><span class="sec-count ${v.k === "go" ? "full" : ""}">${n}/${TOTAL}</span></div>
         <div class="verdict ${v.k}" style="margin:10px 0 12px;padding:12px 14px"><div class="vi" style="width:36px;height:36px">${svg(v.k === "go" ? "tick" : v.k === "stop" ? "stop" : "wait")}</div><div><div class="vt" style="font-size:15px">${v.t}</div><div class="vs" style="font-size:13px">${v.s}</div></div></div>
-        <div class="seg" style="margin-bottom:10px">${["1.0", "1.1", "none"].map((f) => `<button data-smod="${f}" class="${CL.modele === f ? "on" : ""}">${f === "none" ? "Aucun scénario" : MODELES[f].nom}</button>`).join("")}</div>
+        <div class="seg" style="margin-bottom:10px">${Object.entries(CONF_BTN).map(([f, l]) => `<button data-smod="${f}" class="${CL.modele === f ? "on" : ""}">${l}</button>`).join("")}</div>
         <div class="ses-cl">${CHECK.map((sec) => `<div class="ses-sec">${esc(sec.titre)}</div>${sec.items.map((i) => `<label class="cl-item compact ${CL.checked[i.id] ? "on" : ""}" data-sid="${i.id}" tabindex="0"><span class="box">${svg("tick")}</span><span class="tx">${i.t}</span></label>`).join("")}`).join("")}</div>
         <div class="actions" style="margin-top:12px"><button class="btn ghost" id="sesBlock">${CL.blocked ? "Annuler : la case peut être cochée" : "Une case ne peut pas être cochée"}</button><button class="btn red" id="sesLog">Noter le trade au journal</button></div>
       </section>
@@ -74,10 +74,11 @@ function openSession(manual) { SES.open = true; SES.manual = !!manual; renderSes
 /* appelé par l'horloge toutes les 15 s */
 function sessionTick(t, s) {
   const today = isoToday();
-  // ouverture automatique à 07h00 les jours de trading, une fois par jour
-  if (s.trading && s.inNY && DB.get("sesAuto", "") !== today && !SES.open) { DB.set("sesAuto", today); openSession(false); toast("07h00 : session New York ouverte. Mode session activé."); return; }
-  // fermeture automatique à 10h00 (sauf si tu l'as rouvert toi-même après)
-  if (SES.open && !SES.manual && s.trading && t.mins >= 10 * 60) { SES.open = false; renderSession(); toast("10h00 : session terminée. Pas de nouvelle entrée aujourd'hui."); return; }
+  // ouverture automatique au début de chaque session les jours de trading, une fois par session
+  const key = s.live && `${today}|${s.live.id}`;
+  if (key && DB.get("sesAuto", "") !== key && !SES.open) { DB.set("sesAuto", key); openSession(false); toast(`Session ${s.live.id} ouverte. Mode session activé.`); return; }
+  // fermeture automatique à la fin de la session (sauf si tu l'as ouvert toi-même)
+  if (SES.open && !SES.manual && s.trading && !s.live) { SES.open = false; renderSession(); toast(`Session terminée : pas de nouvelle entrée${s.next ? ` avant ${s.next.id}, ${hh(s.next.a)}` : " aujourd'hui"}.`); return; }
   if (SES.open) {
     // ne pas reconstruire pendant que tu tapes dans le calculateur
     const ae = document.activeElement;

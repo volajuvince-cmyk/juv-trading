@@ -1,93 +1,104 @@
-/* Le scénario d'exécution unique de JUV STRATÉGIE 2.0, lu bougie par bougie.
-   1. première prise de liquidité · 2. deuxième prise de liquidité + une FVG repérée · 3. cette FVG casse (IFVG)
-   4. MSS qui laisse une FVG · 5. cette FVG est rebalancée · 6. rejet, puis bougie de displacement (≥ 50 % de la bougie
-   qui a rebalancé). Un seul élément manque = on se méfie du trade. */
+/* JUV STRATÉGIE 3.0 : le plan en chiffres et la confirmation d'entrée, lue bougie par bougie en M30 ou en M15.
+   1. le prix arrive dans ma FVG H4 (ou H1) · 2. prise de liquidité · 3. FVG contraire tracée, sinon le breaker
+   4. une bougie CLÔTURE au-delà : IFVG ou breaker confirmé, j'entre sans attendre de retest.
+   Une mèche ou un rejet dans la FVG n'est pas une cassure. */
 "use strict";
 
+const PLAN = { tp1: 1, tp: 1.5, max: 2 }; // en R : BE à tp1, objectif tp, jamais plus loin que max
+const CONFS = ["IFVG", "Breaker"];
 const EXEC_STEPS = [
-  ["1re prise de liquidité", "Je regarde, je ne fais rien."],
-  ["2e prise de liquidité + FVG repérée", "Le dernier swing est pris et je repère la FVG qui pourrait encore soutenir le prix."],
-  ["IFVG : cette FVG casse", "Le niveau institutionnel qui tenait le prix ne tient plus."],
-  ["MSS qui laisse une FVG", "La structure change. Un order block en plus, c'est encore mieux."],
-  ["La FVG est rebalancée", "Le prix revient dans la FVG du MSS."],
-  ["Rejet puis displacement", "La bougie est rejetée, la suivante reprend au moins 50 % de la bougie qui a rebalancé."],
+  ["Le prix arrive dans ma FVG", "Ma FVG H4 (ou H1), en premium pour vendre, en discount pour acheter."],
+  ["Prise de liquidité", "En M30 ou M15, un swing est pris. Je n'entre pas encore."],
+  ["FVG contraire tracée, sinon le breaker", "La FVG laissée par le mouvement qui est allé prendre la liquidité. S'il n'y en a pas, le bloc de bougies d'avant l'impulsion."],
+  ["Cassure en clôture : j'entre", "Une bougie M30 ou M15 clôture au-delà. Une mèche ou un rejet ne compte pas."],
 ];
-const M15_STATES = ["En attente", "1re prise de liquidité", "2e prise + FVG repérée", "IFVG faite", "MSS avec FVG", "FVG rebalancée", "Séquence complète"];
+const M15_STATES = ["En attente", "Prix dans ma FVG", "Prise de liquidité faite", "FVG contraire ou breaker tracé", "Cassure confirmée"];
 
-/* E = bougies {t,o,h,l,c} de l'unité d'exécution · dir = -1 vente, 1 achat · s = indice où le prix atteint la zone */
+/* E = bougies {t,o,h,l,c} M30 ou M15 · dir = -1 vente, 1 achat · s = indice où le prix atteint la zone */
 function execSeq(E, dir, s) {
   // un achat se lit comme une vente sur un graphique retourné : une seule logique pour les deux sens
   const X = dir === -1 ? E : E.map((b) => ({ t: b.t, o: -b.o, h: -b.l, l: -b.h, c: -b.c }));
-  const back = (v) => (dir === -1 ? v : -v), n = X.length;
+  const back = (v) => (dir === -1 ? v : -v), n = X.length, P = 2;
   const zone = (f) => ({ top: Math.max(back(f.top), back(f.bot)), bot: Math.min(back(f.top), back(f.bot)) });
-  const P = 2, hi = [], lo = [];
+  const hi = [], gaps = [];
   for (let i = P; i < n - P; i++) {
-    let H = true, L = true;
-    for (let j = i - P; j <= i + P; j++) if (j !== i) { if (X[j].h > X[i].h || (j < i && X[j].h === X[i].h)) H = false; if (X[j].l < X[i].l || (j < i && X[j].l === X[i].l)) L = false; }
+    let H = true;
+    for (let j = i - P; j <= i + P; j++) if (j !== i && (X[j].h > X[i].h || (j < i && X[j].h === X[i].h))) H = false;
     if (H) hi.push(i);
-    if (L) lo.push(i);
   }
-  const bull = [], bear = [];
   for (let i = 2; i < n; i++) {
-    if (X[i].l > X[i - 2].h) bull.push({ top: X[i].l, bot: X[i - 2].h, e: i });
-    if (X[i].h < X[i - 2].l) bear.push({ top: X[i - 2].l, bot: X[i].h, e: i });
+    const w = X.slice(Math.max(0, i - 14), i), avg = w.reduce((a, b) => a + b.h - b.l, 0) / w.length;
+    if (X[i].l - X[i - 2].h > 0.1 * avg) gaps.push({ top: X[i].l, bot: X[i - 2].h, e: i });
   }
+  // bloc de bougies contraires juste avant l'impulsion qui a pris la liquidité
+  const block = (a) => {
+    let j = a + 1; while (j >= Math.max(0, a - 3) && !(X[j] && X[j].c < X[j].o)) j--;
+    if (j < 0 || j < a - 3) return null;
+    let i = j; while (i > 0 && j - i < 4 && X[i - 1].c < X[i - 1].o) i--;
+    const b = X.slice(i, j + 1);
+    return { top: Math.max(...b.map((x) => x.h)), bot: Math.min(...b.map((x) => x.l)), e: j };
+  };
+  const hist = [];
   const one = (from) => {
-    const R = { n: 0, at: [], dead: -1 };
-    const done = (k, info) => { R.n++; R.at.push({ k, t: E[k].t, ...info }); };
-    // 1 · un swing high déjà formé est pris
-    let k1 = -1, lvl1 = null;
-    for (let k = from; k < n && k1 < 0; k++) { const p = hi.filter((i) => i + P < k && i >= from - 60 && X[i].h < X[k].h && !X.slice(i + 1, k).some((b) => b.h > X[i].h)); if (p.length) { k1 = k; lvl1 = X[p[p.length - 1]].h; } }
-    if (k1 < 0) return R;
-    done(k1, { lvl: back(lvl1) });
-    // 2 · le dernier swing high formé ensuite est pris à son tour, et une FVG haussière intacte est repérée dessous
-    let k2 = -1, lvl2 = null;
-    for (let k = k1 + 1; k < n && k2 < 0; k++) { const p = hi.filter((i) => i >= k1 && i + P < k); if (p.length) { const i = p[p.length - 1]; if (X[k].h > X[i].h && !X.slice(i + 1, k).some((b) => b.h > X[i].h)) { k2 = k; lvl2 = X[i].h; } } }
-    if (k2 < 0) return R;
-    const cand = bull.filter((f) => f.e <= k2 + 1 && f.e >= from - 20 && f.bot < X[k2].c && !X.slice(f.e + 1, k2 + 1).some((b) => b.c < f.bot));
-    if (!cand.length) { R.note = "2e prise faite, mais aucune FVG repérée pour la suite."; return R; }
-    const sup = cand[cand.length - 1];
-    done(k2, { lvl: back(lvl2), z: zone(sup) });
-    // 3 · une bougie clôture à travers cette FVG
-    let k3 = -1;
-    for (let k = Math.max(k2, sup.e + 1); k < n && k3 < 0; k++) if (X[k].c < sup.bot) k3 = k;
-    if (k3 < 0) return R;
-    done(k3, { z: zone(sup) });
-    // 4 · MSS : clôture sous le dernier swing low d'avant l'extrême, avec une FVG baissière laissée par la cassure
-    let ext = k1;
-    for (let k = k1; k <= k3; k++) if (X[k].h >= X[ext].h) ext = k;
-    R.ext = back(X[ext].h);
-    const lows = lo.filter((i) => i < ext && i >= from - 60);
-    if (!lows.length) return R;
-    const ml = X[lows[lows.length - 1]].l;
-    let k4 = -1;
-    for (let k = k3; k < n && k4 < 0; k++) { if (X[k].c > X[ext].h) { R.dead = k; return R; } if (X[k].c < ml) k4 = k; }
-    if (k4 < 0) return R;
-    const left = bear.filter((f) => f.e > ext + 1 && f.e <= k4 + 1);
-    if (!left.length) { R.note = "MSS fait, mais la cassure n'a pas laissé de FVG."; return R; }
-    const g = left[left.length - 1];
-    done(Math.max(k4, g.e), { lvl: back(ml), z: zone(g) });
-    R.zone = zone(g);
-    // 5 et 6 · retour dans la FVG, rejet, puis bougie de displacement
-    for (let k = Math.max(k4, g.e) + 1; k < n; k++) {
-      if (X[k].c > X[ext].h) { R.dead = k; return R; }
-      if (X[k].h < g.bot) continue;
-      if (R.n < 5) done(k, { z: zone(g) });
-      if (X[k].c > g.top) { R.note = "La FVG du MSS a été traversée en clôture : pas de rejet."; continue; }
-      const a = X[k], b = X[k + 1];
-      if (b && b.c < b.o && b.c <= (a.h + a.l) / 2) {
-        done(k + 1, {}); R.note = "";
-        R.open = X[k + 2] ? { t: E[k + 2].t, p: E[k + 2].o } : null;
+    const R = { n: 1, at: [{ t: E[from].t }], dead: -1 };
+    let sw = null, ext = -1, a = -1, sup = null;
+    for (let k = from; k < n; k++) {
+      let i = -1; // dernier swing encore intact, pris par cette bougie
+      for (let q = hi.length - 1; q >= 0 && hi[q] >= from - 60; q--) {
+        const h = hi[q]; if (h + P >= k || X[h].h >= X[k].h) continue;
+        let free = true; for (let z = h + 1; z < k; z++) if (X[z].h > X[h].h) { free = false; break; }
+        if (free) { i = h; break; }
+      }
+      if (i >= 0) {
+        sw = { t: E[k].t, lvl: back(X[i].h), k }; ext = k;
+        a = i; for (let z = i; z <= k; z++) if (X[z].l < X[a].l) a = z; // départ de l'impulsion
+      } else if (sw && X[k].h > X[ext].h) ext = k;
+      if (!sw) continue;
+      const alive = (f) => { for (let z = f.e + 1; z < k; z++) if (X[z].c < f.bot) return false; return true; };
+      const g = gaps.filter((f) => f.e > a && f.e <= ext + 1 && f.e < k && alive(f)).pop();
+      sup = g ? { ...g, conf: "IFVG" } : null;
+      if (!sup) { const b = block(a); if (b && b.e < k && alive(b)) sup = { ...b, conf: "Breaker" }; }
+      if (sup && X[k].c < sup.bot) {
+        R.n = 4; R.conf = sup.conf; R.ext = back(X[ext].h);
+        R.at.push(sw, { t: E[Math.max(sup.e, sw.k)].t, z: zone(sup), conf: sup.conf }, { t: E[k].t, z: zone(sup), conf: sup.conf });
+        R.k = k; R.open = X[k + 1] ? { t: E[k + 1].t, p: E[k + 1].o } : null;
+        hist.push({ k, conf: R.conf, ext: R.ext, open: R.open });
+        // stop touché avant l'objectif : cette cassure a échoué, on relit une nouvelle séquence à partir de là
+        const en = X[k + 1] ? X[k + 1].o : X[k].c, r = X[ext].h - en;
+        for (let z = k + 1; z < n && r > 0; z++) { if (X[z].h >= X[ext].h) { R.dead = z; break; } if (X[z].l <= en - PLAN.tp * r) break; }
         return R;
       }
     }
+    if (sw) { R.n = 2; R.at.push(sw); R.ext = back(X[ext].h); }
+    if (sup) { R.n = 3; R.conf = sup.conf; R.at.push({ t: E[Math.max(sup.e, sw.k)].t, z: zone(sup), conf: sup.conf }); }
+    else if (sw) R.note = "Liquidité prise, mais pas encore de FVG contraire ni de breaker à tracer.";
     return R;
   };
-  // extrême repris = séquence annulée : on relit à partir de là
-  let from = s, r = one(from);
-  for (let g = 0; g < 8 && r.dead > 0; g++) { from = r.dead; const x = one(from); x.restart = true; r = x; }
-  r.state = M15_STATES[r.n];
+  let r = one(s);
+  for (let g = 0; g < 60 && r.dead > 0 && r.dead < n - 1; g++) { r = one(r.dead); r.restart = true; }
+  r.state = M15_STATES[r.n]; r.hist = hist;
   return r;
+}
+
+/* deux bougies M15 = une bougie M30 (seulement si la M30 est terminée) */
+function m30From(B) {
+  const out = [], S = 1800000, end = B.length ? B[B.length - 1].t + 900000 : 0;
+  B.forEach((b) => {
+    const t = Math.floor(b.t / S) * S, w = out[out.length - 1];
+    if (w && w.t === t) { w.h = Math.max(w.h, b.h); w.l = Math.min(w.l, b.l); w.c = b.c; } else out.push({ ...b, t });
+  });
+  return out.filter((b) => b.t + S <= end);
+}
+/* lit la confirmation dans les deux unités et garde la plus avancée ; à égalité, le M30 (moins de bruit).
+   z = zone avec z.tEnd : l'heure où la FVG est terminée, on ne compte pas un contact avant */
+function readExec(M15, dir, z, hours = 24) {
+  const read = (E, tf) => {
+    if (!E.length) return { tf, n: 0, at: [], state: M15_STATES[0], start: -1, E };
+    const since = Math.max(E[E.length - 1].t - hours * 3600000, z.tEnd || 0), start = E.findIndex((b) => b.t >= since && b.h >= z.bot && b.l <= z.top);
+    return start < 0 ? { tf, n: 0, at: [], state: M15_STATES[0], start, E } : { tf, start, E, ...execSeq(E, dir, start) };
+  };
+  const a = read(m30From(M15), "M30"), b = read(M15, "M15");
+  return b.n > a.n ? b : a;
 }
 
 /* swings H4 (motif de 3 bougies) : la dernière liquidité prise, et la prochaine encore intacte dans l'autre sens */
@@ -106,4 +117,4 @@ function h4Liquidity(H4, maxAge = 6) {
   const ssl = sl.filter((s) => s.k < 0 && s.p < px).sort((a, b) => b.p - a.p)[0] || null;
   return { last: ev[0] || null, bsl: bsl && bsl.p, ssl: ssl && ssl.p };
 }
-if (typeof module !== "undefined") module.exports = { execSeq, h4Liquidity, EXEC_STEPS, M15_STATES };
+if (typeof module !== "undefined") module.exports = { execSeq, readExec, m30From, h4Liquidity, EXEC_STEPS, M15_STATES, PLAN };

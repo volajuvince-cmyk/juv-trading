@@ -2,11 +2,11 @@
    Module G — Analyse de marché (phase 5) : lecture mécanique de la séquence de Juvince, à comparer avec sa préparation.
    BTC et or : Binance. EURUSD et GBPUSD : Kraken. AUDCAD et DXY : calculés à partir des paires de Kraken.
    NASDAQ : contrat qui suit l'indice (Hyperliquid). US30 et synthétiques : import des bougies (CSV).
-   Deux modèles : 1.0 IRL → ERL et 1.1 BSL ↔ SSL, avec le même scénario d'exécution (exec.js). Aucun signal. */
+   Stratégie 3.0 : FVG H4 (sinon H1) dans la bonne zone Fibonacci, puis confirmation M30 / M15 (exec.js). Aucun signal. */
 "use strict";
 
-const A = { market: "BTC", busy: false, res: null, err: null, tf: "M15", modele: "1.0" };
-const TFS = [["D", "Daily"], ["H4", "H4"], ["H1", "H1"], ["M15", "M15"]];
+const A = { market: "BTC", busy: false, res: null, err: null, tf: "M15" };
+const TFS = [["H4", "H4"], ["H1", "H1"], ["M15", "M15"]];
 const TRADE_DAYS = Object.fromEntries(MK.map((m) => [m.id, m.days]));
 
 /* ═════════ données ═════════ */
@@ -117,9 +117,9 @@ async function loadBars(market) {
   // or : tes bougies importées si elles sont complètes, sinon PAXG/USDT (or physique tokenisé)
   if (isLive(market)) {
     const all = [];
-    for (const t of ["D", "H4", "H1", "M15", "M5"]) all.push(await liveBars(market, t)); // l'une après l'autre : Kraken limite les rafales
-    const [D, H4, H1, M15, M5] = all;
-    return { D: closed(D, "D"), H4: closed(H4, "H4"), H1: closed(H1, "H1"), M15: closed(M15, "M15"), M5: closed(M5, "M5"), px: M5[M5.length - 1].c, live: true, proxy: market === "XAUUSD" };
+    for (const t of ["D", "H4", "H1", "M15"]) all.push(await liveBars(market, t)); // l'une après l'autre : Kraken limite les rafales
+    const [D, H4, H1, M15] = all;
+    return { D: closed(D, "D"), H4: closed(H4, "H4"), H1: closed(H1, "H1"), M15: closed(M15, "M15"), px: M15[M15.length - 1].c, live: true, proxy: market === "XAUUSD" };
   }
   const c = (DB.get("csv", {})[market]) || {};
   const miss = TFS.filter(([k]) => !(c[k] && c[k].length >= 30)).map(([, n]) => n);
@@ -127,9 +127,9 @@ async function loadBars(market) {
   // toutes les unités doivent finir à peu près au même moment, sinon l'analyse mélangerait deux périodes
   const ends = TFS.map(([k, n]) => [n, c[k][c[k].length - 1].t]);
   const ref = c.M15[c.M15.length - 1].t;
-  const off = ends.filter(([n, t]) => Math.abs(ref - t) > (n === "Daily" ? 3 : 1.5) * 86400000).map(([n]) => n);
-  if (off.length) throw new Error(`Les bougies ne couvrent pas la même période : ${off.join(", ")} ne finissent pas au même moment que le M15. Réimporte les 4 unités le même jour.`);
-  return { D: c.D, H4: c.H4, H1: c.H1, M15: c.M15, px: c.M15[c.M15.length - 1].c, live: false };
+  const off = ends.filter(([n, t]) => Math.abs(ref - t) > 1.5 * 86400000).map(([n]) => n);
+  if (off.length) throw new Error(`Les bougies ne couvrent pas la même période : ${off.join(", ")} ne finissent pas au même moment que le M15. Réimporte les 3 unités le même jour.`);
+  return { D: null, H4: c.H4, H1: c.H1, M15: c.M15, px: c.M15[c.M15.length - 1].c, live: false };
 }
 function csvStatus(market) {
   const c = (DB.get("csv", {})[market]) || {};
@@ -220,7 +220,7 @@ function structure(B, pLen = 3) {
     if (st === -1) ext = ext == null ? B[i].l : Math.min(ext, B[i].l);
   }
   const legHi = st === 1 ? ext : st === -1 ? prot : null, legLo = st === 1 ? prot : st === -1 ? ext : null;
-  return { st, prot, events, last: events[events.length - 1] || null, legHi, legLo, ph, pl };
+  return { st, prot, protI, events, last: events[events.length - 1] || null, legHi, legLo, ph, pl };
 }
 function fvgList(B, minAtr = 0.1) {
   const at = atrArr(B), out = [];
@@ -247,101 +247,84 @@ function legInfo(s) {
   const ote = s.st === -1 ? [s.legLo + 0.62 * r, s.legLo + 0.79 * r] : [s.legLo + 0.21 * r, s.legLo + 0.38 * r];
   return { hi: s.legHi, lo: s.legLo, eq, ote };
 }
-function pickFvg(list, dir, px, leg) {
-  const cand = list.filter((f) => f.valid && f.dir === dir && (dir === 1 ? f.bot < px : f.top > px));
-  cand.forEach((f) => {
-    f.pd = leg ? (dir === -1 ? f.mid >= leg.eq : f.mid <= leg.eq) : false;
-    f.ote = leg ? f.top >= leg.ote[0] && f.bot <= leg.ote[1] : false;
-    f.score = (f.inNow ? 0 : 4e9) + (f.pd || f.ote ? 0 : 2e9) + (f.touches === 0 ? 0 : 1e9) + (dir === 1 ? Math.max(0, px - f.top) : Math.max(0, f.bot - px));
-  });
-  cand.sort((a, b) => a.score - b.score);
-  return cand[0] || null;
+/* mes FVG d'une unité, avec le filtre Fibonacci : le tracé va du départ à l'extrême du mouvement en cours.
+   Haussière valable sous 50 % (discount), baissière valable au-dessus (premium) ; la plus récente d'abord */
+function fibZone(B, tf, px) {
+  const s = structure(B, 3), leg = legInfo(s), L = !leg ? [] : fvgList(B)
+    .filter((f) => f.valid && f.iEnd >= s.protI && f.top > leg.lo && f.bot < leg.hi && (f.dir === 1 ? px > f.bot : px < f.top))
+    .map((f) => ({ ...f, tf, tEnd: B[f.iEnd].t + TF_MS[tf], side: f.mid >= leg.eq ? "Premium" : "Discount", pd: f.dir === -1 ? f.mid >= leg.eq : f.mid <= leg.eq })).reverse();
+  return { tf, s, leg, f: L.find((f) => f.pd) || null, bad: L.find((f) => !f.pd) || null };
+}
+/* la FVG H4 donne la tendance ; sans FVG H4 valable, je regarde en H1 */
+function trendZone(H4, H1, px) {
+  const a = fibZone(H4, "H4", px), b = fibZone(H1, "H1", px), u = a.f ? a : b.f ? b : null;
+  return { a, b, z: u && u.f, leg: u && u.leg, dir: u ? u.f.dir : 0 };
 }
 const overlap = (a, b) => a && b && a.top >= b.bot && a.bot <= b.top;
 
-/* ═════════ JUV STRATÉGIE 2.0 ═════════ */
-function analyse(data, market, modele = "1.0") {
-  const { D, H4, H1, M15, px } = data, S = { daily: [], h4: [], m15: [] };
+/* ═════════ JUV STRATÉGIE 3.0 ═════════ */
+function analyse(data, market) {
+  const { D, H4, H1, M15, px } = data, S = { zone: [], exec: [], ctx: [] };
   const step = (arr, ok, t, d) => arr.push({ ok, t, d });
   const dec = mkOf(market).pip ? 5 : px < 10 ? 5 : px < 1000 ? 3 : 2, f = (v) => fmtNum(v, dec);
-  const dirTxt = (st) => (st === 1 ? "Haussier" : st === -1 ? "Baissier" : "Neutre"), evTxt = (s) => (s.last ? `${s.last.type} ${s.last.dir === 1 ? "haussier" : "baissier"} ${f(s.last.lvl)}` : "");
-  // Daily : structure et direction
-  const sD = structure(D, 3), bias = sD.st, pd = D[D.length - 1], legD = legInfo(sD);
-  const tgt = bias === 1 ? "PDH" : bias === -1 ? "PDL" : null, tgtPx = bias === 1 ? pd.h : bias === -1 ? pd.l : null;
-  step(S.daily, bias !== 0, "Structure Daily", bias === 0 ? "Pas de structure claire (ni BOS ni CHoCH exploitable)." : `${dirTxt(bias)} · dernier ${evTxt(sD)} · protégé ${f(sD.prot)}`);
-  step(S.daily, true, "PDH / PDL", `PDH ${f(pd.h)} · PDL ${f(pd.l)}`);
-  const sH4 = structure(H4, 3), sH1 = structure(H1, 3), q = h4Liquidity(H4), at1 = atrArr(H4);
-  const fD = bias ? pickFvg(fvgList(D), bias, px, legD) : null, legH1 = legInfo(sH1), f1 = bias ? pickFvg(fvgList(H1), bias, px, legH1) : null;
+  const dirTxt = (st) => (st === 1 ? "Haussier" : st === -1 ? "Baissier" : "Neutre"), fvgN = (d) => (d === 1 ? "haussière" : "baissière");
 
-  const m11 = modele === "1.1";
-  const E = !m11 && data.M5 && data.M5.length >= 60 ? data.M5 : M15, ltf = E === M15 ? "M15" : "M5";
-  let dir = bias, zone = null, zTf = null, golden = false, obj = null, objTxt = "", where = null, start = -1;
-  if (m11) {
-    // 1.1 : la dernière liquidité H4 prise donne le sens, l'opposée est l'objectif
-    dir = q.last ? q.last.dir : 0;
-    step(S.h4, !!q.last, "Liquidité H4 prise (6 dernières bougies)", q.last ? `${q.last.side} ${f(q.last.p)} prise : je cherche des ${dir === 1 ? "achats" : "ventes"}.` : `Aucun swing H4 pris récemment. Au-dessus : BSL ${q.bsl ? f(q.bsl) : "—"} · en dessous : SSL ${q.ssl ? f(q.ssl) : "—"}.`);
-    if (q.last) {
-      const bars = H4.slice(q.last.k), ex = dir === -1 ? Math.max(...bars.map((b) => b.h)) : Math.min(...bars.map((b) => b.l));
-      zone = { top: Math.max(ex, q.last.p), bot: Math.min(ex, q.last.p) }; zTf = "H4"; where = "Sur la zone";
-      obj = dir === 1 ? q.bsl : q.ssl; objTxt = dir === 1 ? "BSL H4" : "SSL H4";
-      start = E.findIndex((b) => b.t >= H4[q.last.k].t && (dir === -1 ? b.h > q.last.p : b.l < q.last.p));
-      step(S.h4, dir === bias, "Accord avec le Daily", bias === 0 ? "Daily sans direction claire." : dir === bias ? "Dans le même sens que la structure Daily." : "Contre la structure Daily : plus risqué.");
-    }
-  } else {
-    // 1.0 : retour dans une FVG Daily ou H1 (IRL), puis départ vers l'ERL
-    const inside = (z) => z && px <= z.top && px >= z.bot;
-    zone = f1 || fD; zTf = f1 ? "H1" : fD ? "Daily" : null;
-    golden = !!(f1 && fD && overlap(f1, fD));
-    step(S.daily, !!fD, "FVG Daily (IRL)", fD ? `${dir === 1 ? "BISI" : "SIBI"} ${f(fD.bot)}–${f(fD.top)} · ${inside(fD) ? "le prix est dedans" : fD.touches ? "déjà testée " + fD.touches + "×" : "pas encore touchée"}` : "Aucune FVG Daily valable dans ce sens.");
-    step(S.h4, !!f1, "FVG H1 (IRL)", f1 ? `${dir === 1 ? "BISI" : "SIBI"} ${f(f1.bot)}–${f(f1.top)} · 50 % ${f(f1.mid)}${golden ? " · dans la FVG Daily" : ""}` : "Aucune FVG H1 valable dans ce sens.");
-    if (zone) {
-      const leg = zTf === "H1" ? legH1 : legD;
-      step(S.h4, !!(zone.ote || zone.pd), "Premium / discount", leg ? `${zone.ote ? "Dans l'OTE" : "Hors OTE"} · ${zone.pd ? (dir === -1 ? "en premium" : "en discount") : dir === -1 ? "pas en premium" : "pas en discount"}` : "Jambe en cours indéfinie.");
-      const away = dir === -1 ? zone.bot - px : px - zone.top;
-      where = inside(zone) || zone.inNow ? "Sur la zone" : away <= at1[at1.length - 1] ? "Proche" : "En cours";
-      step(S.h4, where === "Sur la zone", "Prix vers la zone", `${where} · prix ${f(px)}`);
-      const since = E[E.length - 1].t - 86400000;
-      start = E.findIndex((b) => b.t >= since && b.h >= zone.bot && b.l <= zone.top);
-    }
-    const ext = legD ? (dir === 1 ? legD.hi : legD.lo) : null, beyond = ext != null && (dir === 1 ? ext > px : ext < px);
-    obj = beyond ? ext : dir === 1 ? q.bsl : dir === -1 ? q.ssl : null; objTxt = beyond ? "ERL Daily" : dir === 1 ? "BSL H4" : "SSL H4";
+  // 1 · tendance et zone
+  const { a, b, z: zone, leg, dir } = trendZone(H4, H1, px);
+  [a, b].forEach((u) => {
+    if (u === b && a.f) return; // le H4 suffit
+    const g = u.f;
+    step(S.zone, !!g, `FVG ${u.tf}`, g ? `${g.dir === 1 ? "Haussière" : "Baissière"} ${f(g.bot)}–${f(g.top)} : je cherche des ${g.dir === 1 ? "achats" : "ventes"}.`
+      : u.bad ? `FVG ${fvgN(u.bad.dir)} ${f(u.bad.bot)}–${f(u.bad.top)}, mais elle est en ${u.bad.side.toLowerCase()} : pas valide.` : "Aucune FVG encore intacte dans le mouvement en cours.");
+  });
+  let where = null;
+  if (zone) {
+    const at = atrArr(H1), away = dir === -1 ? zone.bot - px : px - zone.top;
+    step(S.zone, true, "Fibonacci", `En ${zone.side.toLowerCase()} · 50 % à ${f(leg.eq)} (mouvement ${f(leg.lo)}–${f(leg.hi)})`);
+    where = away <= 0 ? "Sur la zone" : away <= at[at.length - 1] ? "Proche" : "En cours";
+    step(S.zone, where === "Sur la zone", "Prix vers la zone", `${where} · prix ${f(px)}`);
   }
-  if (dir) step(S.h4, obj != null, "Prochaine liquidité (objectif)", obj != null ? `${objTxt} ${f(obj)} · distance ${f(Math.abs(obj - px))}` : "Aucune liquidité intacte repérée dans ce sens.");
 
-  // exécution : les 6 étapes
-  let x = { n: 0, at: [], state: M15_STATES[0] };
-  if (zone && dir) {
-    if (start < 0) step(S.m15, false, "Prix sur la zone", "Pas encore. J'attends que le prix atteigne ma zone avant de descendre en unité basse.");
-    else {
-      x = execSeq(E, dir, start);
-      const hr = (t) => new Date(t).toLocaleString("fr-CA", { timeZone: "America/Toronto", weekday: "short", hour: "2-digit", minute: "2-digit" }), zt = (z) => `${f(z.bot)}–${f(z.top)}`;
-      EXEC_STEPS.forEach(([t, d], i) => {
-        const a = x.at[i];
-        const txt = a ? `${hr(a.t)}${a.lvl != null ? ` · niveau ${f(a.lvl)}` : ""}${a.z ? ` · FVG ${zt(a.z)}` : ""}` : i === x.n ? x.note || "J'attends. " + d : d;
-        step(S.m15, !!a, `${i + 1}. ${t}`, txt);
-      });
-      if (x.n === 6) step(S.m15, true, "Repères de ton plan", `Stop derrière le dernier swing ${f(x.ext)}${obj != null ? ` · objectif ${objTxt} ${f(obj)}` : ""}. À vérifier toi-même sur ton graphique.`);
+  // 2 · confirmation M30 / M15
+  let x = { n: 0, at: [], state: M15_STATES[0], tf: "M30" }, late = false;
+  if (zone) {
+    x = readExec(M15, dir, zone);
+    const hr = (t) => new Date(t).toLocaleString("fr-CA", { timeZone: "America/Toronto", weekday: "short", hour: "2-digit", minute: "2-digit" });
+    EXEC_STEPS.forEach(([t, d], i) => {
+      const q = x.at[i];
+      step(S.exec, !!q, `${i + 1}. ${t}`, q ? `${hr(q.t)}${q.lvl != null ? ` · niveau ${f(q.lvl)}` : ""}${q.z ? ` · ${q.conf === "Breaker" ? "breaker" : "FVG"} ${f(q.z.bot)}–${f(q.z.top)}` : ""}` : i === x.n ? x.note || "J'attends. " + d : d);
+    });
+    if (x.restart) step(S.exec, false, "Une cassure précédente a échoué", "Son stop a été touché : l'application lit une nouvelle séquence.");
+    if (x.n === 4) {
+      // l'entrée se fait à la clôture de cassure : deux bougies plus tard, c'est trop tard
+      late = Date.now() - x.at[3].t > 3 * TF_MS[x.tf];
+      step(S.exec, true, "Repères de ton plan", `Stop derrière le dernier swing ${f(x.ext)} · BE à 1R · objectif 1,5R. À vérifier toi-même sur ton graphique.`);
     }
   }
 
-  const t = torontoNow(), day = (TRADE_DAYS[market] || []).includes(t.wd), inS = t.mins >= 7 * 60 && t.mins < 10 * 60;
+  // 3 · contexte
+  const t = torontoNow(), day = (TRADE_DAYS[market] || []).includes(t.wd), ses = sessionAt(t.mins);
   const dq = typeof dayQuality === "function" ? dayQuality(isoToday(), market) : { k: "ok", reasons: [] };
-  step(S.daily, dq.k === "ok", "Qualité du jour", dq.k === "ok" ? "Bon jour : rien de particulier." : `${dq.label} : ${dq.reasons.map((r) => r.t).join(" ")}`);
+  step(S.ctx, dq.k === "ok", "Qualité du jour", dq.k === "ok" ? "Bon jour : rien de particulier." : `${dq.label} : ${dq.reasons.map((r) => r.t).join(" ")}`);
+  step(S.ctx, day && !!ses, "Session", !day ? "Pas un jour de trading de ton plan pour ce marché." : ses ? `${ses.id} en cours.` : `Hors session. Tes sessions : ${SES_TXT}.`);
+  const q4 = h4Liquidity(H4), obj = dir === 1 ? q4.bsl : dir === -1 ? q4.ssl : null;
+  if (dir) step(S.ctx, obj != null, "Prochaine liquidité H4", obj != null ? `${f(obj)} · distance ${f(Math.abs(obj - px))}` : "Aucune liquidité intacte repérée dans ce sens.");
+  const bias = D ? structure(D, 3).st : 0;
+  if (D) step(S.ctx, true, "Daily (facultatif)", `${dirTxt(bias)}${dir && bias ? (bias === dir ? " : même sens que ta FVG." : " : sens contraire à ta FVG. Ta règle reste la FVG H4 / H1.") : "."}`);
 
   const why = []; let k = "form";
   if (dq.k === "bad") { k = "none"; why.push(`Jour à éviter : ${dq.reasons.filter((r) => r.k === "bad").map((r) => r.t).join(" ")}`); }
-  else if (!dir) { k = "none"; why.push(m11 ? "Aucune liquidité H4 prise récemment : pas de scénario 1.1." : "Pas de structure Daily claire : pas de scénario 1.0."); }
-  else if (!zone) { k = "none"; why.push("Pas de FVG Daily ni H1 dans le sens du marché : pas de scénario 1.0."); }
+  else if (!zone) { k = "none"; why.push("Pas de FVG H4 ni H1 valable dans la bonne zone Fibonacci : je passe."); }
   else {
-    if (start < 0) why.push("Le prix n'est pas encore sur la zone.");
-    else if (x.n < 6) why.push(`Étape ${x.n}/6. Prochaine : « ${EXEC_STEPS[x.n][0]} ».`);
+    if (!x.n) why.push("Le prix n'est pas encore arrivé dans la FVG.");
+    else if (x.n < 4) why.push(`Étape ${x.n}/4. Prochaine : « ${EXEC_STEPS[x.n][0]} ».`);
+    else if (late) why.push("La cassure est déjà passée : je ne cours pas après le prix.");
     if (!day) why.push(mkOf(market).ref ? "Le DXY est ta boussole, tu ne le trades pas." : "Pas un jour de trading de ton plan pour ce marché.");
-    else if (!inS) why.push("Hors session (07h–10h).");
+    else if (!ses) why.push("Hors de tes sessions.");
     if (dq.k === "warn") why.push("Prudence ce jour-là (voir « Qualité du jour »).");
     if (!why.length) k = "aplus";
   }
-  return { modele, ltf, bias, dir, tgt, tgtPx, pdh: pd.h, pdl: pd.l, zone, zTf, golden, where, S, k, why, px, dec, m15State: x.state, at: new Date(), live: data.live, proxy: !!data.proxy, lastBar: E[E.length - 1].t,
-    biasTxt: dirTxt(bias), evD: evTxt(sD), biasH4: dirTxt(sH4.st), evH4: evTxt(sH4) };
+  return { ltf: x.tf, bias, dir, zone, leg, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, S, k, why, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t };
 }
 
 /* ═════════ affichage ═════════ */
@@ -349,16 +332,16 @@ function analyse(data, market, modele = "1.0") {
 function compareData(p, rec) {
   const pz = { top: num(p.zTop), bot: num(p.zBot) };
   const zoneSame = rec.zTop != null && pz.top != null && pz.bot != null ? overlap({ top: Math.max(pz.top, pz.bot), bot: Math.min(pz.top, pz.bot) }, { top: rec.zTop, bot: rec.zBot }) : null;
+  const tr = prepTrend(p), tn = (d) => (d === 1 ? "Haussière" : d === -1 ? "Baissière" : "Aucune"), fib = prepFib(p);
   return [
-    ["Biais Daily", p.biasD || "—", rec.bias, p.biasD ? p.biasD === rec.bias : null],
-    ["Direction", p.dir || "—", rec.tgt || "—", p.dir ? p.dir === rec.tgt : null],
+    ["Tendance (FVG)", tr != null ? tn(tr) : "—", tn(rec.dir), tr != null ? tr === rec.dir : null],
     ["Zone (unité)", p.zoneTf || "—", rec.zTf || "aucune", p.zoneTf ? p.zoneTf === rec.zTf : null],
     ["Zone (prix)", pz.top != null ? `${p.zBot}–${p.zTop}` : "—", rec.zTop != null ? `${fmtNum(rec.zBot, rec.dec)}–${fmtNum(rec.zTop, rec.dec)}` : "—", zoneSame],
-    ["Golden zone", p.golden ? "Oui" : "Non", rec.golden ? "Oui" : "Non", (!!p.golden) === !!rec.golden],
-    ["Exécution", p.m15 || "—", rec.m15State, p.m15 ? p.m15 === rec.m15State : null],
+    ["Fibonacci", fib.side || "—", rec.side || "—", fib.side && rec.side ? fib.side === rec.side : null],
+    ["Confirmation", p.m15 || "—", rec.m15State, p.m15 ? p.m15 === rec.m15State : null],
   ];
 }
-const recOf = (r) => ({ bias: r.biasTxt, tgt: r.tgt, zTf: r.zTf, zTop: r.zone ? r.zone.top : null, zBot: r.zone ? r.zone.bot : null, golden: r.golden, m15State: r.m15State, verdict: r.k, modele: r.modele, dec: r.dec, proxy: r.proxy, at: Date.now() });
+const recOf = (r) => ({ v: 3, dir: r.dir, side: r.side, zTf: r.zTf, zTop: r.zone ? r.zone.top : null, zBot: r.zone ? r.zone.bot : null, m15State: r.m15State, verdict: r.k, dec: r.dec, proxy: r.proxy, at: Date.now() });
 function compareRows(r) {
   const p = getPrep(isoToday(), A.market);
   if (!Object.keys(p).length) return `<p>Pas de préparation remplie aujourd'hui pour ${esc(A.market)}. <a href="#preparation" class="lnk">Remplis-la</a> pour voir les écarts.</p>`;
@@ -367,8 +350,8 @@ function compareRows(r) {
 }
 
 /* ═════════ lancer une analyse (bouton, pré-remplissage, surveillance) et garder la lecture du jour ═════════ */
-async function runAnalysis(market, modele = A.modele) {
-  const r = analyse(await loadBars(market), market, modele);
+async function runAnalysis(market) {
+  const r = analyse(await loadBars(market), market);
   const all = DB.get("valid", {}), d = isoToday();
   all[d] = all[d] || {}; all[d][market] = recOf(r);
   const keep = Object.keys(all).sort().slice(-60); // 60 derniers jours
@@ -381,7 +364,7 @@ function validationHtml() {
   const all = DB.get("valid", {}), rows = [];
   Object.keys(all).sort().reverse().forEach((d) => Object.entries(all[d]).forEach(([m, rec]) => {
     const p = getPrep(d, m);
-    if (!Object.keys(p).length || p._prefill) return;
+    if (rec.v !== 3 || !Object.keys(p).length || p._prefill) return; // les lectures de l'ancienne stratégie ne comptent pas
     const cmp = compareData(p, rec).filter(([, , , ok]) => ok != null);
     rows.push({ d, m, cmp, ok: cmp.filter((c) => c[3]).length, n: cmp.length });
   }));
@@ -395,11 +378,11 @@ function validationHtml() {
     <div class="grid g4" style="margin:12px 0">
       <div class="stat"><span class="lbl">Journées comparées</span><span class="big ${days >= 5 ? "" : "red"}">${days}</span><span class="sub">${days >= 10 ? "validation complète" : days >= 5 ? "minimum atteint" : `encore ${5 - days} au minimum`}</span></div>
       <div class="stat"><span class="lbl">Accord global</span><span class="big">${tot ? pct + " %" : "—"}</span><span class="sub">${okN} sur ${tot} éléments</span></div>
-      <div class="stat"><span class="lbl">Biais Daily</span><span class="big">${per("Biais Daily")}</span></div>
+      <div class="stat"><span class="lbl">Tendance (FVG)</span><span class="big">${per("Tendance (FVG)")}</span></div>
       <div class="stat"><span class="lbl">Zone (prix)</span><span class="big">${per("Zone (prix)")}</span></div>
     </div>
-    ${rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Jour</th><th>Marché</th><th>Biais</th><th>Direction</th><th>Zone</th><th>M15</th><th>Accord</th></tr></thead><tbody>
-      ${rows.slice(0, 20).map((r) => { const g = (n) => { const c = r.cmp.find((x) => x[0] === n); return c ? (c[3] ? '<span class="pos">✓</span>' : `<span class="neg" title="toi : ${esc(c[1])} · app : ${esc(c[2])}">≠</span>`) : "—"; }; return `<tr><td>${esc(dateFr(r.d))}</td><td>${esc(r.m)}</td><td>${g("Biais Daily")}</td><td>${g("Direction")}</td><td>${g("Zone (prix)")}</td><td>${g("Exécution")}</td><td>${Math.round((r.ok / r.n) * 100)} %</td></tr>`; }).join("")}
+    ${rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Jour</th><th>Marché</th><th>Tendance</th><th>Fibonacci</th><th>Zone</th><th>Confirmation</th><th>Accord</th></tr></thead><tbody>
+      ${rows.slice(0, 20).map((r) => { const g = (n) => { const c = r.cmp.find((x) => x[0] === n); return c ? (c[3] ? '<span class="pos">✓</span>' : `<span class="neg" title="toi : ${esc(c[1])} · app : ${esc(c[2])}">≠</span>`) : "—"; }; return `<tr><td>${esc(dateFr(r.d))}</td><td>${esc(r.m)}</td><td>${g("Tendance (FVG)")}</td><td>${g("Fibonacci")}</td><td>${g("Zone (prix)")}</td><td>${g("Confirmation")}</td><td>${Math.round((r.ok / r.n) * 100)} %</td></tr>`; }).join("")}
     </tbody></table></div>${pct && tot >= 15 && pct < 70 ? `<div class="rule" style="margin-top:12px">${svg("warn", "ic")}<div>Accord sous 70 % : la logique de l'application doit être corrigée avant de t'y fier (jamais ta stratégie). Montre-moi les jours en écart.</div></div>` : ""}` : `<p>Pas encore de journée comparée. Remplis ta préparation à la main le matin, puis lance l'Analyse du même marché.</p>`}
   </section>`;
 }
@@ -408,18 +391,18 @@ function validationHtml() {
 async function zoneWatch() {
   if (!DB.get("zoneAlertOn", false)) return;
   const t = torontoNow();
-  if (t.mins < 6 * 60 || t.mins > 11 * 60) return;
+  if (!SESSIONS.some((s) => t.mins >= s.a - 60 && t.mins < s.b)) return; // de 1 h avant chaque session jusqu'à sa fin
   const done = DB.get("zoneAlerted", {});
   for (const m of MK.filter((x) => x.auto).map((x) => x.id)) {
     if (!(TRADE_DAYS[m] || []).includes(t.wd)) continue;
     if (typeof dayQuality === "function" && dayQuality(isoToday(), m).k === "bad") continue; // jour à éviter : pas d'alerte
     if (getWeek(mondayOf(isoToday()), m).prio === "Écarté") continue;
     try {
-      const r = await runAnalysis(m, "1.0");
+      const r = await runAnalysis(m);
       const key = isoToday() + "|" + m;
       if (r.where === "Sur la zone" && r.zone && !done[key]) {
         done[key] = Date.now();
-        const msg = `${m} : le prix est sur ta zone d'attaque (FVG ${r.zTf} ${fmtNum(r.zone.bot, r.dec)}–${fmtNum(r.zone.top, r.dec)}). Descends en M5 et attends tes 6 étapes.`;
+        const msg = `${m} : le prix est sur ta zone d'attaque (FVG ${r.zTf} ${fmtNum(r.zone.bot, r.dec)}–${fmtNum(r.zone.top, r.dec)}). Passe en M30 puis M15 et attends ta confirmation.`;
         try { if ("Notification" in window && Notification.permission === "granted") new Notification("Juv Trading · zone atteinte", { body: msg }); } catch (e) { /* notifications indisponibles */ }
         toast(msg, 8000);
       }
@@ -435,33 +418,32 @@ function pageAnalyse() {
   const cs = noCsv ? null : csvStatus(A.market);
   const ready = live || cs.every((x) => x.count >= 30);
   const r = A.res && A.res.market === A.market ? A.res.r : null;
-  const vMap = { aplus: ["go", "Les 6 étapes sont là", "Lecture mécanique. Ce n'est pas une autorisation de trader : ta checklist reste obligatoire."], form: ["wait", "Scénario en formation", "Un élément manque, je me méfie."], none: ["stop", "Pas de trade", "Selon tes règles :"] };
+  const vMap = { aplus: ["go", "Ta confirmation est là", "Lecture mécanique. Ce n'est pas une autorisation de trader : ta checklist reste obligatoire."], form: ["wait", "Scénario en formation", "Un élément manque, je me méfie."], none: ["stop", "Pas de trade", "Selon tes règles :"] };
   const stepsHtml = (arr) => arr.map((s) => `<div class="astep ${s.ok ? "ok" : "no"}"><span class="adot">${s.ok ? "✓" : "✕"}</span><div><b>${s.t}</b><div class="note">${esc(s.d)}</div></div></div>`).join("");
   return `
-  ${pageHead("Analyse", "Lecture du marché", "L'application lit les bougies avec ta stratégie 2.0, étape par étape. Compare-la avec ta propre préparation.")}
+  ${pageHead("Analyse", "Lecture du marché", "L'application lit les bougies avec ta stratégie 3.0, étape par étape. Compare-la avec ta propre préparation.")}
   <div class="toolbar" style="margin-bottom:16px">
     <div class="seg wrap">${MK.map((x) => x.id).map((m) => `<button data-am="${esc(m)}" class="${A.market === m ? "on" : ""}">${esc(m)}</button>`).join("")}</div>
     <div class="actions">
-      <div class="seg">${["1.0", "1.1"].map((m) => `<button data-amod="${m}" class="${A.modele === m ? "on" : ""}">${MODELES[m].nom}</button>`).join("")}</div>
       <button class="btn red" id="btnAnalyse" ${ready && !A.busy ? "" : "disabled"}>${svg("analyse")}<span>${A.busy ? "Analyse en cours…" : "Analyser"}</span></button>
     </div>
   </div>
   <p class="note" style="margin:-6px 0 14px">${live ? `${esc(liveNote(A.market))} Seules les bougies clôturées sont lues.${isGold ? " Pour les niveaux exacts, importe tes bougies ci-dessous." : ""}` : ready ? `Bougies importées par toi (${esc(A.market)}). Pense à les mettre à jour avant chaque analyse.` : `<b style="color:var(--warn)">Pas de source automatique gratuite pour ${esc(A.market)}.</b> Analyse-le sur le graphique ci-dessous, ou importe tes bougies pour que l'application les lise.`}</p>
-  ${!r ? `<div style="margin-bottom:16px">${tvChart(A.market, A.modele === "1.1" ? "240" : "60")}</div>` : ""}
+  ${!r ? `<div style="margin-bottom:16px">${tvChart(A.market, "240")}</div>` : ""}
   ${A.err ? `<div class="verdict stop" style="margin-bottom:16px"><div class="vi">${svg("stop")}</div><div><div class="vt">Analyse impossible</div><div class="vs">${esc(A.err)}</div></div></div>` : ""}
   ${r ? `
     <div class="verdict ${vMap[r.k][0]}" style="margin-bottom:16px"><div class="vi">${svg(r.k === "aplus" ? "tick" : r.k === "none" ? "stop" : "wait")}</div>
       <div><div class="vt">${vMap[r.k][1]} · ${esc(A.market)}</div><div class="vs">${vMap[r.k][2]} ${r.why.map(esc).join(" ")}</div>
-      <div class="note" style="margin-top:4px">${r.proxy ? "Source PAXG/USDT (proxy de l'or) · " : ""}Prix ${fmtNum(r.px, r.dec)} · dernière bougie ${r.ltf} clôturée ${new Date(r.lastBar).toLocaleString("fr-CA", { timeZone: "America/Toronto", weekday: "short", hour: "2-digit", minute: "2-digit" })} (Toronto)</div></div></div>
+      <div class="note" style="margin-top:4px">${r.proxy ? "Source PAXG/USDT (proxy de l'or) · " : ""}Prix ${fmtNum(r.px, r.dec)} · dernière bougie M15 clôturée ${new Date(r.lastBar).toLocaleString("fr-CA", { timeZone: "America/Toronto", weekday: "short", hour: "2-digit", minute: "2-digit" })} (Toronto)</div></div></div>
     <div class="grid g3" style="margin-bottom:16px">
-      <section class="card"><div class="card-title"><h2>Daily</h2></div>${stepsHtml(r.S.daily)}</section>
-      <section class="card"><div class="card-title"><h2>${r.modele === "1.1" ? "Liquidité H4" : "Zone d'intérêt"}</h2></div>${stepsHtml(r.S.h4)}</section>
-      <section class="card"><div class="card-title"><h2>Exécution ${r.ltf}</h2></div>${r.S.m15.length ? stepsHtml(r.S.m15) : '<p class="note">Pas de scénario de travail en unité haute : je ne descends pas.</p>'}</section>
+      <section class="card"><div class="card-title"><h2>Tendance et zone</h2></div>${stepsHtml(r.S.zone)}</section>
+      <section class="card"><div class="card-title"><h2>Confirmation ${r.ltf}</h2></div>${r.S.exec.length ? stepsHtml(r.S.exec) : '<p class="note">Pas de FVG valable en H4 ni en H1 : je ne descends pas.</p>'}</section>
+      <section class="card"><div class="card-title"><h2>Contexte</h2></div>${stepsHtml(r.S.ctx)}</section>
     </div>
     <section class="card" style="margin-bottom:16px"><h2>Ta préparation à côté du verdict</h2>${compareRows(r)}</section>` : ""}
   <section class="card" style="margin-bottom:16px">
     <div class="sec-head"><h2 style="margin:0">Alerte de zone</h2><button class="btn ${DB.get("zoneAlertOn", false) ? "red" : "ghost"}" id="zoneAlert">${DB.get("zoneAlertOn", false) ? "Activée" : "Activer"}</button></div>
-    <p class="note" style="margin:8px 0 0">Les jours de ton plan, de 06h à 11h, l'application relit tes marchés à lecture automatique toutes les 10 minutes. Quand le prix arrive sur une zone, tu reçois « descends en M5 ». Ce n'est pas un signal : tes 6 étapes et ta checklist restent à faire. La page doit rester ouverte.</p>
+    <p class="note" style="margin:8px 0 0">Les jours de ton plan, d'une heure avant chaque session jusqu'à sa fin, l'application relit tes marchés à lecture automatique toutes les 10 minutes. Quand le prix arrive sur une zone, tu reçois « passe en M30 puis M15 ». Ce n'est pas un signal : ta confirmation et ta checklist restent à faire. La page doit rester ouverte.</p>
   </section>
   ${validationHtml()}
   ${noCsv ? "" : `
@@ -472,14 +454,14 @@ function pageAnalyse() {
       <div class="field"><span>Unité de temps de ces bougies</span><div class="seg">${TFS.map(([k, n]) => `<button type="button" data-tf="${k}" class="${A.tf === k ? "on" : ""}">${n}</button>`).join("")}</div></div>
       <label class="field"><span>Colle ici le CSV (colonnes : time, open, high, low, close), ou choisis un fichier</span><textarea id="csvTxt" rows="5" placeholder="time,open,high,low,close&#10;2026-11-24T14:00:00Z,44012.5,44120.0,43980.2,44101.7"></textarea></label>
       <div class="actions"><button class="btn" id="csvSave">Enregistrer ces bougies ${A.tf}</button><label class="btn ghost">Choisir un fichier CSV<input type="file" accept=".csv,text/csv,text/plain" id="csvFile" hidden></label></div>
-      <p class="note">Depuis TradingView : menu du graphique → <b>Exporter les données du graphique</b>, une fois par unité (Daily, H4, H1, M15). Seules des bougies clôturées doivent être dans le fichier.</p>
+      <p class="note">Depuis TradingView : menu du graphique → <b>Exporter les données du graphique</b>, une fois par unité (H4, H1, M15 ; le M30 est calculé). Seules des bougies clôturées doivent être dans le fichier.</p>
     </div>
   </section>`}
   <section class="card">
     <h2>Limites de ce module</h2>
     <ul class="clean">
       <li>L'application lit des bougies : elle ne voit pas le contexte et ne remplace pas ton jugement.</li>
-      <li>Elle ne donne <b>jamais</b> de probabilité de gain. Les 6 étapes lues ici sont une lecture mécanique, pas une autorisation de trader : <a href="#checklist" class="lnk">ta checklist</a> reste obligatoire avant chaque trade.</li>
+      <li>Elle ne donne <b>jamais</b> de probabilité de gain. Les étapes lues ici sont une lecture mécanique, pas une autorisation de trader : <a href="#checklist" class="lnk">ta checklist</a> reste obligatoire avant chaque trade.</li>
       <li><b>Validation avant usage :</b> compare ses verdicts avec ta propre analyse sur 5 à 10 journées récentes. Si l'écart est trop grand, on corrige la logique de l'application, jamais ta stratégie.</li>
     </ul>
   </section>`;
@@ -487,14 +469,13 @@ function pageAnalyse() {
 
 BINDS.analyse = (view) => {
   view.querySelectorAll("[data-am]").forEach((b) => b.addEventListener("click", () => { A.market = b.dataset.am; A.err = null; render(); }));
-  view.querySelectorAll("[data-amod]").forEach((b) => b.addEventListener("click", () => { A.modele = b.dataset.amod; A.err = null; A.res = null; render(); }));
   view.querySelectorAll("[data-tf]").forEach((b) => b.addEventListener("click", () => { A.tf = b.dataset.tf; render(); }));
   const za = view.querySelector("#zoneAlert");
   za && za.addEventListener("click", async () => {
     const on = !DB.get("zoneAlertOn", false);
     if (on && "Notification" in window && Notification.permission === "default") { try { await Notification.requestPermission(); } catch (e) { /* refusé */ } }
     DB.set("zoneAlertOn", on);
-    toast(on ? "Alerte de zone activée (06h–11h, page ouverte)." : "Alerte de zone désactivée.");
+    toast(on ? "Alerte de zone activée (autour de tes sessions, page ouverte)." : "Alerte de zone désactivée.");
     if (on) zoneWatch();
     render();
   });

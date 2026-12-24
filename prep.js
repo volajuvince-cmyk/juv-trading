@@ -2,6 +2,7 @@
 "use strict";
 
 const P = { date: null, market: null };
+const PREP_FIELDS = ["fvgDir", "zoneTf", "zTop", "zBot", "fibH", "fibB", "distZone", "m15", "conf", "biasD"];
 
 function prepMarketsFor(date) {
   const wd = weekdayOf(date);
@@ -12,28 +13,31 @@ const getPrep = (date, m) => { const { _t, ...p } = ((DB.get("prep", {})[date] |
 function setPrep(date, m, v) { const all = DB.get("prep", {}); all[date] = all[date] || {}; all[date][m] = Object.assign({}, v, { _t: Date.now() }); DB.set("prep", all); }
 const num = (v) => { const x = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isNaN(x) ? null : x; };
 
+/* tendance du jour : ma FVG décide (1 achats, -1 ventes, 0 aucune, null pas encore noté). Anciennes préparations : le biais H4 */
+const prepTrend = (p) => (p.fvgDir ? (p.fvgDir === "Haussière" ? 1 : p.fvgDir === "Baissière" ? -1 : 0) : p.hasFvg === "Non" ? 0 : p.biasH4 === "Haussier" ? 1 : p.biasH4 === "Baissier" ? -1 : null);
+/* premium ou discount : calculé si le Fibonacci est rempli, sinon le choix fait à la main */
+function prepFib(p) {
+  const hi = num(p.fibH), lo = num(p.fibB), top = num(p.zTop), bot = num(p.zBot), eq = hi != null && lo != null && hi !== lo ? (hi + lo) / 2 : null;
+  const side = eq != null && top != null && bot != null ? ((top + bot) / 2 >= eq ? "Premium" : "Discount") : p.pos || null, d = prepTrend(p);
+  return { eq, side, calc: eq != null && top != null && bot != null, ok: side && d ? side === (d === 1 ? "Discount" : "Premium") : null };
+}
 function prepView(p) {
-  const pdh = num(p.pdh), pdl = num(p.pdl), px = num(p.prix), top = num(p.zTop), bot = num(p.zBot);
-  const mid = top != null && bot != null ? (top + bot) / 2 : null;
-  const tgt = p.dir === "PDH" ? pdh : p.dir === "PDL" ? pdl : null;
-  const dist = tgt != null && px != null ? Math.abs(tgt - px) : null;
+  const d = prepTrend(p), fib = prepFib(p);
   let verdict = null;
-  if (p.hasFvg === "Non") verdict = { k: "stop", t: "Aucune zone d'intérêt : ce marché n'est pas négociable pour toi aujourd'hui." };
-  else if (p.biasD === "Neutre") verdict = { k: "stop", t: "Biais Daily neutre : pas de direction claire, pas de trade." };
-  else if (p.m15 === "Séquence complète") verdict = { k: "go", t: "Tes 6 étapes sont faites selon ta préparation. Passe par ta checklist avant tout." };
-  return { mid, dist, tgt, verdict };
+  if (d === 0) verdict = { k: "stop", t: "Pas de FVG en H4 ni en H1 : ce marché n'est pas négociable pour toi aujourd'hui." };
+  else if (fib.ok === false) verdict = { k: "stop", t: `FVG ${d === 1 ? "haussière en premium" : "baissière en discount"} : elle n'est pas valide. Passe à autre chose.` };
+  else if (p.m15 === "Cassure confirmée") verdict = { k: "go", t: "Ta confirmation est là selon ta préparation. Passe par ta checklist avant tout." };
+  return { d, fib, verdict };
 }
 
 function prepCard(m, p, active) {
-  const v = prepView(p);
-  const filled = Object.keys(p).length > 0;
-  const bc = (b) => (b === "Haussier" ? "ok" : b === "Baissier" ? "red" : "dim");
+  const v = prepView(p), filled = Object.keys(p).length > 0;
   return `<button class="card prepc ${active ? "active" : ""}" data-market="${esc(m)}">
-    <div class="prepc-top"><b>${esc(m)}</b>${v.verdict && v.verdict.k === "stop" ? '<span class="chip red">pas de trade</span>' : p.m15 ? `<span class="chip ${p.m15 === "Séquence complète" ? "ok" : ""}">${esc(p.m15)}</span>` : ""}</div>
+    <div class="prepc-top"><b>${esc(m)}</b>${v.verdict && v.verdict.k === "stop" ? '<span class="chip red">pas de trade</span>' : p.m15 ? `<span class="chip ${p.m15 === "Cassure confirmée" ? "ok" : ""}">${esc(p.m15)}</span>` : mkOf(m).prio ? '<span class="chip gold">priorité</span>' : ""}</div>
     ${filled ? `
-      <div class="prepc-dir">${p.dir ? `Vers le <b>${p.dir}</b>${v.dist != null ? ` · ${fmtNum(v.dist)} pts` : ""}` : "Direction à définir"}</div>
-      <div class="chips"><span class="chip ${bc(p.biasD)}">D ${esc(p.biasD || "?")}</span><span class="chip ${bc(p.biasH4)}">H4 ${esc(p.biasH4 || "?")}</span>${p.golden ? '<span class="chip gold">golden zone</span>' : ""}</div>
-      <div class="prepc-zone">${p.zoneTf || p.zTop || p.zBot ? `FVG ${esc(p.zoneTf || "")} ${p.zBot && p.zTop ? esc(p.zBot) + "–" + esc(p.zTop) : "niveaux à préciser"}${v.mid != null ? ` · 50 % ${fmtNum(v.mid, 5)}` : ""}` : "Zone à définir"}${p.distZone ? ` · <b>${esc(p.distZone)}</b>` : ""}</div>`
+      <div class="prepc-dir">${v.d === 1 ? "Je cherche des <b>achats</b>" : v.d === -1 ? "Je cherche des <b>ventes</b>" : v.d === 0 ? "Aucune FVG valable" : "Tendance à définir"}</div>
+      <div class="chips">${p.zoneTf ? `<span class="chip">FVG ${esc(p.zoneTf)}</span>` : ""}${v.fib.side ? `<span class="chip ${v.fib.ok === false ? "red" : v.fib.ok ? "ok" : "dim"}">${v.fib.side}</span>` : ""}</div>
+      <div class="prepc-zone">${p.zBot && p.zTop ? `${esc(p.zBot)}–${esc(p.zTop)}` : "Niveaux à préciser"}${p.distZone ? ` · <b>${esc(p.distZone)}</b>` : ""}</div>`
     : `<div class="prepc-dir" style="color:var(--txt3)">Pas encore préparé · touche pour remplir</div>`}
   </button>`;
 }
@@ -44,14 +48,14 @@ function pagePrep() {
   if (!P.market || !MARKETS.includes(P.market)) P.market = mk.list[0];
   const p = getPrep(P.date, P.market);
   const v = prepView(p);
-  const radios = (name, opts, cur) => `<div class="seg wrap">${opts.map((o) => `<label class="seg-opt"><input type="radio" name="${name}" value="${esc(o)}" ${cur === o ? "checked" : ""}><span>${esc(o)}</span></label>`).join("")}</div>`;
+  const radios = (name, opts, cur) => `<div class="seg wrap">${withCur(opts, cur).map((o) => `<label class="seg-opt"><input type="radio" name="${name}" value="${esc(o)}" ${cur === o ? "checked" : ""}><span>${esc(o)}</span></label>`).join("")}</div>`;
   const inp = (name, ph, type = "text") => `<input type="${type}" ${type === "number" ? 'step="any" inputmode="decimal"' : ""} name="${name}" value="${esc(p[name] == null ? "" : p[name])}" placeholder="${ph}">`;
   const today = isoToday(), tomorrow = isoToday(1);
   const marketsShown = mk.list;
-  const wkp = getWeek(mondayOf(P.date), P.market), canWk = !!(wkp.D || wkp.H4);
+  const wkp = getWeek(mondayOf(P.date), P.market), canWk = !!(wkp.H4 || wkp.H1);
 
   return `
-  ${pageHead("Préparation", "Ma journée", "À remplir en session d'Asie ou de Londres. Je pars de mon scénario de la semaine, puis je l'adapte au jour.",
+  ${pageHead("Préparation", "Ma journée", "À remplir avant ma session. Je cherche ma FVG en H4, sinon en H1, je vérifie le Fibonacci, puis j'attends ma confirmation.",
     `<div class="actions">${canWk ? `<button class="btn ghost" id="fromWeek">${svg("semaine")}<span>Reprendre ma semaine</span></button>` : ""}<button class="btn ghost" id="prefill" ${P.date === today ? "" : 'disabled title="Seulement pour aujourd’hui"'}>${svg("analyse")}<span>Pré-remplir ${esc(P.market)} avec l'Analyse</span></button><div class="seg"><button data-date="${today}" class="${P.date === today ? "on" : ""}">Aujourd'hui</button><button data-date="${tomorrow}" class="${P.date === tomorrow ? "on" : ""}">Demain</button></div><input type="date" class="date-in" id="prepDate" value="${P.date}"></div>`)}
   ${p._prefill ? `<p class="note" style="margin:-6px 0 8px;color:var(--warn)">Préparation de ${esc(P.market)} pré-remplie avec l'Analyse : vérifie chaque case. Elle ne compte pas dans la validation (toi contre l'application).</p>` : ""}
   <p class="note" style="margin:-6px 0 14px">${dateFr(P.date)} · ${mk.plan ? "marchés de ton plan : " + mk.list.join(", ") : "<b style='color:var(--red2)'>pas un jour de trading de ton plan</b> (tu peux quand même préparer)"}</p>
@@ -64,46 +68,42 @@ function pagePrep() {
 
   <form class="grid g2" id="prepForm" autocomplete="off">
     <section class="card">
-      <div class="card-title"><span class="num">1</span><h2>Direction Daily</h2></div>
+      <div class="card-title"><span class="num">1</span><h2>Ma FVG, ma tendance</h2></div>
       <div class="fields">
-        <div class="field"><span>Modèle du jour</span>${radios("modele", ["1.0", "1.1"], p.modele)}<p class="note" style="margin:0">1.0 : IRL → ERL, Daily et H1 puis M5. 1.1 : BSL ↔ SSL, H4 puis M15 ou M5.</p></div>
-        <div class="field"><span>Le marché va chercher</span>${radios("dir", ["PDH", "PDL"], p.dir)}</div>
-        <div class="row3">
-          <label class="field"><span>PDH</span>${inp("pdh", "plus haut d'hier", "number")}</label>
-          <label class="field"><span>PDL</span>${inp("pdl", "plus bas d'hier", "number")}</label>
-          <label class="field"><span>Prix actuel</span>${inp("prix", "prix", "number")}</label>
-        </div>
-        <div class="readout">${v.dist != null ? `Distance jusqu'au ${p.dir} : <b>${fmtNum(v.dist)} points</b>` : "Indique la direction, le PDH / PDL et le prix pour voir la distance."}</div>
-      </div>
-    </section>
-    <section class="card">
-      <div class="card-title"><span class="num">2</span><h2>Biais Dow</h2></div>
-      <div class="fields">
-        <div class="field"><span>Daily</span>${radios("biasD", ["Haussier", "Baissier", "Neutre"], p.biasD)}</div>
-        <label class="field"><span>Dernier BOS ou CHoCH Daily</span>${inp("evD", "ex. CHoCH baissier 3870")}</label>
-        <div class="field"><span>H4</span>${radios("biasH4", ["Haussier", "Baissier", "Neutre"], p.biasH4)}</div>
-        <label class="field"><span>Dernier BOS ou CHoCH H4</span>${inp("evH4", "ex. BOS baissier 3503")}</label>
-      </div>
-    </section>
-    <section class="card">
-      <div class="card-title"><span class="num">3</span><h2>Zone d'intérêt</h2></div>
-      <div class="fields">
-        <div class="field"><span>FVG retenue en</span>${radios("zoneTf", ["Daily", "H4", "H1"], p.zoneTf)}</div>
+        <div class="field"><span>La FVG que je retiens est</span>${radios("fvgDir", ["Haussière", "Baissière", "Aucune"], p.fvgDir)}</div>
+        <div class="field"><span>Trouvée en</span>${radios("zoneTf", ["H4", "H1"], p.zoneTf)}<p class="note" style="margin:0">Le H4 d'abord. Le H1 seulement si le H4 n'a pas de FVG valable.</p></div>
         <div class="row2">
           <label class="field"><span>Haut de la FVG</span>${inp("zTop", "haut", "number")}</label>
           <label class="field"><span>Bas de la FVG</span>${inp("zBot", "bas", "number")}</label>
         </div>
-        <div class="readout">${v.mid != null ? `50 % de la FVG : <b>${fmtNum(v.mid, 5)}</b>` : "Le 50 % s'affiche quand le haut et le bas sont remplis."}</div>
-        <label class="chip-ck big"><input type="checkbox" name="golden" ${p.golden ? "checked" : ""}><span>Golden zone : une FVG H4 et une FVG H1 dans la même zone</span></label>
+        <div class="readout">${v.d === 1 ? "Tendance du jour : <b>achats seulement</b>." : v.d === -1 ? "Tendance du jour : <b>ventes seulement</b>." : v.d === 0 ? "Pas de FVG : <b>je passe</b>." : "Ta tendance s'affiche quand la FVG est choisie."}</div>
       </div>
     </section>
     <section class="card">
-      <div class="card-title"><span class="num">4</span><h2>Prix et exécution</h2></div>
+      <div class="card-title"><span class="num">2</span><h2>Fibonacci</h2></div>
       <div class="fields">
-        <div class="field"><span>Distance du prix vers la zone</span>${radios("distZone", ["En cours", "Proche", "Sur la zone"], p.distZone)}</div>
-        <div class="field"><span>Où en est mon scénario d'exécution</span>${radios("m15", M15_STATES, p.m15)}</div>
-        <div class="field"><span>Ai-je une zone d'intérêt ? FVG Daily / H1, ou liquidité H4 prise</span>${radios("hasFvg", ["Oui", "Non"], p.hasFvg)}</div>
-        <p class="note" style="margin:0">Pas de scénario clair = marché pas négociable aujourd'hui. Je passe.</p>
+        <div class="row2">
+          <label class="field"><span>Haut du mouvement</span>${inp("fibH", "100 %", "number")}</label>
+          <label class="field"><span>Bas du mouvement</span>${inp("fibB", "0 %", "number")}</label>
+        </div>
+        ${v.fib.calc ? "" : `<div class="field"><span>Ou je le lis sur mon graphique : la FVG est en</span>${radios("pos", ["Premium", "Discount"], p.pos)}</div>`}
+        <div class="rule ${v.fib.ok === false ? "" : "soft"}">${svg(v.fib.ok === false ? "warn" : v.fib.ok ? "tick" : "wait", "ic")}<div>${v.fib.eq != null ? `50 % à <b>${fmtNum(v.fib.eq, 5)}</b>. ` : ""}${v.fib.side ? `La FVG est en <b>${v.fib.side.toLowerCase()}</b>${v.fib.ok ? " : zone valide." : v.fib.ok === false ? " : zone non valide, je passe." : "."}` : "Baissière en premium, haussière en discount. Sinon, la FVG n'est pas valide."}</div></div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-title"><span class="num">3</span><h2>Ma confirmation · M30 / M15</h2></div>
+      <div class="fields">
+        <div class="field"><span>Le prix par rapport à ma FVG</span>${radios("distZone", ["En cours", "Proche", "Sur la zone"], p.distZone)}</div>
+        <div class="field"><span>Où j'en suis</span>${radios("m15", M15_STATES, p.m15)}</div>
+        <div class="field"><span>J'attends la cassure de</span>${radios("conf", CONFS, p.conf)}</div>
+        <p class="note" style="margin:0">Seule une clôture au-delà compte. Un rejet dans la FVG n'est pas une cassure.</p>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-title"><span class="num">4</span><h2>Contexte Daily</h2></div>
+      <div class="fields">
+        <p class="note" style="margin:0">Facultatif. C'est la FVG H4 ou H1 qui décide.</p>
+        <div class="field"><span>Daily</span>${radios("biasD", ["Haussier", "Baissier", "Neutre"], p.biasD)}</div>
       </div>
     </section>
   </form>
@@ -116,8 +116,8 @@ BINDS.preparation = (view) => {
   view.querySelectorAll("[data-market]").forEach((b) => b.addEventListener("click", () => { P.market = b.dataset.market; render(); }));
   const fw = view.querySelector("#fromWeek");
   fw && fw.addEventListener("click", () => {
-    const w = getWeek(mondayOf(P.date), P.market), zk = ["H4", "D"].find((k) => w[k] && w[k].zone && w[k].zone !== "Aucune"), z = zk ? w[zk] : {}, p = Object.assign({}, getPrep(P.date, P.market));
-    const auto = { biasD: (w.D || {}).biais, biasH4: (w.H4 || {}).biais, zoneTf: zk === "D" ? "Daily" : zk, zTop: num(z.top), zBot: num(z.bot), modele: (w.sc || {}).modele, hasFvg: zk ? "Oui" : undefined };
+    const w = getWeek(mondayOf(P.date), P.market), q = weekZone(w), z = q.z || {}, p = Object.assign({}, getPrep(P.date, P.market));
+    const auto = { fvgDir: q.d === 1 ? "Haussière" : q.d === -1 ? "Baissière" : undefined, zoneTf: q.k, zTop: num(z.top), zBot: num(z.bot), pos: ["Premium", "Discount"].includes(z.pos) ? z.pos : undefined, biasD: (w.D || {}).biais };
     let n = 0; Object.entries(auto).forEach(([k, x]) => { if (x != null && x !== "" && (p[k] == null || p[k] === "")) { p[k] = String(x); n++; } });
     setPrep(P.date, P.market, p); toast(n ? `${n} case(s) reprises de ta semaine.` : "Tout était déjà rempli."); render();
   });
@@ -126,13 +126,12 @@ BINDS.preparation = (view) => {
   pf && pf.addEventListener("click", async () => {
     pf.disabled = true; pf.querySelector("span").textContent = "Analyse en cours…";
     try {
-      const r = await runAnalysis(P.market, getPrep(P.date, P.market).modele || "1.0");
-      const d = r.dec, rd = (x) => (x == null ? undefined : String(+x.toFixed(d)));
-      const auto = { dir: r.tgt, pdh: rd(r.pdh), pdl: rd(r.pdl), prix: rd(r.px), biasD: r.biasTxt, evD: r.evD, biasH4: r.biasH4, evH4: r.evH4, zoneTf: r.zTf, zTop: r.zone ? rd(r.zone.top) : undefined, zBot: r.zone ? rd(r.zone.bot) : undefined, distZone: r.where, m15: r.m15State, hasFvg: r.zone ? "Oui" : "Non" };
+      const r = await runAnalysis(P.market);
+      const d = r.dec, rd = (x) => (x == null ? undefined : String(+x.toFixed(d))), z = r.zone;
+      const auto = { fvgDir: r.dir === 1 ? "Haussière" : r.dir === -1 ? "Baissière" : "Aucune", zoneTf: r.zTf, zTop: z ? rd(z.top) : undefined, zBot: z ? rd(z.bot) : undefined, fibH: z ? rd(r.leg.hi) : undefined, fibB: z ? rd(r.leg.lo) : undefined, distZone: r.where, m15: z ? r.m15State : undefined, conf: r.conf, biasD: r.live ? bTxt(r.bias) : undefined };
       const p = Object.assign({}, getPrep(P.date, P.market));
       let n = 0;
       Object.entries(auto).forEach(([k, val]) => { if (val != null && val !== "" && (p[k] == null || p[k] === "")) { p[k] = val; n++; } });
-      if (r.golden && !p.golden) { p.golden = true; n++; }
       p._prefill = true;
       setPrep(P.date, P.market, p);
       toast(`${n} case(s) remplie(s) par l'Analyse. Vérifie et corrige ce qui ne colle pas.${r.proxy ? " Niveaux de l'or en PAXG : ajuste-les à ton XAUUSD." : ""}`, 6000);
@@ -144,8 +143,9 @@ BINDS.preparation = (view) => {
   let tmr = null;
   const save = (rerender) => {
     const fd = new FormData(f), v = {};
-    for (const [k, val] of fd.entries()) if (k !== "golden" && val !== "") v[k] = val;
-    if (f.golden.checked) v.golden = true;
+    for (const [k, val] of fd.entries()) if (val !== "") v[k] = val;
+    // les cases de l'ancienne stratégie n'ont plus de champ : on garde ce qui y était noté
+    Object.entries(getPrep(P.date, P.market)).forEach(([k, x]) => { if (!(k in v) && !PREP_FIELDS.includes(k)) v[k] = x; });
     if (getPrep(P.date, P.market)._prefill) v._prefill = true;
     setPrep(P.date, P.market, v);
     view.querySelector("#prepSaved").textContent = "Enregistré ✓";

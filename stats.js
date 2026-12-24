@@ -70,14 +70,14 @@ function pageStats() {
 
   // ce qui marche pour toi : découpages fins
   const grp = (pairs) => pairs.map(([k, f]) => [k, summarize(tr.filter(f))]);
-  const hourOf = (t) => (t.hEntree ? parseInt(t.hEntree, 10) : null);
   const annDays = new Set((typeof getEvents === "function" ? getEvents() : []).filter((e) => e.prem !== false).map((e) => e.date));
   const ckFull = (t) => t.checklist && t.checklist.n === t.checklist.total && !t.checklist.blocked;
   const fine = [
-    ["Zone d'attaque", grp([["FVG Daily", (t) => t.zoneTf === "Daily"], ["FVG H4", (t) => t.zoneTf === "H4"], ["FVG H1", (t) => t.zoneTf === "H1"], ["Non renseignée", (t) => !t.zoneTf]])],
-    ["Golden zone", grp([["Avec golden zone", (t) => t.golden], ["Sans", (t) => !t.golden]])],
-    ["FVG en OTE", grp([["Dans l'OTE", (t) => t.fvgOte], ["Hors OTE", (t) => !t.fvgOte]])],
-    ["Heure d'entrée", grp([["07h", (t) => hourOf(t) === 7], ["08h", (t) => hourOf(t) === 8], ["09h", (t) => hourOf(t) === 9], ["Hors 07h–10h", (t) => hourOf(t) != null && (hourOf(t) < 7 || hourOf(t) >= 10)], ["Non renseignée", (t) => hourOf(t) == null]])],
+    ["Session", grp([...SESSIONS.map((s) => [`${s.id} ${sesHours(s)}`, (t) => tradeSes(t) === s.id]), ["Hors session", (t) => tradeSes(t) === "Hors session"], ["Non renseignée", (t) => !t.hEntree]])],
+    ["Confirmation", grp([...CONFS.map((c) => [c, (t) => t.conf === c]), ["Non renseignée", (t) => !t.conf]])],
+    ["Cassure en", grp([["M30", (t) => t.ltf === "M30"], ["M15", (t) => t.ltf === "M15"], ["Non renseignée", (t) => !t.ltf]])],
+    ["Zone d'attaque", grp([["FVG H4", (t) => t.zoneTf === "H4"], ["FVG H1", (t) => t.zoneTf === "H1"], ...(tr.some((t) => t.zoneTf === "Daily") ? [["FVG Daily", (t) => t.zoneTf === "Daily"]] : []), ["Non renseignée", (t) => !t.zoneTf]])],
+    ...(tr.some(isOld) ? [["Stratégie", grp([["3.0", (t) => !isOld(t)], ["Ancienne (1.0 / 1.1)", isOld]])]] : []),
     ["Qualité du jour", grp([["Bon jour", (t) => typeof dayQuality !== "function" || dayQuality(t.date, t.marche).k === "ok"], ["Prudence", (t) => typeof dayQuality === "function" && dayQuality(t.date, t.marche).k === "warn"], ["Jour à éviter", (t) => typeof dayQuality === "function" && dayQuality(t.date, t.marche).k === "bad"]])],
     ["Jours d'annonce", grp([["Jour avec annonce premium", (t) => annDays.has(t.date)], ["Jour calme", (t) => !annDays.has(t.date)]])],
     ["Émotion avant d'entrer", grp(EMOS.map((e) => [e, (t) => t.emoAvant === e]).concat([["Non renseignée", (t) => !t.emoAvant]]))],

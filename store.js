@@ -159,17 +159,30 @@ function download(name, text, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+/* ═════════ MES SESSIONS : une seule liste, heure de Toronto, en minutes ═════════ */
+const SESSIONS = [
+  { id: "Londres", court: "Londres", a: 2 * 60, b: 6 * 60 },
+  { id: "New York matin", court: "New York", a: 7 * 60, b: 11 * 60 },
+  { id: "New York après-midi", court: "NY 13h", a: 13 * 60, b: 16 * 60 },
+];
+const hh = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}h`;
+const sesHours = (s) => `${hh(s.a)}–${hh(s.b)}`;
+const SES_TXT = SESSIONS.map((s) => `${s.id} ${sesHours(s)}`).join(", ");
+const sessionAt = (mins) => SESSIONS.find((s) => mins >= s.a && mins < s.b) || null;
+/* choix radio : une ancienne valeur absente de la liste reste affichée, pour ne pas la perdre en enregistrant */
+const withCur = (opts, cur) => (cur && !opts.includes(cur) ? [...opts, cur] : opts);
+
 /* ═════════ LES MARCHÉS : une seule liste, utilisée partout ═════════
    days : jours de trading · cur : devises dont les annonces comptent · tv : graphique · auto : lecture automatique possible
-   dxy : -1 = va normalement à l'inverse du dollar · ref : sert de boussole, ne se trade pas · u : devise du résultat */
+   dxy : -1 = va normalement à l'inverse du dollar · ref : sert de boussole, ne se trade pas · prio : marché prioritaire · u : devise du résultat */
 const MK = [
-  { id: "XAUUSD", nom: "Or", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:XAUUSD", auto: "binance:PAXGUSDT", dxy: -1, lot: 100, aide: "1 lot = 100 onces : 0,01 lot = 1 $ par dollar de mouvement" },
-  { id: "BTC", nom: "Bitcoin", days: [2, 3, 4], cur: ["USD"], tv: "CRYPTO:BTCUSD", auto: "binance:BTCUSDT", lot: 1, aide: "1 lot = 1 BTC chez la plupart des courtiers" },
   { id: "DXY", nom: "Dollar", days: [], cur: ["USD"], tv: "CAPITALCOM:DXY", auto: "calc:DXY", ref: true },
+  { id: "XAUUSD", prio: true, nom: "Or", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:XAUUSD", auto: "binance:PAXGUSDT", dxy: -1, lot: 100, aide: "1 lot = 100 onces : 0,01 lot = 1 $ par dollar de mouvement" },
+  { id: "BTC", prio: true, nom: "Bitcoin", days: [2, 3, 4], cur: ["USD"], tv: "CRYPTO:BTCUSD", auto: "binance:BTCUSDT", lot: 1, aide: "1 lot = 1 BTC chez la plupart des courtiers" },
+  { id: "NASDAQ", prio: true, nom: "Nasdaq 100", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:NAS100USD", auto: "hl:xyz:XYZ100", lot: 1, aide: "dépend du courtier (souvent 1 $ ou 20 $ par point pour 1 lot)" },
   { id: "EURUSD", nom: "Euro / Dollar", days: [2, 3, 4], cur: ["EUR", "USD"], tv: "OANDA:EURUSD", auto: "kraken:EURUSD", dxy: -1, lot: 100000, aide: "1 lot = 100 000 € : 0,01 lot = 0,10 $ par pip", pip: 0.0001 },
   { id: "GBPUSD", nom: "Livre / Dollar", days: [2, 3, 4], cur: ["GBP", "USD"], tv: "OANDA:GBPUSD", auto: "kraken:GBPUSD", dxy: -1, lot: 100000, aide: "1 lot = 100 000 £ : 0,01 lot = 0,10 $ par pip", pip: 0.0001 },
   { id: "AUDCAD", nom: "Dollar australien / canadien", days: [2, 3, 4], cur: ["AUD", "CAD"], tv: "OANDA:AUDCAD", auto: "calc:AUDCAD", lot: 100000, aide: "1 lot = 100 000 AUD : 0,01 lot = 0,10 $ CAD par pip", pip: 0.0001, u: "CAD" },
-  { id: "NASDAQ", nom: "Nasdaq 100", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:NAS100USD", auto: "hl:xyz:XYZ100", lot: 1, aide: "dépend du courtier (souvent 1 $ ou 20 $ par point pour 1 lot)" },
   { id: "US30", nom: "Dow Jones", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:US30USD", lot: 1, aide: "dépend du courtier (souvent 1 $ ou 10 $ par point pour 1 lot)" },
   { id: "V100 (2s)", nom: "Volatility 100", days: [6], cur: [], tv: "DERIV:VOLATILITY_100_INDEX", lot: 1, aide: "vérifie la taille de contrat sur Deriv", synth: true },
   { id: "V25 (1s)", nom: "Volatility 25", days: [6], cur: [], tv: "DERIV:VOLATILITY_25_1S_INDEX", lot: 1, aide: "vérifie la taille de contrat sur Deriv", synth: true },

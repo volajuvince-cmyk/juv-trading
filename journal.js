@@ -2,7 +2,11 @@
    bibliothèque de setups, export / import, impression PDF. */
 "use strict";
 
-const MOTIFS = ["Pas de scénario préparé", "Pas de 2e prise de liquidité", "Pas d'IFVG", "Pas de MSS avec FVG", "FVG pas rebalancée", "Pas de displacement", "Entrée forcée", "Hors session", "Revanche après une perte", "Au-delà du maximum du jour", "Jour à éviter"];
+const MOTIFS = ["Pas de FVG H4 ni H1", "FVG du mauvais côté du Fibonacci", "Prix pas arrivé dans la zone", "Pas de prise de liquidité", "Entrée avant la clôture de cassure", "Ni IFVG ni breaker", "Stop pas derrière le dernier swing", "Pas passé à BE à 1R", "Entrée forcée", "Hors session", "Revanche après une perte", "Au-delà du maximum du jour", "Jour à éviter"];
+/* la session d'un trade se déduit de son heure d'entrée : rien à remplir */
+const tradeSes = (t) => { if (!t.hEntree) return null; const [h, m] = t.hEntree.split(":").map(Number), s = sessionAt(h * 60 + m); return s ? s.id : "Hors session"; };
+/* trades notés avec l'ancienne stratégie (1.0 / 1.1) */
+const isOld = (t) => t.strat !== "3.0";
 const EMOS = ["Calme", "Confiant", "Impatient", "Stressé", "Frustré", "Fatigué"];
 const getTrades = () => DB.get("trades", []);
 const setTrades = (t) => DB.set("trades", t);
@@ -43,7 +47,7 @@ function tradeRow(t) {
   return `<button class="card trow" data-open="${t.id}">
     <div class="trow-main">
       <div class="trow-top"><b>${esc(t.marche)}</b><span class="chip ${t.sens === "Vente" ? "red" : ""}">${esc(t.sens || "—")}</span>${t.setup === "A+" ? '<span class="chip red">A+</span>' : '<span class="chip dim">Standard</span>'}${t.respect ? "" : '<span class="chip red">hors plan</span>'}${ck}${t.favori ? '<span class="chip gold">★ modèle</span>' : ""}</div>
-      <div class="trow-sub">${dateFr(t.date)}${t.hEntree ? ` · ${esc(t.hEntree)}${t.hSortie ? "–" + esc(t.hSortie) : ""}` : ""}${t.zoneTf ? " · FVG " + esc(t.zoneTf) : ""}${t.modeleStrat ? " · modèle " + esc(t.modeleStrat) : ""}${t.golden ? " · golden zone" : ""}${t.fvgOte ? " · OTE" : ""}${t.emoAvant ? " · " + esc(t.emoAvant) : ""}</div>
+      <div class="trow-sub">${dateFr(t.date)}${t.hEntree ? ` · ${esc(t.hEntree)}${t.hSortie ? "–" + esc(t.hSortie) : ""}` : ""}${tradeSes(t) ? " · " + esc(tradeSes(t)) : ""}${t.zoneTf ? " · FVG " + esc(t.zoneTf) : ""}${t.conf ? " · " + esc(t.conf) + (t.ltf ? " " + esc(t.ltf) : "") : ""}${t.modeleStrat ? " · modèle " + esc(t.modeleStrat) : ""}${t.golden ? " · golden zone" : ""}${t.fvgOte ? " · OTE" : ""}${t.emoAvant ? " · " + esc(t.emoAvant) : ""}</div>
     </div>
     <div class="trow-r" style="color:${col}">${t.r === 0 ? "BE" : fmtR(t.r)}${t.usd != null && t.usd !== "" ? `<small>${fmtUSD(+t.usd)}</small>` : ""}</div>
     <div class="trow-img" data-thumb="${t.imgAvant || t.imgApres || ""}"></div>
@@ -82,8 +86,9 @@ function pageJournal() {
 function pageEdit() {
   const t = J.editId ? getTrades().find((x) => x.id === J.editId) : null;
   const forced = !t && J.forced;
-  const v = t || { date: isoToday(), marche: MARKETS[0], sens: "", hEntree: "", hSortie: "", setup: "Standard", zoneTf: "", fvgOte: false, golden: false, r: null, usd: "", respect: !forced, manque: forced || [], note: "", emoAvant: "", emoApres: "", favori: false, modele: "" };
-  const radios = (name, opts, cur) => `<div class="seg wrap">${opts.map((o) => `<label class="seg-opt"><input type="radio" name="${name}" value="${esc(o)}" ${cur === o ? "checked" : ""}><span>${esc(o)}</span></label>`).join("")}</div>`;
+  const old = !!t && isOld(t); // un ancien trade garde ses champs d'origine
+  const v = t || { strat: "3.0", conf: CONFS.includes(CL.modele) ? CL.modele : "", ltf: "", fib: true, date: isoToday(), marche: MARKETS[0], sens: "", hEntree: "", hSortie: "", setup: "Standard", zoneTf: "", fvgOte: false, golden: false, r: null, usd: "", respect: !forced, manque: forced || [], note: "", emoAvant: "", emoApres: "", favori: false, modele: "" };
+  const radios = (name, opts, cur) => `<div class="seg wrap">${withCur(opts, cur).map((o) => `<label class="seg-opt"><input type="radio" name="${name}" value="${esc(o)}" ${cur === o ? "checked" : ""}><span>${esc(o)}</span></label>`).join("")}</div>`;
   const yn = (name, cur) => radios(name, ["Oui", "Non"], cur ? "Oui" : "Non");
   const clNow = !t ? `<div class="readout">Checklist en cours : <b>${nChecked()}/${TOTAL}</b>${CL.blocked ? " · une case ne pouvait pas être cochée" : ""}. Elle sera rattachée à ce trade, puis remise à zéro.</div>` : t.checklist ? `<div class="readout">Checklist au moment du trade : <b>${t.checklist.n}/${t.checklist.total}</b>${t.checklist.blocked ? " · une case ne pouvait pas être cochée" : ""}${t.checklist.fvg ? " · FVG " + (t.checklist.fvg === "none" ? "ni H4 ni H1" : t.checklist.fvg.toUpperCase()) : ""}</div>` : "";
   return `
@@ -99,26 +104,30 @@ function pageEdit() {
           <label class="field"><span>Heure d'entrée</span><input type="time" name="hEntree" value="${esc(v.hEntree)}"></label>
           <label class="field"><span>Heure de sortie</span><input type="time" name="hSortie" value="${esc(v.hSortie)}"></label>
         </div>
-        <div class="field"><span>Modèle de stratégie</span>${radios("modeleStrat", ["1.0", "1.1"], v.modeleStrat)}</div>
         <div class="field"><span>Setup</span>${radios("setup", ["A+", "Standard"], v.setup)}</div>
-        <div class="field"><span>Zone d'attaque en</span>${radios("zoneTf", ["Daily", "H4", "H1"], v.zoneTf)}</div>
+        <div class="field"><span>Zone d'attaque en</span>${radios("zoneTf", old ? ["Daily", "H4", "H1"] : ["H4", "H1"], v.zoneTf)}</div>
+        ${old ? `<div class="field"><span>Modèle de stratégie (ancienne méthode)</span>${radios("modeleStrat", ["1.0", "1.1"], v.modeleStrat)}</div>
         <div class="row2">
           <div class="field"><span>FVG en OTE</span>${yn("fvgOte", v.fvgOte)}</div>
           <div class="field"><span>Golden zone</span>${yn("golden", v.golden)}</div>
-        </div>
+        </div>` : `<div class="field"><span>FVG du bon côté du Fibonacci ?</span>${yn("fib", v.fib)}</div>
+        <div class="row2">
+          <div class="field"><span>Confirmation</span>${radios("conf", CONFS, v.conf)}</div>
+          <div class="field"><span>Cassure en</span>${radios("ltf", ["M30", "M15"], v.ltf)}</div>
+        </div>`}
       </div>
     </section>
     <section class="card">
       <h2>Résultat</h2>
       <div class="fields">
         <div class="field"><span>Résultat en R</span>
-          <div class="seg rbtns">${[["-1", "−1R"], ["0", "BE"], ["1", "+1R"], ["2", "+2R"]].map(([val, l]) => `<button type="button" data-r="${val}" class="${v.r != null && +v.r === +val ? "on" : ""}">${l}</button>`).join("")}</div>
+          <div class="seg rbtns">${[["-1", "−1R"], ["0", "BE"], ["1", "+1R"], ["1.5", "+1,5R"], ["2", "+2R"]].map(([val, l]) => `<button type="button" data-r="${val}" class="${v.r != null && +v.r === +val ? "on" : ""}">${l}</button>`).join("")}</div>
           <input type="number" step="0.01" name="r" value="${v.r == null ? "" : v.r}" placeholder="ou une autre valeur, ex. -0,5" required>
         </div>
         <label class="field"><span>Montant en $ (facultatif)</span><input type="number" step="0.01" name="usd" value="${v.usd == null ? "" : esc(v.usd)}" placeholder="ex. 12,40 ou -6,20"></label>
         <div class="field"><span>Séquence respectée ?</span>${yn("respect", v.respect)}</div>
         <div class="field motifs ${v.respect ? "hide" : ""}"><span>Étape manquée</span>
-          <div class="chips">${MOTIFS.map((m) => `<label class="chip-ck"><input type="checkbox" name="manque" value="${esc(m)}" ${(v.manque || []).includes(m) ? "checked" : ""}><span>${esc(m)}</span></label>`).join("")}</div>
+          <div class="chips">${[...MOTIFS, ...(v.manque || []).filter((m) => !MOTIFS.includes(m))].map((m) => `<label class="chip-ck"><input type="checkbox" name="manque" value="${esc(m)}" ${(v.manque || []).includes(m) ? "checked" : ""}><span>${esc(m)}</span></label>`).join("")}</div>
         </div>
         ${clNow}
       </div>
@@ -144,7 +153,7 @@ function pageEdit() {
         <textarea name="note" rows="6" placeholder="Écris ou dicte…">${esc(v.note)}</textarea></div>
       <div class="actions"><button type="button" class="btn" id="btnDict">${svg("mic")}<span>Dicter</span></button><span class="note" id="dictState"></span></div>
       <label class="chip-ck big" style="margin-top:14px"><input type="checkbox" name="favori" ${v.favori ? "checked" : ""}><span>★ Ajouter à ma bibliothèque de setups (trade modèle)</span></label>
-      <label class="field modele ${v.favori ? "" : "hide"}" style="margin-top:10px"><span>Pourquoi c'est un modèle</span><textarea name="modele" rows="2" placeholder="ex. FVG H4 en premium, rejet sur le 50 %, MSS M15 avec FVG, entrée au retest">${esc(v.modele)}</textarea></label>
+      <label class="field modele ${v.favori ? "" : "hide"}" style="margin-top:10px"><span>Pourquoi c'est un modèle</span><textarea name="modele" rows="2" placeholder="ex. FVG H4 en premium, prise de liquidité, IFVG M15 cassée en clôture, entrée directe">${esc(v.modele)}</textarea></label>
     </section>
     <div class="span2 actions form-actions">
       <button type="submit" class="btn red">${t ? "Enregistrer" : "Ajouter au journal"}</button>
@@ -219,25 +228,25 @@ function pageMonth() {
 }
 function pageLib() {
   let lib = getTrades().filter((t) => t.favori).sort((a, b) => b.date.localeCompare(a.date));
-  if (J.libSetup !== "tous") lib = lib.filter((t) => (J.libSetup === "A+" ? t.setup === "A+" : t.zoneTf === J.libSetup));
+  if (J.libSetup !== "tous") lib = lib.filter((t) => (J.libSetup === "A+" ? t.setup === "A+" : CONFS.includes(J.libSetup) ? t.conf === J.libSetup : t.zoneTf === J.libSetup));
   const card = (t) => `<section class="card lib">
     <div class="lib-imgs"><div class="lib-img" data-thumb="${t.imgAvant || ""}"><span>Avant</span></div><div class="lib-img" data-thumb="${t.imgApres || ""}"><span>Après</span></div></div>
-    <div class="trow-top" style="margin-top:12px"><b>${esc(t.marche)}</b><span class="chip ${t.sens === "Vente" ? "red" : ""}">${esc(t.sens || "—")}</span>${t.setup === "A+" ? '<span class="chip red">A+</span>' : ""}${t.zoneTf ? `<span class="chip">FVG ${esc(t.zoneTf)}</span>` : ""}${t.golden ? '<span class="chip gold">golden zone</span>' : ""}${t.fvgOte ? '<span class="chip">OTE</span>' : ""}<span class="chip ${t.r > 0 ? "ok" : t.r < 0 ? "red" : "dim"}">${t.r === 0 ? "BE" : fmtR(t.r)}</span></div>
+    <div class="trow-top" style="margin-top:12px"><b>${esc(t.marche)}</b><span class="chip ${t.sens === "Vente" ? "red" : ""}">${esc(t.sens || "—")}</span>${t.setup === "A+" ? '<span class="chip red">A+</span>' : ""}${t.zoneTf ? `<span class="chip">FVG ${esc(t.zoneTf)}</span>` : ""}${t.conf ? `<span class="chip">${esc(t.conf)}</span>` : ""}${t.golden ? '<span class="chip gold">golden zone</span>' : ""}${t.fvgOte ? '<span class="chip">OTE</span>' : ""}<span class="chip ${t.r > 0 ? "ok" : t.r < 0 ? "red" : "dim"}">${t.r === 0 ? "BE" : fmtR(t.r)}</span></div>
     <p style="margin-top:8px"><b style="color:var(--txt)">Pourquoi c'est un modèle :</b> ${esc(t.modele || "—")}</p>
     <p class="note">${dateFr(t.date)}${t.hEntree ? " · " + esc(t.hEntree) : ""}</p>
     <button class="btn ghost" data-open="${t.id}" style="padding:7px 12px;font-size:13px">Ouvrir le trade</button>
   </section>`;
   return `
   <p class="lead" style="margin-bottom:14px">Tes trades modèles, avec leurs captures : ta référence visuelle de ce qu'est un vrai setup. Pour en ajouter un, coche « ★ Ajouter à ma bibliothèque » dans le trade.</p>
-  <div class="seg" style="margin-bottom:16px">${[["tous", "Tous"], ["A+", "A+"], ["Daily", "FVG Daily"], ["H4", "FVG H4"], ["H1", "FVG H1"]].map(([k, l]) => `<button data-lib="${k}" class="${J.libSetup === k ? "on" : ""}">${l}</button>`).join("")}</div>
+  <div class="seg" style="margin-bottom:16px">${[["tous", "Tous"], ["A+", "A+"], ["H4", "FVG H4"], ["H1", "FVG H1"], ["IFVG", "IFVG"], ["Breaker", "Breaker"]].map(([k, l]) => `<button data-lib="${k}" class="${J.libSetup === k ? "on" : ""}">${l}</button>`).join("")}</div>
   ${lib.length ? `<div class="grid g3">${lib.map(card).join("")}</div>` : `<div class="card empty"><p>Ta bibliothèque est vide pour l'instant.</p></div>`}`;
 }
 
 /* ── export / import ── */
 function toCSV() {
-  const cols = ["Date", "Marché", "Sens", "Heure entrée", "Heure sortie", "Setup", "Zone", "FVG en OTE", "Golden zone", "Résultat R", "Montant $", "Séquence respectée", "Étapes manquées", "Checklist", "Émotion avant", "Émotion après", "Modèle", "Note"];
+  const cols = ["Date", "Marché", "Sens", "Heure entrée", "Heure sortie", "Setup", "Zone", "FVG en OTE", "Golden zone", "Résultat R", "Montant $", "Séquence respectée", "Étapes manquées", "Checklist", "Émotion avant", "Émotion après", "Modèle", "Note", "Stratégie", "Session", "Confirmation", "Unité de cassure", "Bon côté du Fibonacci"];
   const q = (s) => `"${String(s == null ? "" : s).replace(/"/g, '""')}"`;
-  const rows = getTrades().sort((a, b) => a.date.localeCompare(b.date)).map((t) => [t.date, t.marche, t.sens, t.hEntree, t.hSortie, t.setup, t.zoneTf, t.fvgOte ? "oui" : "non", t.golden ? "oui" : "non", String(t.r).replace(".", ","), t.usd === "" || t.usd == null ? "" : String(t.usd).replace(".", ","), t.respect ? "oui" : "non", (t.manque || []).join(" / "), t.checklist ? `${t.checklist.n}/${t.checklist.total}` : "", t.emoAvant, t.emoApres, t.favori ? "oui" : "non", t.note].map(q).join(";"));
+  const rows = getTrades().sort((a, b) => a.date.localeCompare(b.date)).map((t) => [t.date, t.marche, t.sens, t.hEntree, t.hSortie, t.setup, t.zoneTf, t.fvgOte ? "oui" : "non", t.golden ? "oui" : "non", String(t.r).replace(".", ","), t.usd === "" || t.usd == null ? "" : String(t.usd).replace(".", ","), t.respect ? "oui" : "non", (t.manque || []).join(" / "), t.checklist ? `${t.checklist.n}/${t.checklist.total}` : "", t.emoAvant, t.emoApres, t.favori ? "oui" : "non", t.note, isOld(t) ? t.modeleStrat || "ancienne" : t.strat, tradeSes(t), t.conf, t.ltf, isOld(t) ? "" : t.fib ? "oui" : "non"].map(q).join(";"));
   return "﻿" + [cols.map(q).join(";"), ...rows].join("\r\n");
 }
 async function exportAll() {
@@ -343,7 +352,7 @@ BINDS.journal = (view) => {
 
   const form = view.querySelector("#jform");
   if (!form) return;
-  const t = J.editId ? getTrades().find((x) => x.id === J.editId) : null;
+  const t = J.editId ? getTrades().find((x) => x.id === J.editId) : null, old = !!t && isOld(t);
   ["avant", "apres"].forEach((k) => {
     const box = view.querySelector(`#shot-${k}`), key = "img" + (k === "avant" ? "Avant" : "Apres");
     if (J.pending[k]) { box.style.backgroundImage = `url("${J.pending[k]}")`; box.classList.add("has"); }
@@ -387,8 +396,8 @@ BINDS.journal = (view) => {
     const usdRaw = String(fd.get("usd") || "").replace(",", ".");
     const rec = Object.assign({}, t || { id: uid(), createdAt: new Date().toISOString() }, { _t: Date.now(),
       date: fd.get("date") || isoToday(), marche: fd.get("marche"), sens: fd.get("sens") || "",
-      hEntree: fd.get("hEntree") || "", hSortie: fd.get("hSortie") || "", setup: fd.get("setup") || "Standard", modeleStrat: fd.get("modeleStrat") || "", zoneTf: fd.get("zoneTf") || "",
-      fvgOte: fd.get("fvgOte") === "Oui", golden: fd.get("golden") === "Oui", r,
+      hEntree: fd.get("hEntree") || "", hSortie: fd.get("hSortie") || "", setup: fd.get("setup") || "Standard", zoneTf: fd.get("zoneTf") || "",
+      ...(old ? { modeleStrat: fd.get("modeleStrat") || "", fvgOte: fd.get("fvgOte") === "Oui", golden: fd.get("golden") === "Oui" } : { strat: "3.0", fib: fd.get("fib") === "Oui", conf: fd.get("conf") || "", ltf: fd.get("ltf") || "" }), r,
       usd: usdRaw === "" ? null : parseFloat(usdRaw), respect, manque: respect ? [] : fd.getAll("manque"), note: fd.get("note") || "",
       emoAvant: fd.get("emoAvant") || "", emoApres: fd.get("emoApres") || "", favori: !!fd.get("favori"), modele: fd.get("modele") || "",
     });

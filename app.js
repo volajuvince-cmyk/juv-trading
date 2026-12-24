@@ -47,32 +47,31 @@ function torontoNow() {
   return { h, m, wd, jour: g("weekday"), date: `${g("day")} ${g("month")}`, mins: h * 60 + m };
 }
 const JOURS = ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"];
-const JOUR_PLAN = ["Or", "BTC", "EURUSD", "GBPUSD", "AUDCAD", "NASDAQ", "US30"];
+const JOUR_PLAN = ["Or", "BTC", "NASDAQ", "EURUSD", "GBPUSD", "AUDCAD", "US30"];
 const MARCHES = { 2: JOUR_PLAN, 3: JOUR_PLAN, 4: JOUR_PLAN, 6: ["Volatility 100 (2s)", "Volatility 25 (1s)"] };
-const MARCHES_COURT = { 2: "Or · BTC · Forex · Indices", 3: "Or · BTC · Forex · Indices", 4: "Or · BTC · Forex · Indices", 6: "V100 · V25" };
+const COURT_PLAN = "Or · BTC · Nasdaq · puis Forex et US30";
+const MARCHES_COURT = { 2: COURT_PLAN, 3: COURT_PLAN, 4: COURT_PLAN, 6: "V100 · V25" };
+/* live = session en cours · next = la prochaine aujourd'hui */
 function sessionState(t) {
-  const trading = !!MARCHES[t.wd];
-  const inNY = t.mins >= 7 * 60 && t.mins < 10 * 60;
-  const inKZ = t.mins >= 7 * 60 && t.mins < 11 * 60;
+  const trading = !!MARCHES[t.wd], live = trading ? sessionAt(t.mins) : null, next = SESSIONS.find((s) => s.a > t.mins) || null;
   let txt;
   if (!trading) txt = "pas un jour de trading";
-  else if (inNY) txt = "SESSION NEW YORK EN COURS";
-  else if (inKZ) txt = "fin de kill zone (jusqu'à midi)";
-  else if (t.mins < 7 * 60) txt = `ouverture NY dans ${fmtDur(7 * 60 - t.mins)}`;
-  else txt = "session terminée";
-  return { trading, inNY, inKZ, txt };
+  else if (live) txt = `${live.court.toUpperCase()} EN COURS`;
+  else if (next) txt = `${next.court} dans ${fmtDur(next.a - t.mins)}`;
+  else txt = "sessions terminées";
+  return { trading, live, next, txt };
 }
-/* frise de la journée : Asie et Londres (préparation), New York (exécution), fin de kill zone */
+/* frise de la journée : Asie (préparation), puis mes sessions (exécution) */
 const pct = (h) => `${(h / 24) * 100}%`;
 function timeline() {
-  const segs = [["asie", 20, 24, "Asie"], ["lon", 2, 5, "Londres"], ["ny", 7, 10, "New York"], ["kz", 10, 11, "KZ"]]
+  const segs = [["asie", 20, 24, "Asie"], ...SESSIONS.map((s) => ["ny", s.a / 60, s.b / 60, s.court])]
     .map(([c, a, b, n]) => `<div class="tl-seg ${c}" style="left:${pct(a)};width:${pct(b - a)}">${n}</div>`).join("");
   const ticks = [0, 4, 8, 12, 16, 20, 24].map((h) => `<span style="left:${pct(h)}">${String(h).padStart(2, "0")}h</span>`).join("");
   return `<section class="card tl">
     <div class="tl-head"><div><div class="kicker">Ta journée · heure de Toronto</div><div class="tl-now-t" id="tlTime">--:--</div></div><div class="tl-now-s" id="tlTxt"></div></div>
     <div class="tl-bar">${segs}<div class="tl-now" id="tlNow"></div></div>
     <div class="tl-ticks">${ticks}</div>
-    <div class="tl-legend"><span><i style="background:rgba(255,255,255,.12)"></i>Asie / Londres : préparation</span><span><i style="background:var(--red)"></i>New York 07h–10h : exécution</span><span><i style="background:rgba(225,29,46,.35)"></i>Kill zone jusqu'à 11h</span></div>
+    <div class="tl-legend"><span><i style="background:rgba(255,255,255,.12)"></i>Asie : préparation</span><span><i style="background:var(--red)"></i>Mes sessions : ${SES_TXT}</span></div>
   </section>`;
 }
 function updateTimeline() {
@@ -83,10 +82,9 @@ function updateTimeline() {
   document.getElementById("tlTime").textContent = `${String(t.h).padStart(2, "0")}:${String(t.m).padStart(2, "0")}`;
   let txt;
   if (!s.trading) txt = `${t.jour.charAt(0).toUpperCase() + t.jour.slice(1)} : <b>pas un jour de trading</b> de ton plan.`;
-  else if (s.inNY) txt = `<b>Session New York en cours</b> · fin dans ${fmtDur(10 * 60 - t.mins)}`;
-  else if (s.inKZ) txt = `Session terminée · kill zone jusqu'à 11h`;
-  else if (t.mins < 7 * 60) txt = `Ouverture New York dans <b>${fmtDur(7 * 60 - t.mins)}</b>`;
-  else txt = `Session terminée pour aujourd'hui.`;
+  else if (s.live) txt = `<b>Session ${s.live.id} en cours</b> · fin dans ${fmtDur(s.live.b - t.mins)}`;
+  else if (s.next) txt = `Session ${s.next.id} dans <b>${fmtDur(s.next.a - t.mins)}</b>`;
+  else txt = `Sessions terminées pour aujourd'hui.`;
   document.getElementById("tlTxt").innerHTML = txt;
 }
 function fmtDur(min) {
@@ -112,51 +110,50 @@ function tickClock() {
   document.getElementById("clock").textContent = `${String(t.h).padStart(2, "0")}:${String(t.m).padStart(2, "0")}`;
   const ses = document.getElementById("session");
   ses.textContent = s.txt;
-  ses.classList.toggle("live", s.inNY && s.trading);
+  ses.classList.toggle("live", !!s.live);
   const mk = MARCHES[t.wd];
   document.getElementById("today").textContent = `${t.jour} ${t.date} · ${mk ? MARCHES_COURT[t.wd] : "pas de trading aujourd'hui"}`;
   updateTimeline();
-  // bandeau « journée fermée » (2 pertes ou 2 trades) et bouton Session qui pulse pendant 07h–10h
+  // bandeau « journée fermée » (2 pertes ou 2 trades) et bouton Session qui pulse pendant une session
   updateDayChip();
   const sb = document.getElementById("btnSession");
-  if (sb) sb.classList.toggle("live", s.trading && s.inNY);
+  if (sb) sb.classList.toggle("live", !!s.live);
   if (typeof sessionTick === "function") sessionTick(t, s);
 }
 
 /* ───────── checklist : données (texte du plan de Juvince) ───────── */
 const CHECK = [
   {
-    id: "a", titre: "Avant · mes unités hautes", modele: true, items: [
-      { id: "a1", t: "Ma préparation est relue : je connais mon scénario de la semaine et du jour", s: "Si je ne vois pas mon scénario se dessiner clairement, le marché n'est pas négociable aujourd'hui." },
-      { id: "a2", t: "Le prix a atteint ma zone d'intérêt", s: "1.0 : la FVG Daily ou H1 (IRL). 1.1 : une liquidité H4 vient d'être prise (BSL ou SSL)." },
-      { id: "a3", t: "Ma prochaine liquidité est identifiée", s: "ERL, BSL ou SSL. Elle doit laisser la place à TP2 (2R)." },
+    id: "z", titre: "Ma tendance et ma zone · H4, sinon H1", items: [
+      { id: "z1", t: "Ma FVG est identifiée en H4, ou en H1 si le H4 n'en a pas", s: "Elle donne ma tendance : haussière = achats seulement, baissière = ventes seulement." },
+      { id: "z2", t: "Fibonacci tracé : elle est dans la bonne zone", s: "Baissière en premium (au-dessus de 50 %), haussière en discount (sous 50 %). Sinon elle n'est pas valide." },
+      { id: "z3", t: "Le prix est arrivé dans cette FVG", s: "Je l'attends en M30, puis en M15 pour plus de détails." },
     ],
   },
   {
-    id: "e", titre: "Mon scénario d'exécution · M15 / M5 · 07h–10h", session: true, items: [
-      { id: "e1", t: "1. Première prise de liquidité : j'ai observé, sans entrer" },
-      { id: "e2", t: "2. Deuxième prise de liquidité du dernier swing, et une FVG repérée" },
-      { id: "e3", t: "3. Cette FVG a cassé : elle est devenue une IFVG", s: "En clôture de bougie." },
-      { id: "e4", t: "4. MSS, et la cassure a laissé une FVG", s: "Parfois avec un order block : les acteurs viennent d'entrer." },
-      { id: "e5", t: "5. La FVG du MSS a été rebalancée" },
-      { id: "e6", t: "6. La bougie est rejetée, et la suivante est un displacement", s: "Elle reprend au moins 50 % de la bougie qui a rebalancé. J'entre à l'ouverture de la bougie d'après." },
+    id: "c", titre: "Ma confirmation · M30 / M15", session: true, modele: true, items: [
+      { id: "c1", t: "La prise de liquidité est faite" },
+      { id: "c2", t: "La FVG contraire est tracée, ou le breaker s'il n'y a pas de FVG" },
+      { id: "c3", t: "Une bougie M30 ou M15 a CLÔTURÉ au-delà", s: "Une mèche ou un rejet dans la FVG ne compte pas : le prix peut encore aller prendre de la liquidité. Dès la clôture, j'entre, sans attendre de retest." },
     ],
   },
   {
-    id: "k", titre: "Risque et sortie · déjà décidés", items: [
-      { id: "k1", t: "Lot 0,01 vérifié · 1 ou 2 trades maximum dans la journée" },
-      { id: "k2", t: "Stop loss derrière le dernier swing · TP1 à 1R, TP2 à 2R", s: "TP1 atteint : je passe à BE et j'attends TP2." },
-      { id: "k3", t: "Trade noté au journal avec capture et résultat en R" },
+    id: "r", titre: "Risque et sortie · déjà décidés", items: [
+      { id: "r1", t: "Lot 0,01 vérifié · 2 trades maximum dans la journée, toutes sessions comprises" },
+      { id: "r2", t: "Stop loss derrière le dernier swing · objectif 1,5R", s: "À 1R (TP1), je passe à BE et je laisse le reste aller à l'objectif. Jamais plus loin que 2R." },
+      { id: "r3", t: "Trade noté au journal avec capture et résultat en R" },
     ],
   },
 ];
-const MODELES = { "1.0": { nom: "1.0 · IRL → ERL", htf: "Daily et H1", ltf: "M5" }, "1.1": { nom: "1.1 · BSL ↔ SSL", htf: "H4", ltf: "M15 ou M5" } };
+const CONF_BTN = { IFVG: "IFVG", Breaker: "Breaker", none: "Aucune confirmation" };
 const ALL_IDS = CHECK.flatMap((s) => s.items.map((i) => i.id));
 const TOTAL = ALL_IDS.length;
 
 function loadCL() {
   const v = DB.get("checklist.v1", null);
-  return v && v.checked ? v : { checked: {}, modele: null, blocked: false, trade: 1 };
+  if (!v || !v.checked) return { checked: {}, modele: null, blocked: false, trade: 1 };
+  if (v.modele && !CONF_BTN[v.modele]) v.modele = null; // ancien modèle 1.0 / 1.1
+  return v;
 }
 let CL = loadCL();
 function saveCL() { DB.set("checklist.v1", CL); }
@@ -166,11 +163,11 @@ const nChecked = () => ALL_IDS.filter((id) => CL.checked[id]).length;
 
 function verdict() {
   const n = nChecked();
-  if (CL.modele === "none") return { k: "stop", t: "Pas de trade sur cet actif aujourd'hui", s: "Ni FVG atteinte, ni liquidité H4 prise : aucun scénario de travail. Le marché n'est pas négociable pour moi aujourd'hui." };
+  if (CL.modele === "none") return { k: "stop", t: "Pas de confirmation, pas de trade", s: "Aucune FVG contraire ni breaker n'a cassé en clôture. J'attends : le prix peut encore aller prendre de la liquidité." };
   if (CL.blocked) return { k: "stop", t: "Pas de trade, on attend le prochain scénario", s: "Une case ne peut pas être cochée honnêtement. Si un seul élément manque, je me méfie du trade." };
-  if (n === TOTAL && CL.modele) return { k: "go", t: "Checklist complète : ta séquence 2.0 est respectée", s: "Toutes les cases sont cochées honnêtement. La décision reste la tienne : lot 0,01, stop derrière le dernier swing, BE à TP1, sortie à TP2." };
+  if (n === TOTAL && CL.modele) return { k: "go", t: "Checklist complète : ta séquence est respectée", s: "Toutes les cases sont cochées honnêtement. La décision reste la tienne : lot 0,01, stop derrière le dernier swing, BE à 1R, objectif 1,5R." };
   const reste = TOTAL - n + (CL.modele ? 0 : 1);
-  return { k: "wait", t: "Pas encore : pas de trade tant qu'une case manque", s: `Il reste ${reste} élément${reste > 1 ? "s" : ""} à valider${CL.modele ? "" : ", dont ton modèle (1.0 ou 1.1)"}.` };
+  return { k: "wait", t: "Pas encore : pas de trade tant qu'une case manque", s: `Il reste ${reste} élément${reste > 1 ? "s" : ""} à valider${CL.modele ? "" : ", dont ta confirmation (IFVG ou breaker)"}.` };
 }
 
 function updateMini() {
@@ -190,57 +187,57 @@ function pageHead(kicker, titre, lead, right = "") {
 
 function pageStrategie() {
   const t = torontoNow();
-  const week = [1, 2, 3, 4, 5, 6, 0].map((d) => `<div class="day ${MARCHES[d] ? "on" : ""} ${d === t.wd ? "today" : ""}"><b>${JOURS[d].slice(0, 3)}</b><span class="m">${d === 6 ? "V100<br>V25" : MARCHES[d] ? "Or · BTC<br>Forex<br>Indices" : d === 0 ? "Prépa<br>semaine" : "—"}</span></div>`).join("");
+  const week = [1, 2, 3, 4, 5, 6, 0].map((d) => `<div class="day ${MARCHES[d] ? "on" : ""} ${d === t.wd ? "today" : ""}"><b>${JOURS[d].slice(0, 3)}</b><span class="m">${d === 6 ? "V100<br>V25" : MARCHES[d] ? "Or · BTC<br>Nasdaq<br>+ Forex" : d === 0 ? "Prépa<br>semaine" : "—"}</span></div>`).join("");
   const steps = EXEC_STEPS.map(([tt, d], i) => `<div class="step"><div class="step-dot">${i + 1}</div><div class="step-body"><div class="t">${tt}</div><div class="d">${d}</div></div></div>`).join("");
   const concept = (k, nom, pts) => `<section class="card"><div class="card-title"><span class="num wide">${k}</span><h2>${nom}</h2></div><ul class="clean">${pts.map((p) => `<li>${p}</li>`).join("")}</ul></section>`;
-  const modele = (id, but, li) => `<section class="card"><div class="kicker">Stratégie ${id}</div><h2 style="margin:4px 0 12px">${MODELES[id].nom.split(" · ")[1]}</h2><p>${but}</p>
-    <div class="flow"><span><small>Analyse</small>${MODELES[id].htf}</span><i>→</i><span class="hot"><small>Exécution</small>${MODELES[id].ltf}</span></div><ul class="clean" style="margin-top:12px">${li.map((p) => `<li>${p}</li>`).join("")}</ul></section>`;
+  const sens = (k, nom, a, b, li) => `<section class="card"><div class="kicker">${k}</div><h2 style="margin:4px 0 12px">${nom}</h2>
+    <div class="flow"><span><small>Ma FVG</small>${a}</span><i>→</i><span class="hot"><small>Je cherche</small>${b}</span></div><ul class="clean" style="margin-top:12px">${li.map((p) => `<li>${p}</li>`).join("")}</ul></section>`;
 
   return `
-  ${pageHead("JUV STRATÉGIE 2.0", "Ma stratégie", "Ne pas être la liquidité des institutions, mais trader avec elles. Le but n'est pas de toujours gagner : c'est de mettre les probabilités de mon côté.")}
+  ${pageHead("JUV STRATÉGIE 3.0", "Ma stratégie", "Une tendance, une zone, une confirmation. Le but n'est pas de toujours gagner : c'est de mettre les probabilités de mon côté.")}
   <div style="margin-bottom:16px">${timeline()}</div>
   <div class="grid g4" style="margin-bottom:16px">
-    <div class="card stat"><span class="lbl">Session</span><span class="big red">07h–10h</span><span class="sub">New York, heure de Toronto</span></div>
-    <div class="card stat"><span class="lbl">Maximum</span><span class="big">2 trades</span><span class="sub">par jour · 2 pertes = journée fermée</span></div>
-    <div class="card stat"><span class="lbl">Objectif</span><span class="big">2R</span><span class="sub">TP1 à 1R : je passe à BE, puis TP2</span></div>
-    <div class="card stat"><span class="lbl">Taille</span><span class="big">0,01</span><span class="sub">lot, pour le moment</span></div>
+    <div class="card stat"><span class="lbl">Tendance</span><span class="big red">H4</span><span class="sub">la FVG décide · H1 si le H4 n'en a pas</span></div>
+    <div class="card stat"><span class="lbl">Confirmation</span><span class="big">M30 / M15</span><span class="sub">IFVG, sinon breaker, en clôture</span></div>
+    <div class="card stat"><span class="lbl">Objectif</span><span class="big">1,5R</span><span class="sub">BE à 1R · jamais plus loin que 2R</span></div>
+    <div class="card stat"><span class="lbl">Maximum</span><span class="big">2 trades</span><span class="sub">par jour · 2 pertes = journée fermée · lot 0,01</span></div>
   </div>
 
   <div class="grid g2" style="margin-bottom:16px">
-    ${modele("1.0", "Le prix va de la liquidité interne vers la liquidité externe.", ["Le marché revient dans une <b>FVG</b> (IRL) pour rebalancer.", "Il repart vers l'<b>ERL</b>, fait un <b>BOS</b>, et laisse une nouvelle FVG.", "Le cycle continue jusqu'à un <b>CHoCH</b>, confirmé par un BOS dans l'autre sens."])}
-    ${modele("1.1", "Le prix va d'une liquidité à la liquidité opposée.", ["Le H4 prend un <b>swing high</b> (BSL) : je cherche des ventes vers la <b>SSL</b>.", "Le H4 prend un <b>swing low</b> (SSL) : je cherche des achats vers la <b>BSL</b>.", "La prise seule ne suffit pas : j'attends mon scénario d'exécution."])}
+    ${sens("Tendance haussière", "FVG haussière en discount", "sous 50 % du Fibonacci", "des ACHATS", ["Je trouve la FVG haussière en <b>H4</b>. S'il n'y en a pas, je regarde en <b>H1</b>.", "Je trace le Fibonacci : elle doit être <b>sous 50 %</b>.", "Sinon elle n'est pas valide : je passe à autre chose."])}
+    ${sens("Tendance baissière", "FVG baissière en premium", "au-dessus de 50 % du Fibonacci", "des VENTES", ["Je trouve la FVG baissière en <b>H4</b>. S'il n'y en a pas, je regarde en <b>H1</b>.", "Je trace le Fibonacci : elle doit être <b>au-dessus de 50 %</b>.", "Sinon elle n'est pas valide : je passe à autre chose."])}
   </div>
 
   <section class="card hot" style="margin-bottom:16px">
-    <div class="card-title"><h2>Mon seul scénario d'exécution</h2></div>
-    <p>Quand le prix atteint ma zone d'intérêt, je n'entre pas : je descends en unité basse et j'attends ces 6 étapes, dans l'ordre.</p>
+    <div class="card-title"><h2>Ma confirmation d'entrée</h2></div>
+    <p>Je bascule en M30 pour avoir moins de bruit, puis en M15 pour plus de détails, et j'attends ces 4 étapes dans l'ordre.</p>
     <div class="seq two">${steps}</div>
-    <div class="rule" style="margin-top:14px">${svg("warn", "ic")}<div><b>Ensuite seulement :</b> j'entre à l'ouverture de la bougie suivante, stop loss derrière le dernier swing, TP1 à 1R (je passe à BE), TP2 à 2R. <b>Si un seul élément manque, je me méfie du trade.</b></div></div>
+    <div class="rule" style="margin-top:14px">${svg("warn", "ic")}<div><b>Pas de clôture au-delà = pas de confirmation = pas d'entrée.</b> Si le prix entre dans la FVG et se fait rejeter, elle n'est pas cassée : le marché peut encore aller prendre de la liquidité.</div></div>
+    <div class="rule soft" style="margin-top:10px">${svg("tick", "ic")}<div><b>Une fois entré :</b> stop loss derrière le dernier swing. À <b>1R</b>, je passe à BE. Le reste va à <b>1,5R</b>.</div></div>
   </section>
 
-  <div class="grid g4" style="margin-bottom:16px">
-    ${concept("IRL", "Liquidité interne", ["La trace laissée par les institutions : la <b>FVG</b>.", "Elles y reviennent pour rebalancer le prix, ou prendre de la liquidité."])}
-    ${concept("ERL", "Liquidité externe", ["Le <b>prochain objectif</b> des institutions.", "Elles y font un BOS, qui confirme la tendance."])}
-    ${concept("BSL", "Buy side liquidity", ["Au-dessus d'un <b>swing high</b> : 3 bougies, celle du milieu est la plus haute.", "Le prix y va, puis repart souvent dans l'autre sens."])}
-    ${concept("SSL", "Sell side liquidity", ["Sous un <b>swing low</b> : 3 bougies, celle du milieu est la plus basse.", "Même principe, en sens inverse."])}
+  <div class="grid g3" style="margin-bottom:16px">
+    ${concept("IFVG", "La FVG contraire cassée", ["Pour vendre : la FVG <b>haussière</b> laissée par la montée qui a pris la liquidité.", "Une bougie clôture dessous : elle devient une <b>IFVG</b>. Pour acheter, c'est l'inverse."])}
+    ${concept("BRK", "Le breaker", ["Quand il n'y a <b>pas de FVG</b> : le bloc de bougies juste avant l'impulsion.", "J'attends sa cassure en clôture, puis j'entre."])}
+    ${concept("50 %", "Premium et discount", ["Fibonacci tracé sur le mouvement en cours, en H4 ou H1.", "Au-dessus de 50 % = <b>premium</b>, je vends. En dessous = <b>discount</b>, j'achète."])}
   </div>
 
   <div class="grid g3">
     <section class="card span2">
-      <div class="card-title"><h2>Marchés et jours</h2></div>
+      <div class="card-title"><h2>Marchés, jours et sessions</h2></div>
       <div class="week" style="margin-bottom:14px">${week}</div>
       <ul class="clean">
-        <li><b>Mardi, mercredi, jeudi :</b> or, BTC, EURUSD, GBPUSD, AUDCAD, NASDAQ et US30.</li>
+        <li><b>Mes priorités :</b> or, BTC et NASDAQ. Ensuite : EURUSD, GBPUSD, AUDCAD et US30.</li>
+        <li><b>Mardi, mercredi, jeudi.</b> Samedi : Volatility 100 (2s) et Volatility 25 (1s). Dimanche : préparation de la semaine.</li>
+        <li><b>Sessions, heure de Toronto :</b> ${SES_TXT}.</li>
         <li><b>DXY :</b> ma boussole, je ne le trade pas. S'il baisse, le forex contre dollar et l'or montent en général, et l'inverse.</li>
-        <li><b>Samedi :</b> Volatility 100 (2s) et Volatility 25 (1s). <b>Dimanche :</b> préparation de la semaine.</li>
-        <li><b>Session New York :</b> 07h00 à 10h00, heure de Toronto. Asie et Londres : préparation seulement.</li>
       </ul>
     </section>
     <section class="card">
       <div class="card-title"><h2>Discipline</h2></div>
       <ul class="clean">
         <li>Mécanique et répétable, tous les jours.</li>
-        <li>Pas de scénario clair = marché pas négociable ce jour-là.</li>
+        <li>Pas de FVG valable = marché pas négociable ce jour-là.</li>
         <li>Après <b>1 perte</b>, il reste 1 trade. <b>2 pertes</b> = journée fermée, pas de revanche.</li>
         <li>Pas de signaux, pas de groupes de signaux.</li>
         <li><b>Jours à éviter :</b> férié américain, séance courte, fêtes de fin d'année, et les jours que je marque.</li>
@@ -256,11 +253,11 @@ function pageChecklist() {
   const secs = CHECK.map((sec) => {
     const k = sec.items.filter((i) => CL.checked[i.id]).length;
     const extra = sec.modele ? `
-      <div class="field" style="margin:4px 0 10px"><span>Mon modèle aujourd'hui</span>
-        <div class="seg" role="group" aria-label="Modèle de stratégie">
-          ${["1.0", "1.1", "none"].map((f) => `<button data-modele="${f}" class="${CL.modele === f ? "on" : ""}">${f === "none" ? "Aucun scénario" : MODELES[f].nom}</button>`).join("")}
+      <div class="field" style="margin:4px 0 10px"><span>Ce qui a cassé</span>
+        <div class="seg" role="group" aria-label="Type de confirmation">
+          ${Object.entries(CONF_BTN).map(([f, l]) => `<button data-modele="${f}" class="${CL.modele === f ? "on" : ""}">${l}</button>`).join("")}
         </div></div>` : "";
-    const sesChip = sec.session ? (s.trading && s.inNY ? `<span class="chip red">● en session</span>` : `<span class="chip dim">${s.trading ? "hors session" : "pas un jour de trading"}</span>`) : "";
+    const sesChip = sec.session ? (s.live ? `<span class="chip red">● en session</span>` : `<span class="chip dim">${s.trading ? "hors session" : "pas un jour de trading"}</span>`) : "";
     return `<section class="card">
       <div class="sec-head"><h2 style="margin:0">${sec.titre}</h2><div class="chips">${sesChip}<span class="sec-count ${k === sec.items.length ? "full" : ""}">${k}/${sec.items.length}</span></div></div>
       <div class="sec-bar"><i style="width:${(k / sec.items.length) * 100}%"></i></div>
@@ -293,7 +290,7 @@ function pageChecklist() {
         <button class="btn ${CL.blocked ? "" : "ghost"}" id="btnBlock">${svg("warn")}<span>${CL.blocked ? "Annuler : la case peut être cochée" : "Une case ne peut pas être cochée"}</span></button>
         <button class="btn red" id="btnNew">Nouveau trade</button>
       </div>
-      <p class="note" style="margin:0">${s.trading ? `Aujourd'hui : ${MARCHES[t.wd].join(", ")}. ${s.inNY ? "Session New York en cours." : "Exécution seulement entre 07h et 10h."}` : "Aujourd'hui n'est pas un jour de trading de ton plan."}</p>
+      <p class="note" style="margin:0">${s.trading ? `Aujourd'hui : ${MARCHES[t.wd].join(", ")}. ${s.live ? `Session ${s.live.id} en cours.` : `Exécution seulement pendant mes sessions : ${SES_TXT}.`}` : "Aujourd'hui n'est pas un jour de trading de ton plan."}</p>
     </div>
   </div>
   <div style="margin-bottom:16px">${timeline()}</div>

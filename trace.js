@@ -1,41 +1,39 @@
 /* Tracé de l'application sur un graphique TradingView Lightweight Charts (bibliothèque officielle de TradingView, Apache 2.0).
-   Dessine : la zone (FVG), la dernière cassure, les liquidités, l'outil Long ou Short (SL, TP1 à 1R puis BE, TP2 à 2R),
+   Dessine : la zone (FVG), la dernière cassure, les liquidités, l'outil Long ou Short (SL, TP1 à 1R puis BE, objectif 1,5R),
    puis le chemin du scénario A et celui du scénario B. */
 "use strict";
 
 const TR = { data: {}, key: null, el: null, chart: null };
 const TR_COL = { up: "#22c55e", dn: "#ff3b4a", a: "#ffffff", b: "#f59e0b", liq: "#a1a1aa" };
-/* mesuré le 13/12/2026 sur 8 marchés (2 ans de H4 forex, indice, or ; 3 ans cryptos) : entrée au contact de la zone, SANS les 6 étapes,
-   TP1 à 1R puis BE, TP2 à 2R. Résultat moyen : −0,04R ± 0,05, avant frais */
-const TR_TEST = { n: 644, sl: 58, be: 15, tp2: 27 };
-/* même gestion, entrée après les 6 étapes en M15 (BTC, or PAXG, ETH, EUR ; 2 ans, toutes heures) : 0,00R ± 0,08, avant frais */
-const TR_TEST6 = { n: 234, sl: 47, be: 30, tp2: 23 };
+/* mesuré le 24/12/2026 : 2 ans de M15 (BTC, or PAXG, ETH), mar-mer-jeu dans mes sessions, 2 trades max par jour et par marché,
+   entrée à l'ouverture après la cassure, BE à 1R, objectif 1,5R : 285 trades, +0,10R ± 0,13 en moyenne, avant frais */
+const TR_TEST = "Sur 2 ans (BTC, or, ETH), tes règles lues mécaniquement : 43 % au stop, 21 % à BE, 35 % à 1,5R, soit +0,10R par trade avant frais et spread. L'écart possible (± 0,13R) est plus grand que ce gain : ce n'est pas encore une preuve.";
 
-/* lit Weekly, Daily, H4 ; gardé 3 minutes pour ne pas redemander les bougies à chaque clic */
+/* lit Daily, H4, H1, M15 ; gardé 3 minutes pour ne pas redemander les bougies à chaque clic */
 async function readMarket(m) {
   const old = TR.data[m];
   if (old && Date.now() - old.at < 180000) return old;
-  const B = { W: await liveBars(m, "W"), D: await liveBars(m, "D"), H4: await liveBars(m, "H4") };
-  const px = B.H4[B.H4.length - 1].c, R = {};
-  for (const k of ["W", "D", "H4"]) {
-    const C = closed(B[k], k, m === "BTC");
+  const B = {}; for (const k of ["D", "H4", "H1"]) B[k] = await liveBars(m, k);
+  const px = B.H1[B.H1.length - 1].c, R = {};
+  for (const k of ["D", "H4", "H1"]) {
+    const C = closed(B[k], k);
     if (C.length < 30) throw new Error(`pas assez de bougies ${k} pour ${m}`);
-    R[k] = readTf(C, px);
+    R[k] = readTf(C, k, px);
   }
   const F = forecast(R, px);
   let P = mkOf(m).ref ? null : planOf(F, R, px); // le DXY ne se trade pas : pas de position
   if (P) {
-    // les règles d'entrée décident : on lit les 6 étapes en M15 depuis le contact avec la zone
-    const E = closed(await liveBars(m, "M15"), "M15"), z = F.z.f, s = E.findIndex((b) => b.t >= E[E.length - 1].t - 86400000 && b.h >= z.bot && b.l <= z.top);
-    P.n = 0; P.touch = s >= 0;
-    if (P.touch) {
-      const q = execSeq(E, F.d, s); P.n = q.n;
-      if (q.n === 6) { const en = q.open ? q.open.p : px, r = (en - q.ext) * F.d; if (r > 0) P = { ...P, en, sl: q.ext, r, tp1: en + F.d * r, tp2: en + F.d * 2 * r, real: true, near: null, t: q.open ? q.open.t : Date.now() };
-        if (r > 0) {
-          P.st = q.open ? followPos(P, E.filter((b) => b.t >= q.open.t)) : "open";
-          const o = new Date(new Date(P.t).toLocaleString("en-US", { timeZone: "America/Toronto" })), h = o.getHours();
-          P.plan = mkOf(m).days.includes(o.getDay()) && h >= 7 && h < 10; // son plan : ses jours, 07h–10h
-        } }
+    // la confirmation décide : on la lit en M30 et M15 depuis le contact avec la zone
+    const q = readExec(closed(await liveBars(m, "M15"), "M15"), F.d, F.z.f);
+    P.n = q.n; P.tf = q.tf; P.touch = q.start >= 0; P.restart = !!q.restart;
+    if (q.n === 4) {
+      const en = q.open ? q.open.p : px, r = (q.ext - en) * -F.d;
+      if (r > 0) {
+        P = { ...P, en, sl: q.ext, r, conf: q.conf, tp1: en + F.d * PLAN.tp1 * r, tp2: en + F.d * PLAN.tp * r, real: true, near: null, t: q.open ? q.open.t : Date.now() };
+        P.st = q.open ? followPos(P, q.E.filter((b) => b.t >= q.open.t)) : "open";
+        const o = new Date(new Date(P.t).toLocaleString("en-US", { timeZone: "America/Toronto" }));
+        P.ses = sessionAt(o.getHours() * 60 + o.getMinutes()); P.plan = mkOf(m).days.includes(o.getDay()) && !!P.ses && dayQuality(isoToday(), m).k !== "bad"; // son plan : ses jours, ses sessions, pas un jour à éviter
+      }
     }
   }
   return (TR.data[m] = { m, B, R, px, F, P, at: Date.now() });
@@ -49,18 +47,18 @@ function trText(x) {
     const u = F.up[0], l = F.dn[0];
     return { t: "Pas de prévision claire", a: `${F.why} : je ne force pas de scénario.`, b: u && l ? `Le prix est entre la ${l.n} ${f(l.p)} et la ${u.n} ${f(u.p)}. J'attends qu'il en prenne une.` : "J'attends une structure plus nette." };
   }
-  const buy = F.d === 1, z = F.z, zn = z ? `la ${buy ? "BISI" : "SIBI"} ${z.n} ${f(z.f.bot)}–${f(z.f.top)}` : "", inZ = z && x.px <= z.f.top && x.px >= z.f.bot;
+  const buy = F.d === 1, z = F.z, zn = z ? `la FVG ${buy ? "haussière" : "baissière"} ${z.n} ${f(z.f.bot)}–${f(z.f.top)}` : "", inZ = z && x.px <= z.f.top && x.px >= z.f.bot;
   const go = F.t1 ? `${buy ? "monter" : "descendre"} vers la ${F.t1.n} ${f(F.t1.p)}${F.t2 ? `, puis la ${F.t2.n} ${f(F.t2.p)}` : ""}` : `continuer à ${buy ? "monter" : "descendre"}`;
   return {
     t: buy ? "Scénario principal : haussier" : "Scénario principal : baissier",
-    a: `${z ? (inZ ? `Le prix est dans ${zn}. Si elle tient` : `Si le prix revient dans ${zn} et qu'elle tient`) : `Si le prix garde sa structure ${buy ? "haussière" : "baissière"}`}, il peut ${go}.${F.wait ? " Le H4 n'est pas encore dans ce sens : j'attends qu'il se retourne." : ""}`,
+    a: `${z ? (inZ ? `Le prix est dans ${zn}. Si ma confirmation se fait en M30 ou M15` : `Si le prix revient dans ${zn} et que ma confirmation se fait en M30 ou M15`) : `Si le prix garde sa structure ${buy ? "haussière" : "baissière"}`}, il peut ${go}.`,
     b: F.inv != null ? `Si une bougie clôture ${buy ? "sous" : "au-dessus de"} ${f(F.inv)}, le scénario A est annulé${F.opp ? ` et le prix peut aller vers la ${F.opp.n} ${f(F.opp.p)}` : ""}.` : "Si la structure casse dans l'autre sens, le scénario A est annulé.",
   };
 }
 
 /* ce qu'il a écrit et ce que l'application lit : on montre les écarts, on ne tranche pas */
 function trDiff(x, w) {
-  return [["W", "Weekly"], ["D", "Daily"], ["H4", "H4"]].filter(([k]) => w[k] && w[k].biais && w[k].biais !== bTxt(x.R[k].d)).map(([k, n]) => `${n} : toi ${w[k].biais.toLowerCase()}, l'application ${bTxt(x.R[k].d).toLowerCase()}`);
+  return [["H4", "H4"], ["H1", "H1"]].filter(([k]) => w[k] && w[k].zone && zDir(w[k]) !== x.R[k].d).map(([k, n]) => { const g = (d) => (d === 1 ? "FVG haussière" : d === -1 ? "FVG baissière" : "aucune FVG valable"); return `${n} : toi ${g(zDir(w[k]))}, l'application ${g(x.R[k].d)}`; });
 }
 
 function traceHtml(m, w) {
@@ -69,27 +67,27 @@ function traceHtml(m, w) {
     const t = trText(x), df = trDiff(x, w);
     return `<section class="card tr-txt"><h3>${esc(t.t)}</h3>
       <p><b class="tr-a">A</b>${esc(t.a)}</p>
-      ${x.P ? planHtml(x) : ""}
+      ${x.P ? posHtml(x) : ""}
       <p><b class="tr-b">B</b>${esc(t.b)}</p>
       ${df.length ? `<div class="rule" style="margin-top:12px">${svg("warn", "ic")}<div><b>Pas d'accord avec toi.</b> ${esc(df.join(" · "))}. Revérifie sur ton graphique : c'est toi qui décides.<div class="actions" style="margin-top:8px"><button class="btn ghost" id="trUse">Remplacer mes cases par cette lecture</button></div></div></div>` : ""}
-      <p class="note">C'est une carte, pas une certitude. Sur le passé, entrer au simple contact de la zone : ${TR_TEST.sl} % au stop, ${TR_TEST.be} % à BE, ${TR_TEST.tp2} % à TP2. Après les 6 étapes : ${TR_TEST6.sl} % au stop, ${TR_TEST6.be} % à BE, ${TR_TEST6.tp2} % à TP2. Moins de stops, mais un résultat moyen nul dans les deux cas : le tracé seul ne fait pas gagner. ${esc(src)}</p></section>`;
+      <p class="note">C'est une carte, pas une certitude. ${TR_TEST ? TR_TEST + " " : ""}${esc(src)}</p></section>`;
   })() : "";
   return `<div class="tr-box"><div id="trChart" class="tr-chart"></div>${x ? "" : `<div class="tr-wait" id="trWait">${TR.err && TR.err.m === m ? `Lecture impossible : ${esc(TR.err.t)}. <button class="btn ghost" id="trRetry">Réessayer</button>` : "Lecture des bougies…"}</div>`}</div>${body}`;
 }
 
 const TR_ST = {
   open: "Ni le stop ni TP1 n'ont été touchés. Si le prix s'est éloigné de l'entrée, je ne cours pas après. Vérifie sur ton graphique et passe par ta checklist.",
-  tp1: "TP1 a été touché : stop à l'entrée (BE), j'attends TP2.", tp2: "TP2 a été touché : position terminée.",
+  tp1: "TP1 a été touché : stop à l'entrée (BE), j'attends l'objectif.", tp2: "L'objectif 1,5R a été touché : position terminée.",
   be: "TP1 puis le retour à l'entrée : sortie à BE.", sl: "Le stop a été touché : position terminée.",
 };
 /* le plan de la position, prêt à relire */
-function planHtml(x) {
-  const { P, m } = x, f = (v) => trFmt(m, v), c = [[P.real ? "Entrée" : "Entrée prévue", f(P.en), P.real ? "mes 6 étapes sont faites" : "si mes 6 étapes se font", ""], ["Stop loss", f(P.sl), P.real ? "derrière le dernier swing" : "derrière la zone", "sl"], ["TP1 · 1R", f(P.tp1), "je passe à BE", "tp"], ["TP2 · 2R", f(P.tp2), "objectif final", "tp"]];
+function posHtml(x) {
+  const { P, m } = x, f = (v) => trFmt(m, v), c = [[P.real ? "Entrée" : "Entrée prévue", f(P.en), P.real ? `${P.conf} cassé en clôture` : "si ma confirmation se fait", ""], ["Stop loss", f(P.sl), P.real ? "derrière le dernier swing" : "derrière la zone", "sl"], ["TP1 · 1R", f(P.tp1), "je passe à BE", "tp"], ["Objectif · 1,5R", f(P.tp2), "2R au maximum", "tp"]];
   return `<div class="tr-plan"><div class="tr-ph"><span class="chip ${P.d === 1 ? "ok" : "red"}">${P.d === 1 ? "LONG" : "SHORT"}</span><button class="btn ghost" id="trRisk">Calculer mon risque</button></div>
     <div class="tr-pg">${c.map(([a, b, s, k]) => `<div class="${k}"><span>${a}</span><b>${b}</b><small>${s}</small></div>`).join("")}</div>
     <div class="tr-st">${EXEC_STEPS.map(([t], i) => `<i class="${i < P.n ? "on" : ""}" title="${i + 1}. ${esc(t)}"></i>`).join("")}</div>
-    <p class="note" style="margin:6px 0 0"><b>Mes règles d'entrée (M15) : ${P.n}/6.</b> ${P.real ? `Séquence terminée ${new Date(P.t).toLocaleString("fr-CA", { timeZone: "America/Toronto", weekday: "long", hour: "2-digit", minute: "2-digit" })}. ${TR_ST[P.st]}${P.plan ? "" : " <b>Hors de ton plan</b> (tes jours, 07h–10h) : cette entrée ne compte pas."}` : P.n === 6 ? "La séquence est faite, mais le prix a dépassé le stop : scénario annulé." : !P.touch ? "Le prix n'est pas encore dans la zone : j'attends." : `Prochaine étape : ${esc(EXEC_STEPS[P.n][0])}. Pas d'entrée avant la sixième.`}</p>
-    ${P.near ? `<p class="note" style="margin:8px 0 0;color:var(--warn)">Attention : la ${esc(P.near.n)} ${f(P.near.p)} est avant TP2. Le prix peut s'y retourner.</p>` : ""}</div>`;
+    <p class="note" style="margin:6px 0 0"><b>Ma confirmation (${P.tf}) : ${P.n}/4.</b>${P.restart ? " Une cassure précédente a échoué." : ""} ${P.real ? `Cassure confirmée, entrée ${new Date(P.t).toLocaleString("fr-CA", { timeZone: "America/Toronto", weekday: "long", hour: "2-digit", minute: "2-digit" })}. ${TR_ST[P.st]}${P.plan ? "" : " <b>Hors de ton plan</b> (tes jours, tes sessions, pas un jour à éviter) : cette entrée ne compte pas."}` : P.n === 4 ? "La séquence est faite, mais le prix a dépassé le stop : scénario annulé." : !P.touch ? "Le prix n'est pas encore dans la zone : j'attends." : `Prochaine étape : ${esc(EXEC_STEPS[P.n][0])}. Pas d'entrée avant la clôture de cassure.`}</p>
+    ${P.near ? `<p class="note" style="margin:8px 0 0;color:var(--warn)">Attention : la ${esc(P.near.n)} ${f(P.near.p)} est avant ton objectif. Le prix peut s'y retourner.</p>` : ""}</div>`;
 }
 
 /* dessin sur le graphique : un seul calque, recalculé à chaque déplacement */
@@ -98,18 +96,20 @@ function traceLayer(x, tf, n0, off) {
   const { R, F, px, m, P: pl } = x, B = x.B[tf].slice(off), f = (v) => trFmt(m, v), last = B.length - 1, r = R[tf];
   const idx = (t) => { let i = B.findIndex((b) => b.t >= t); if (i < 0) i = last; return i > 0 && B[i].t > t ? i - 1 : i; };
   const boxes = [], lines = [], paths = [], prices = [px];
-  const addBox = (z, k, main) => { boxes.push({ i: idx(R[k].B[z.iEnd - 1].t), top: z.top, bot: z.bot, c: z.dir === 1 ? TR_COL.up : TR_COL.dn, n: `${z.dir === 1 ? "BISI" : "SIBI"} ${k === "W" ? "Weekly" : k === "D" ? "Daily" : "H4"}`, main }); prices.push(z.top, z.bot); };
+  const addBox = (z, k, main) => { boxes.push({ i: idx(R[k].B[z.iEnd - 1].t), top: z.top, bot: z.bot, c: z.dir === 1 ? TR_COL.up : TR_COL.dn, n: `FVG ${k === "D" ? "Daily" : k}`, main }); prices.push(z.top, z.bot); };
   if (F.z) addBox(F.z.f, F.z.k, true);
   if (r.f && !(F.z && F.z.k === tf)) addBox(r.f, tf, false);
   const lvl = (o, side) => { if (!o) return; const k = R[o.k].B; let t = k[0].t; for (let i = k.length - 1; i >= 0; i--) if ((side === 1 ? k[i].h : k[i].l) === o.p) { t = k[i].t; break; } lines.push({ i: idx(t), p: o.p, n: `${o.n} ${f(o.p)}`, side }); prices.push(o.p); };
   lvl(F.up[0], 1); lvl(F.dn[0], -1); // la plus proche de chaque côté
   if (F.t2 && !pl) lvl(F.t2, F.d);
+  const fz = F.z || { k: tf }, fl = R[fz.k].leg; // le 50 % du Fibonacci qui valide la zone
+  if (fl) { lines.push({ i: idx(R[fz.k].B[R[fz.k].s.protI].t), p: fl.eq, n: `Fibonacci 50 % ${f(fl.eq)}`, side: 1 }); prices.push(fl.eq); }
   let pos = null;
   const ev = r.s.last ? { ...r.s.last, a: idx(r.B[r.s.last.i0].t), b: idx(r.B[r.s.last.i].t) } : null;
   if (F.d) {
     const z = F.z, inZ = z && px <= z.f.top && px >= z.f.bot, e = z ? (inZ ? px : (z.f.top + z.f.bot) / 2) : px, p0 = [last, px], pz = [last + (inZ || !z ? 1 : 7), e], gap = Math.abs(e - (F.t1 ? F.t1.p : px));
     if (pl) {
-      // outil Long / Short posé sur l'entrée prévue ; le chemin A passe par TP1 (stop à BE) puis TP2
+      // outil Long / Short posé sur l'entrée prévue ; le chemin A passe par TP1 (stop à BE) puis l'objectif
       const i = pl.real ? idx(pl.t) : last + (Math.abs(pl.en - px) < 0.1 * pl.r ? 1 : 7), s = (k) => pl.en + F.d * k * pl.r;
       pos = { i, j: Math.max(i, last) + 24 }; prices.push(pl.sl, pl.tp2);
       if (pl.real) {
@@ -152,7 +152,7 @@ function traceLayer(x, tf, n0, off) {
       const c = [b[0] + 12, b[1]]; ctx.beginPath(); ctx.arc(c[0], c[1], 9, 0, 7); ctx.fill(); ctx.fillStyle = "#0a0a0c"; ctx.textAlign = "center"; ctx.fillText(p.n, c[0], c[1] + 0.5); ctx.textAlign = "left";
     });
     ctx.setLineDash([]);
-    if (pos) { const a = X(pos.i) - 4, big = Math.abs(Y(pl.sl) - Y(pl.tp2)) > 66; [[pl.en, (pl.d === 1 ? "LONG" : "SHORT") + (pl.real ? "" : " prévu"), "#fff"], [pl.tp2, "TP2 · 2R", TR_COL.up], [pl.tp1, "TP1 · BE", TR_COL.up], [pl.sl, "SL", TR_COL.dn]].slice(0, big ? 4 : 1).forEach(([p, s, c]) => tag(s, a, Y(p), c, "right")); }
+    if (pos) { const a = X(pos.i) - 4, big = Math.abs(Y(pl.sl) - Y(pl.tp2)) > 66; [[pl.en, (pl.d === 1 ? "LONG" : "SHORT") + (pl.real ? "" : " prévu"), "#fff"], [pl.tp2, "Objectif 1,5R", TR_COL.up], [pl.tp1, "TP1 · BE", TR_COL.up], [pl.sl, "SL", TR_COL.dn]].slice(0, big ? 4 : 1).forEach(([p, s, c]) => tag(s, a, Y(p), c, "right")); }
     lines.forEach((l) => { const y = Y(l.p); if (y != null) tag(l.n, Math.max(y > size.height - 60 ? 48 : 4, X(l.i)), y + (l.side === 1 ? -10 : 10), "#e4e4e7"); });
     boxes.forEach((b) => { const y0 = Y(b.top), y1 = Y(b.bot); if (y0 != null) tag(b.n, Math.max(4, X(b.i) + 2), (y0 + y1) / 2, b.c); });
   };
@@ -161,17 +161,17 @@ function traceLayer(x, tf, n0, off) {
     autoscaleInfo: () => ({ priceRange: { minValue: Math.min(...prices), maxValue: Math.max(...prices) } }) };
 }
 
-const TR_SHOW = { W: 70, D: 90, H4: 100 }, TR_AHEAD = 41;
-/* heure de Toronto affichée sur l'axe en H4 */
-const trTime = (t, tf) => { if (tf !== "H4") return t / 1000; const d = new Date(t), l = new Date(d.toLocaleString("en-US", { timeZone: "America/Toronto" }) + " UTC"); return Math.round(l.getTime() / 1000); };
+const TR_SHOW = { D: 90, H4: 100, H1: 110 }, TR_AHEAD = 41;
+/* heure de Toronto affichée sur l'axe en H4 et H1 */
+const trTime = (t, tf) => { if (tf === "D") return t / 1000; const d = new Date(t), l = new Date(d.toLocaleString("en-US", { timeZone: "America/Toronto" }) + " UTC"); return Math.round(l.getTime() / 1000); };
 function traceMount(m, tf) {
   const box = document.querySelector("#trChart"), x = TR.data[m];
   if (!box || !x) return;
   const key = [m, tf, x.at].join("|");
   if (TR.key === key && TR.el) { if (TR.el !== box) box.replaceWith(TR.el); return; }
   if (TR.chart) { TR.chart.remove(); TR.chart = null; }
-  const L = LightweightCharts, off = Math.max(0, x.B[tf].length - 260), B = x.B[tf].slice(off), dec = mkOf(m).pip ? 5 : m === "DXY" ? 3 : 2, step = { W: 7 * 86400000, D: 86400000, H4: 14400000 }[tf];
-  const ch = L.createChart(box, { autoSize: true, layout: { background: { color: "transparent" }, textColor: "#a1a1aa", fontFamily: "Inter, system-ui, sans-serif" }, grid: { vertLines: { color: "rgba(255,255,255,.04)" }, horzLines: { color: "rgba(255,255,255,.04)" } }, rightPriceScale: { borderColor: "#33333a", scaleMargins: { top: 0.08, bottom: 0.08 } }, timeScale: { borderColor: "#33333a", timeVisible: tf === "H4" }, localization: { locale: "fr-CA" }, handleScroll: { vertTouchDrag: false } });
+  const L = LightweightCharts, off = Math.max(0, x.B[tf].length - 260), B = x.B[tf].slice(off), dec = mkOf(m).pip ? 5 : m === "DXY" ? 3 : 2, step = TF_MS[tf];
+  const ch = L.createChart(box, { autoSize: true, layout: { background: { color: "transparent" }, textColor: "#a1a1aa", fontFamily: "Inter, system-ui, sans-serif" }, grid: { vertLines: { color: "rgba(255,255,255,.04)" }, horzLines: { color: "rgba(255,255,255,.04)" } }, rightPriceScale: { borderColor: "#33333a", scaleMargins: { top: 0.08, bottom: 0.08 } }, timeScale: { borderColor: "#33333a", timeVisible: tf !== "D" }, localization: { locale: "fr-CA" }, handleScroll: { vertTouchDrag: false } });
   const se = ch.addSeries(L.CandlestickSeries, { upColor: "#26a69a", downColor: "#ef5350", wickUpColor: "#26a69a", wickDownColor: "#ef5350", borderVisible: false, priceFormat: { type: "price", precision: dec, minMove: 1 / 10 ** dec } });
   const rows = B.map((b) => ({ time: trTime(b.t, tf), open: b.o, high: b.h, low: b.l, close: b.c })).filter((b, i, a) => !i || b.time > a[i - 1].time), end = rows[rows.length - 1].time;
   for (let i = 1; i <= TR_AHEAD; i++) rows.push({ time: end + (i * step) / 1000 });

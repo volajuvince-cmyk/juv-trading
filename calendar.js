@@ -18,8 +18,8 @@ const KINDS = [
   { k: "pce", re: /\bpce\b/i, nom: "PCE (inflation préférée de la Fed)", mesure: "L'indice d'inflation que la Fed suit en priorité.", lire: "Le PCE de base sur un mois compte le plus. Souvent anticipé grâce au CPI et au PPI du mois.", canal: "Inflation plus haute que prévu → dollar et taux en hausse → pression habituelle sur l'or et le BTC. Plus basse → l'inverse." },
   { k: "gdp", re: /\bgdp\b/i, nom: "PIB US", mesure: "La croissance de l'économie américaine sur le trimestre.", lire: "La première estimation (« advance ») bouge plus que les révisions (« prelim », « final »).", canal: "Croissance plus forte que prévu → dollar plus fort → pression habituelle sur l'or et le BTC. Plus faible → l'inverse." },
   { k: "retail", re: /retail sales/i, nom: "Ventes au détail US", mesure: "Les dépenses des consommateurs américains.", lire: "Regarde aussi les ventes « core » (hors automobiles).", canal: "Ventes plus fortes que prévu → dollar plus fort → pression habituelle sur l'or et le BTC. Plus faibles → l'inverse." },
-  { k: "ism", re: /\bism\b/i, nom: "ISM (activité des entreprises)", mesure: "Le moral des directeurs d'achat, industrie ou services.", lire: "Au-dessus de 50 = expansion, en dessous = contraction. Tombe à 10h00, à la fin de ta session.", canal: "Chiffre plus fort que prévu → dollar plus fort → pression habituelle sur l'or et le BTC. Plus faible → l'inverse." },
-  { k: "jolts", re: /jolts/i, nom: "JOLTS (offres d'emploi)", mesure: "Le nombre de postes à pourvoir aux États-Unis.", lire: "Tombe à 10h00, à la fin de ta session.", canal: "Plus d'offres que prévu → marché de l'emploi solide → pression habituelle sur l'or et le BTC. Moins → l'inverse." },
+  { k: "ism", re: /\bism\b/i, nom: "ISM (activité des entreprises)", mesure: "Le moral des directeurs d'achat, industrie ou services.", lire: "Au-dessus de 50 = expansion, en dessous = contraction. Tombe à 10h00, pendant ta session New York.", canal: "Chiffre plus fort que prévu → dollar plus fort → pression habituelle sur l'or et le BTC. Plus faible → l'inverse." },
+  { k: "jolts", re: /jolts/i, nom: "JOLTS (offres d'emploi)", mesure: "Le nombre de postes à pourvoir aux États-Unis.", lire: "Tombe à 10h00, pendant ta session New York.", canal: "Plus d'offres que prévu → marché de l'emploi solide → pression habituelle sur l'or et le BTC. Moins → l'inverse." },
   { k: "claims", re: /unemployment claims/i, nom: "Inscriptions au chômage (hebdo)", mesure: "Les nouvelles demandes d'allocations chômage de la semaine.", lire: "Chaque jeudi à 8h30. Bouge surtout si l'écart avec le consensus est grand.", canal: "Moins d'inscriptions que prévu → dollar plus fort → pression habituelle sur l'or et le BTC. Plus → l'inverse." },
   { k: "fed", re: /fed chair|fomc member|powell|testifies/i, nom: "Discours de la Fed", mesure: "Une prise de parole d'un membre de la Fed (président en priorité).", lire: "Pas de chiffre ni de consensus : la volatilité peut arriver à n'importe quelle phrase pendant le discours.", canal: "Message ferme → dollar plus fort → pression habituelle sur l'or et le BTC. Message souple → l'inverse." },
 ];
@@ -45,10 +45,11 @@ const fromMin = (x) => { x = ((x % 1440) + 1440) % 1440; return `${String(Math.f
 function sessionFlag(time) {
   if (!time) return { k: "dim", t: "heure inconnue" };
   const mins = toMin(time);
-  if (mins >= 7 * 60 && mins < 10 * 60) return { k: "red", t: "PENDANT ta session 07h–10h", in: true };
-  if (mins === 10 * 60) return { k: "warn", t: "À 10h00, fin de ta session", end: true };
-  if (mins < 7 * 60) return { k: "warn", t: "AVANT ta session", before: true };
-  return { k: "dim", t: "après ta session", after: true };
+  const s = sessionAt(mins), fin = SESSIONS.find((x) => x.b === mins), next = SESSIONS.find((x) => x.a > mins);
+  if (s) return { k: "red", t: `PENDANT ta session ${s.id} ${sesHours(s)}`, in: true, s };
+  if (fin) return { k: "warn", t: `À la fin de ta session ${fin.id}`, end: true, s: fin };
+  if (next) return { k: "warn", t: `AVANT ta session ${next.id}`, before: true, gap: next.a - mins, s: next };
+  return { k: "dim", t: "après tes sessions", after: true };
 }
 /* minutes jusqu'à l'annonce (heure de Toronto) */
 function minutesUntil(e) {
@@ -127,14 +128,15 @@ function notifyCheck() {
 function prepLine(m, date) {
   const p = getPrep(date, m);
   if (!Object.keys(p).length) return `<li><b>${m} :</b> préparation pas encore faite pour ce jour. <a href="#preparation" class="lnk">La remplir</a></li>`;
-  return `<li><b>${m} :</b> biais Daily ${esc(p.biasD || "?")}, H4 ${esc(p.biasH4 || "?")}${p.dir ? ` · objectif ${esc(p.dir)} ${esc(p.dir === "PDH" ? p.pdh || "" : p.pdl || "")}` : ""}${p.zTop ? ` · zone FVG ${esc(p.zoneTf || "")} ${esc(p.zBot)}–${esc(p.zTop)}` : ""}${p.hasFvg === "Non" ? " · <b style='color:var(--red2)'>pas de FVG : pas de trade sur cet actif</b>" : ""}</li>`;
+  const tr = prepTrend(p);
+  return `<li><b>${m} :</b> ${tr ? `FVG ${tr === 1 ? "haussière, je cherche des achats" : "baissière, je cherche des ventes"}` : "tendance pas encore définie"}${p.zTop ? ` · zone ${esc(p.zoneTf || "")} ${esc(p.zBot)}–${esc(p.zTop)}` : ""}${p.fvgDir === "Aucune" || p.hasFvg === "Non" ? " · <b style='color:var(--red2)'>pas de FVG : pas de trade sur cet actif</b>" : ""}</li>`;
 }
 function planHtml(e) {
   const us = evCur(e) === "USD", kd = us ? KINDS.find((x) => x.k === e.kind) || kindOf(e.detail || e.title) : foreignKind(evCur(e), e.title), ems = evMarkets(e);
   const f = sessionFlag(e.time), T = toMin(e.time);
   const at = (d) => fromMin(T + d);
   const same = getEvents().filter((x) => x.date === e.date && x.time === e.time && x.id !== e.id && x.prem !== false);
-  const outSession = f.after || (f.before && T < 6 * 60);
+  const outSession = f.after || (f.before && f.gap > 60);
   return `<div class="plan">
     <div class="plan-grid">
       <div><h3>L'annonce</h3>
@@ -155,30 +157,30 @@ function planHtml(e) {
         </ul>
       </div>
     </div>
-    ${outSession ? `<div class="rule" style="margin:14px 0">${svg("warn", "ic")}<div><b>Hors de ta session 07h–10h :</b> selon ton plan, tu ne trades pas cette annonce. Si tu as une position ouverte à ce moment-là, elle doit être à breakeven ou fermée avant. Le lendemain, revérifie ton biais Daily : la bougie de l'annonce peut créer un CHoCH.</div></div>` : ""}
+    ${outSession ? `<div class="rule" style="margin:14px 0">${svg("warn", "ic")}<div><b>Hors de tes sessions :</b> selon ton plan, tu ne trades pas cette annonce. Si tu as une position ouverte à ce moment-là, elle doit être à breakeven ou fermée avant. Le lendemain, revérifie ta FVG H4 : la bougie de l'annonce peut l'avoir cassée.</div></div>` : ""}
     <h3 style="margin-top:14px">Ta préparation ce jour-là</h3>
     <ul class="clean">${ems.map((m) => prepLine(m, e.date)).join("")}</ul>
     ${outSession ? "" : `
     <h3 style="margin-top:16px">Le déroulé, minute par minute</h3>
     <div class="plan-tl">
-      <div class="pt"><b>${at(-60)}</b><span>Préparation finie : biais Daily et H4, zone FVG, PDH / PDL, haut et bas de l'Asie et de Londres tracés. Décide maintenant si tu trades l'annonce ou si tu restes dehors.</span></div>
+      <div class="pt"><b>${at(-60)}</b><span>Préparation finie : FVG H4 (ou H1), Fibonacci, haut et bas de l'Asie et de Londres tracés. Décide maintenant si tu trades l'annonce ou si tu restes dehors.</span></div>
       <div class="pt"><b>${at(-30)}</b><span><b>Plus aucune nouvelle entrée.</b> Un trade ouvert doit être à breakeven, sinon tu le fermes : il ne traverse pas l'annonce à risque plein.</span></div>
       <div class="pt"><b>${at(-15)}</b><span>Note le <b>range pré-annonce</b> en M15 (haut et bas des bougies juste avant). C'est la liquidité que le spike va probablement aller chercher.</span></div>
       <div class="pt hot"><b>${e.time}</b><span><b>Publication : tu ne touches à rien.</b> Spreads élargis, mèches dans les deux sens. Pas d'entrée sur le spike, jamais.</span></div>
       <div class="pt"><b>${at(15)}</b><span>Clôture de la 1<sup>re</sup> bougie M15. Regarde quelle liquidité a été prise (range pré-annonce, Asie, PDH / PDL) et si le prix a réagi dans ta zone.</span></div>
-      <div class="pt"><b>${at(30)}–${fromMin(Math.max(T + 60, 10 * 60))}</b><span>Fenêtre d'entrée possible, <b>seulement avec ta séquence complète</b> (voir les scénarios). Après 10h00, c'est fini pour aujourd'hui.</span></div>
+      <div class="pt"><b>${at(30)}–${fromMin(Math.max(T + 60, f.s ? f.s.b : 0))}</b><span>Fenêtre d'entrée possible, <b>seulement avec ta séquence complète</b> (voir les scénarios). À la fin de la session, plus de nouvelle entrée.</span></div>
     </div>
     <h3 style="margin-top:16px">Les scénarios (si / alors, jamais de pari)</h3>
     <div class="grid g3">
       <div class="scn ok"><b>A · Le spike prend la liquidité, puis ça repart dans le sens de ton biais</b>
-        <ul class="clean"><li>La 1<sup>re</sup> vague va chercher le haut (biais baissier) ou le bas (biais haussier) du range pré-annonce, idéalement jusque dans ta FVG.</li>
-        <li>Puis tes <b>6 étapes</b> en M15 ou M5 : 2<sup>e</sup> prise, IFVG, MSS avec FVG, rebalancement, displacement.</li>
+        <ul class="clean"><li>La 1<sup>re</sup> vague va chercher le haut (biais baissier) ou le bas (biais haussier) du range pré-annonce, idéalement jusque dans ta FVG H4.</li>
+        <li>Puis ta <b>confirmation</b> en M30 ou M15 : une bougie clôture au-delà de la FVG contraire (IFVG) ou du breaker.</li>
         <li>Ta <a href="#checklist" class="lnk">checklist</a> complète, sinon rien.</li></ul></div>
       <div class="scn stop"><b>B · L'annonce casse ta structure</b>
-        <ul class="clean"><li>Une clôture H4 ou Daily au-delà de ton <b>protégé</b> : ton biais n'est plus valable.</li>
+        <ul class="clean"><li>Une clôture H4 au-delà de ta <b>FVG</b> : elle ne donne plus ta tendance.</li>
         <li><b>Pas de trade</b> aujourd'hui sur cet actif. Tu refais ton biais demain.</li></ul></div>
       <div class="scn wait"><b>C · Rien de clair</b>
-        <ul class="clean"><li>Mèches dans les deux sens, pas de displacement, pas de MSS propre.</li>
+        <ul class="clean"><li>Mèches dans les deux sens, aucune clôture au-delà de la FVG contraire ni du breaker.</li>
         <li><b>Pas de trade.</b> L'annonce n'est pas une obligation : on attend le prochain scénario.</li></ul></div>
     </div>
     <h3 style="margin-top:16px">Risque, spécial annonce</h3>
@@ -186,8 +188,8 @@ function planHtml(e) {
       <li>Lot <b>0,01</b>, comme toujours. Pas plus parce que « ça va bouger ».</li>
       <li><b>Stop loss</b> derrière l'extrême du spike (la dernière impulsion), avec une marge pour le spread élargi.</li>
       <li>Si ce stop rend le risque trop large par rapport à ton plan, <b>pas de trade</b>.</li>
-      <li>Objectif : <b>la prochaine liquidité</b>, breakeven à <b>1R</b>. Un seul essai sur l'annonce : si tu perds, c'est terminé pour ce marché aujourd'hui.</li>
-      <li>Dans le journal, coche « Hors session » si tu as tradé en dehors de 07h–10h.</li>
+      <li>Breakeven à <b>1R</b>, objectif <b>1,5R</b>. Un seul essai sur l'annonce : si tu perds, c'est terminé pour ce marché aujourd'hui.</li>
+      <li>Dans le journal, coche « Hors session » si tu as tradé en dehors de tes sessions.</li>
     </ul>`}
   </div>`;
 }
