@@ -31,40 +31,40 @@ function lastWeekdayOfMonth(iso) { let d = addDays(iso.slice(0, 8) + "01", 32); 
 /* la journée vue par le trader : niveau + raisons */
 function dayQuality(date, market) {
   const R = [];
-  const add = (k, t) => R.push({ k, t });
+  const add = (k, t, s, mine, ev) => R.push({ k, t, s, mine, ev }); // t : la raison complète, s : la même en deux ou trois mots
   const y = +date.slice(0, 4), md = date.slice(5);
   const ffH = DB.get("ffHolidays", {})[date] || [];
 
   // 1. jours fériés et séances courtes aux États-Unis
   if (US_HOLIDAYS[date] || ffH.some((h) => h.startsWith("USD"))) {
-    add("bad", `Jour férié aux États-Unis (${US_HOLIDAYS[date] || "Bank Holiday"}) : bourse fermée. ${["US30", "NASDAQ"].includes(market) ? `${market} ne bouge presque pas.` : "Le volume manque partout : marché fin, mèches et prises de liquidité faciles."}`);
+    add("bad", `Jour férié aux États-Unis (${US_HOLIDAYS[date] || "Bank Holiday"}) : bourse fermée. ${["US30", "NASDAQ"].includes(market) ? `${market} ne bouge presque pas.` : "Le volume manque partout : marché fin, mèches et prises de liquidité faciles."}`, `Bourse US fermée`);
   }
-  if (US_EARLY[date]) add("bad", `Séance courte aux États-Unis (${US_EARLY[date]}, fermeture à 13h) : beaucoup d'acteurs absents, mouvements sans suite.`);
+  if (US_EARLY[date]) add("bad", `Séance courte aux États-Unis (${US_EARLY[date]}, fermeture à 13h) : beaucoup d'acteurs absents, mouvements sans suite.`, `Bourse US ferme à 13h`);
   if (!US_HOLIDAYS[date] && isWeekday(date)) {
     let n = addDays(date, 1); while (!isWeekday(n)) n = addDays(n, 1);
     let p = addDays(date, -1); while (!isWeekday(p)) p = addDays(p, -1);
-    if (US_HOLIDAYS[n]) add("warn", `Veille de jour férié aux États-Unis (${US_HOLIDAYS[n]}) : volume souvent en baisse, prises de liquidité faciles.`);
-    if (US_HOLIDAYS[p] && !US_EARLY[date]) add("warn", `Lendemain de jour férié aux États-Unis (${US_HOLIDAYS[p]}) : reprise parfois lente, le premier mouvement peut être un piège.`);
+    if (US_HOLIDAYS[n]) add("warn", `Veille de jour férié aux États-Unis (${US_HOLIDAYS[n]}) : volume souvent en baisse, prises de liquidité faciles.`, `Veille de férié US`);
+    if (US_HOLIDAYS[p] && !US_EARLY[date]) add("warn", `Lendemain de jour férié aux États-Unis (${US_HOLIDAYS[p]}) : reprise parfois lente, le premier mouvement peut être un piège.`, `Lendemain de férié US`);
   }
   // 2. fêtes de fin d'année
-  if (md >= "12-22" || md <= "01-02") add("bad", "Période des fêtes de fin d'année : liquidité très faible, marché facile à manipuler.");
+  if (md >= "12-22" || md <= "01-02") add("bad", "Période des fêtes de fin d'année : liquidité très faible, marché facile à manipuler.", "Fêtes de fin d'année");
   // 3. Londres fermée
-  if (UK_HOLIDAYS[date] || ffH.some((h) => h.startsWith("GBP"))) add("warn", `Jour férié au Royaume-Uni (${UK_HOLIDAYS[date] || "Bank Holiday"}) : Londres fermée, ta session de Londres est moins fiable, et l'or comme le forex ont moins de volume.`);
+  if (UK_HOLIDAYS[date] || ffH.some((h) => h.startsWith("GBP"))) add("warn", `Jour férié au Royaume-Uni (${UK_HOLIDAYS[date] || "Bank Holiday"}) : Londres fermée, ta session de Londres est moins fiable, et l'or comme le forex ont moins de volume.`, `Londres fermée`);
   // 4. annonces du jour
   const evs = (typeof eventsOn === "function" ? eventsOn(date) : []).filter((e) => (market ? mkOf(market).cur : ["USD"]).includes(e.cur || "USD"));
-  if (evs.some((e) => e.kind === "fomc")) add("warn", "Jour de décision FOMC (14h) : le matin, le marché attend souvent (range, fausses cassures). La vraie volatilité arrive pendant ta session de l'après-midi : suis le plan d'annonce.");
+  if (evs.some((e) => e.kind === "fomc")) add("warn", "Jour de décision FOMC (14h) : le matin, le marché attend souvent (range, fausses cassures). La vraie volatilité arrive pendant ta session de l'après-midi : suis le plan d'annonce.", "FOMC à 14h");
   evs.filter((e) => e.kind !== "fomc" && e.kind !== "presser").forEach((e) => {
     const mins = toMin(e.time);
     const s = sessionAt(mins), nx = SESSIONS.find((x) => x.a > mins && x.a - mins <= 60);
-    if (s || nx) add("warn", `${e.title} à ${e.time}, ${s ? "pendant" : "juste avant"} ta session ${(s || nx).id} : suis le plan d'annonce, aucune entrée sur le spike.`);
+    if (s || nx) add("warn", `${e.title} à ${e.time}, ${s ? "pendant" : "juste avant"} ta session ${(s || nx).id} : suis le plan d'annonce, aucune entrée sur le spike.`, `${e.title} ${e.time}`, false, true);
   });
   // 5. fin de mois / de trimestre
-  if (isWeekday(date) && lastWeekdayOfMonth(date) === date) add("warn", ["03", "06", "09", "12"].includes(date.slice(5, 7)) ? "Dernier jour du trimestre : rééquilibrage des gros fonds, mouvements parfois sans logique technique." : "Dernier jour du mois : rééquilibrages, mouvements parfois sans logique technique.");
+  if (isWeekday(date) && lastWeekdayOfMonth(date) === date) add("warn", ["03", "06", "09", "12"].includes(date.slice(5, 7)) ? "Dernier jour du trimestre : rééquilibrage des gros fonds, mouvements parfois sans logique technique." : "Dernier jour du mois : rééquilibrages, mouvements parfois sans logique technique.", ["03", "06", "09", "12"].includes(date.slice(5, 7)) ? "Fin de trimestre" : "Fin de mois");
   // 6. semaines où l'heure d'été n'est pas alignée entre l'Amérique du Nord et l'Europe
   const usStart = sundayOf(y, 3, 2), euStart = sundayOf(y, 3, -1), euEnd = sundayOf(y, 10, -1), usEnd = sundayOf(y, 11, 1);
-  if ((date >= usStart && date < euStart) || (date >= euEnd && date < usEnd)) add("warn", "Changement d'heure pas encore fait des deux côtés : Londres ouvre 1 h plus tôt ou plus tard que d'habitude par rapport à Toronto. Revérifie tes heures de session.");
+  if ((date >= usStart && date < euStart) || (date >= euEnd && date < usEnd)) add("warn", "Changement d'heure pas encore fait des deux côtés : Londres ouvre 1 h plus tôt ou plus tard que d'habitude par rapport à Toronto. Revérifie tes heures de session.", "Heure de Londres décalée");
   // 7. jours marqués par toi
-  DB.get("riskDays", []).filter((d) => d.date === date && (!d.market || !market || d.market === market)).forEach((d) => add(d.level, `Marqué par toi${d.market ? " (" + d.market + ")" : ""} : ${d.reason}`));
+  DB.get("riskDays", []).filter((d) => d.date === date && (!d.market || !market || d.market === market)).forEach((d) => add(d.level, `Marqué par toi${d.market ? " (" + d.market + ")" : ""} : ${d.reason}`, `${d.reason}${d.market ? " (" + d.market + ")" : ""}`, true));
 
   const k = R.some((r) => r.k === "bad") ? "bad" : R.some((r) => r.k === "warn") ? "warn" : "ok";
   return { k, reasons: R, label: LEVELS[k].t, sub: LEVELS[k].s };
@@ -80,27 +80,19 @@ function dayBanner(date, market, compact) {
   </div>`;
 }
 
-/* carte « qualité des 14 prochains jours » + jours marqués à la main (page Calendrier) */
-function dayRiskCard() {
-  const today = isoToday(), rows = [];
-  for (let i = 0; i < 14; i++) { const d = addDays(today, i); if (!isWeekday(d)) continue; rows.push([d, dayQuality(d)]); }
-  const mine = DB.get("riskDays", []).filter((d) => d.date >= today).sort((a, b) => a.date.localeCompare(b.date));
-  return `<section class="card" style="margin-bottom:16px">
-    <h2>Qualité des jours à venir</h2>
-    <p class="note" style="margin-top:-6px">Les jours où le marché est vide ou facile à manipuler. « À éviter » = pas de trade. « Prudence » = plan réduit et règles d'annonce.</p>
-    <div class="dq-list">${rows.map(([d, q]) => `<details class="dq-row dq-${q.k}" ${q.k === "bad" && d <= addDays(today, 3) ? "open" : ""}><summary><span class="dq-dot"></span><b>${esc(dateFr(d))}</b><span class="chip ${q.k === "bad" ? "red" : q.k === "warn" ? "gold" : "ok"}">${q.label}</span>${q.reasons.length ? `<span class="note">${q.reasons.length} raison${q.reasons.length > 1 ? "s" : ""}</span>` : ""}</summary>${q.reasons.length ? `<ul class="clean">${q.reasons.map((r) => `<li>${esc(r.t)}</li>`).join("")}</ul>` : ""}</details>`).join("")}</div>
-    <h3 style="margin-top:16px">Marquer un jour à éviter</h3>
+/* marquer un jour à la main (page Calendrier) */
+function dayRiskTool(sel) {
+  const today = isoToday(), mine = DB.get("riskDays", []).filter((d) => d.date >= today).sort((a, b) => a.date.localeCompare(b.date));
+  return `<details class="card"><summary>Marquer un jour à éviter${mine.length ? ` · ${mine.length}` : ""}</summary>
     <form id="rdForm" class="fields" autocomplete="off">
-      <div class="row3">
-        <label class="field"><span>Date</span><input type="date" name="date" value="${today}" required></label>
-        <label class="field"><span>Niveau</span><select name="level"><option value="bad">À éviter (pas de trade)</option><option value="warn">Prudence</option></select></label>
-        <label class="field"><span>Marché</span><select name="market"><option value="">Tous</option>${MARKETS.map((m) => `<option>${m}</option>`).join("")}</select></label>
-      </div>
-      <label class="field"><span>Raison</span><input name="reason" placeholder="ex. élections US, discours de Trump, guerre, faille sur un exchange crypto…" required></label>
+      <label class="field"><span>Date</span><input type="date" name="date" value="${sel}" required></label>
+      <label class="field"><span>Niveau</span><select name="level"><option value="bad">À éviter (pas de trade)</option><option value="warn">Prudence</option></select></label>
+      <label class="field"><span>Marché</span><select name="market"><option value="">Tous</option>${MARKETS.map((m) => `<option>${m}</option>`).join("")}</select></label>
+      <label class="field"><span>Raison</span><input name="reason" placeholder="ex. élections US" required></label>
       <button class="btn" type="submit">Marquer ce jour</button>
     </form>
     ${mine.length ? `<div class="tlist" style="margin-top:12px">${mine.map((d) => `<div class="offrow" style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span><b>${esc(dateFr(d.date))}</b> · ${d.level === "bad" ? "À éviter" : "Prudence"}${d.market ? " · " + esc(d.market) : ""} · ${esc(d.reason)}</span><button class="icon-btn" data-rddel="${d.id}" aria-label="Retirer">✕</button></div>`).join("")}</div>` : ""}
-  </section>`;
+  </details>`;
 }
 function bindDayRisk(view) {
   const f = view.querySelector("#rdForm");
@@ -108,6 +100,7 @@ function bindDayRisk(view) {
     e.preventDefault();
     const fd = new FormData(f);
     DB.set("riskDays", [...DB.get("riskDays", []), { id: uid(), date: fd.get("date"), level: fd.get("level"), market: fd.get("market") || "", reason: String(fd.get("reason")).trim() }]);
+    if (typeof CAL !== "undefined") CAL.sel = fd.get("date");
     toast("Jour marqué."); render();
   });
   view.querySelectorAll("[data-rddel]").forEach((b) => b.addEventListener("click", () => { DB.set("riskDays", DB.get("riskDays", []).filter((d) => d.id !== b.dataset.rddel)); render(); }));
