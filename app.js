@@ -51,9 +51,9 @@ function torontoNow() {
 }
 const JOURS = ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"];
 const JOUR_PLAN = ["Or", "BTC", "NASDAQ", "EURUSD", "GBPUSD", "AUDCAD", "US30"];
-const MARCHES = { 2: JOUR_PLAN, 3: JOUR_PLAN, 4: JOUR_PLAN, 6: ["Volatility 100 (2s)", "Volatility 25 (1s)"] };
+const MARCHES = { 2: JOUR_PLAN, 3: JOUR_PLAN, 4: JOUR_PLAN, 6: SYNTHS };
 const COURT_PLAN = "Or · BTC · Nasdaq · puis Forex et US30";
-const MARCHES_COURT = { 2: COURT_PLAN, 3: COURT_PLAN, 4: COURT_PLAN, 6: "V100 · V25" };
+const MARCHES_COURT = { 2: COURT_PLAN, 3: COURT_PLAN, 4: COURT_PLAN, 6: SYN_COURT };
 /* live = session en cours · next = la prochaine aujourd'hui */
 function sessionState(t) {
   const trading = !!MARCHES[t.wd], live = trading ? sessionAt(t.mins) : null, next = SESSIONS.find((s) => s.a > t.mins) || null;

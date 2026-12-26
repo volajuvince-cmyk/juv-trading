@@ -180,7 +180,7 @@ async function anGet(m) {
 async function anAuto() {
   const pg = current(), first = anHere();
   if (!first || document.hidden) return;
-  for (const m of pg === "analyse" ? [first, ...MK.filter((x) => x.prio).map((x) => x.id)] : [first]) if (current() === pg && anCan(m) && anOld(m) && !AN.err[m]) await anRead(m);
+  for (const m of pg === "analyse" ? [first, ...(torontoNow().wd === 6 ? SYNTHS : MK.filter((x) => x.prio).map((x) => x.id))] : [first]) if (current() === pg && anCan(m) && anOld(m) && !AN.err[m]) await anRead(m);
 }
 /* le prix en direct, toutes les 10 s : phrase, Fibonacci et dernière bougie bougent sans redessiner la page */
 async function anTick() {
@@ -223,14 +223,14 @@ function swapAround(a, b, ka, kb) {
 }
 function softRender() {
   const v = document.getElementById("view"), y = window.scrollY, t = document.createElement("div"), ae = document.activeElement;
-  const f = ae && v.contains(ae) && ae.name ? `[name="${ae.name}"]${ae.type === "radio" ? `[value="${CSS.escape(ae.value)}"]` : ""}` : null, sx = (v.querySelector(".mts") || {}).scrollLeft || 0;
+  const f = ae && v.contains(ae) && ae.name ? `[name="${ae.name}"]${ae.type === "radio" ? `[value="${CSS.escape(ae.value)}"]` : ""}` : null, sx = [...v.querySelectorAll(".mts")].map((s) => s.scrollLeft);
   t.innerHTML = PAGES[current()]();
   const a = v.querySelector(".an-c"), b = t.querySelector(".an-c");
   v.classList.remove("enter");
   if (a && b && a.dataset.key === b.dataset.key) swapAround(v, t, a, b); else v.replaceChildren(...t.childNodes);
   BINDS[current()](v); updateTimeline();
-  const s = v.querySelector(".mts"), on = s && s.querySelector(".on"), e = f && v.querySelector(f);
-  if (s) { s.scrollLeft = sx; if (on && (on.offsetLeft < sx || on.offsetLeft + on.offsetWidth > sx + s.clientWidth)) s.scrollLeft = on.offsetLeft - 16; }
+  const e = f && v.querySelector(f);
+  v.querySelectorAll(".mts").forEach((s, i) => { const on = s.querySelector(".on"); s.scrollLeft = sx[i] || 0; if (on && (on.offsetLeft < sx || on.offsetLeft + on.offsetWidth > sx + s.clientWidth)) s.scrollLeft = on.offsetLeft - 16; });
   if (e) e.focus({ preventScroll: true });
   window.scrollTo(0, y);
 }
@@ -270,6 +270,12 @@ function anTile(x) {
   const st = AN.busy[m] ? "Lecture…" : AN.err[m] ? "Indisponible" : r && !x.prio && m !== A.market && anOld(m) ? "À relire" : r ? (r.zone ? `${n}/6 · ${r.dir === 1 ? "achats" : "ventes"}` : "Je passe") : anCan(m) ? "À lire" : "Graphique";
   return `<button data-am="${esc(m)}" class="mt ${A.market === m ? "on" : ""} ${r && r.zone ? (r.dir === 1 ? "up" : "dn") : ""}" aria-pressed="${A.market === m}"><b>${esc(m)}${saOn(m) ? `<span class="sa-d" title="Alertes d'étape activées"></span>` : ""}${r && r.zone ? `<i>${r.dir === 1 ? "▲" : "▼"}</i>` : ""}</b><small>${st}</small><span class="mt-p">${AN_STEPS.map((_, i) => `<u class="${i < n ? "f" : ""}"></u>`).join("")}</span></button>`;
 }
+/* mes marchés, puis mes synthétiques ; le samedi, les synthétiques d'abord */
+function anRows() {
+  const row = (t, L) => `<div class="mts-t">${t}</div><div class="mts">${L.map(anTile).join("")}</div>`;
+  const a = row("Marchés", MK.filter((m) => !m.synth).sort((x, y) => !!y.prio - !!x.prio || !!y.auto - !!x.auto || !!x.ref - !!y.ref)), b = row("Indices synthétiques Deriv", MK.filter((m) => m.synth));
+  return torontoNow().wd === 6 ? b + a : a + b;
+}
 const anDet = (id, t, h) => `<details class="card" data-det="${id}" ${AN.open[id] ? "open" : ""}><summary>${t}</summary>${h}</details>`;
 function pageAnalyse() {
   const m = A.market, r = AN.res[m], can = anCan(m), live = isLive(m), gold = m === "XAUUSD", csv = !live || gold, cs = csv ? csvStatus(m) : [];
@@ -277,7 +283,7 @@ function pageAnalyse() {
   const zOn = DB.get("zoneAlertOn", false), zOk = zOn && notifPerm() === "granted";
   return `
   ${pageHead("Analyse", "Où en est ma séquence ?", "L'application lit les bougies avec ta stratégie. Toi, tu décides.", `<div class="actions"><button class="btn ghost" id="anGo" ${can && !AN.busy[m] ? "" : "disabled"}>${svg("refresh")}<span>${AN.busy[m] ? "Lecture…" : "Relire"}</span></button></div>`)}
-  <div class="mts">${[...MK].sort((a, b) => !!b.prio - !!a.prio || !!b.auto - !!a.auto || !!a.ref - !!b.ref).map(anTile).join("")}</div>
+  ${anRows()}
   ${AN.err[m] ? `<div class="rule" style="margin-bottom:16px">${svg("warn", "ic")}<div><b>Lecture impossible.</b> ${esc(AN.err[m])}</div></div>` : ""}
   ${r ? `${anDay(r, m)}
   ${anNowHtml(r, m)}` : ""}

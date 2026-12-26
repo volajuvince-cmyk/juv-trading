@@ -66,6 +66,8 @@ function dayQuality(date, market) {
   // 7. jours marqués par toi
   DB.get("riskDays", []).filter((d) => d.date === date && (!d.market || !market || d.market === market)).forEach((d) => add(d.level, `Marqué par toi${d.market ? " (" + d.market + ")" : ""} : ${d.reason}`, `${d.reason}${d.market ? " (" + d.market + ")" : ""}`, true));
 
+  // les synthétiques ne dépendent ni des banques ni des annonces : seuls tes propres jours marqués comptent
+  if (market ? mkOf(market).synth : weekdayOf(date) === 6) { const mine = R.filter((r) => r.mine); R.length = 0; R.push(...mine); }
   const k = R.some((r) => r.k === "bad") ? "bad" : R.some((r) => r.k === "warn") ? "warn" : "ok";
   return { k, reasons: R, label: LEVELS[k].t, sub: LEVELS[k].s };
 }

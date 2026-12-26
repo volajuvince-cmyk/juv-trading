@@ -18,6 +18,16 @@ function syncTouch(k) {
   try { localStorage.setItem(SY.metaKey, JSON.stringify(m)); } catch (e) { /* stockage plein */ }
   if (syncOn()) { clearTimeout(SY.tm); SY.tm = setTimeout(syncNow, 4000); }
 }
+/* Chrome et Edge ouverts sur le même ordinateur partagent le dossier du projet : chacun reprend ce que l'autre a noté.
+   « valid » reste à chacun : l'Analyse le réécrit sans arrêt. */
+async function syncPull() {
+  const L = await DB.pull([...SYNC_KEYS.filter((k) => k !== "valid"), "vidFar"]), ks = L.filter((k) => k !== "vidFar");
+  if (L.includes("vidFar")) vsShow();
+  if (!ks.length) return false;
+  const m = syncMeta(); ks.forEach((k) => { m[k] = Date.now(); });
+  try { localStorage.setItem(SY.metaKey, JSON.stringify(m)); } catch (e) { /* stockage plein */ }
+  syncApplied(); return true;
+}
 async function gh(path, opt = {}) {
   const c = syncCfg();
   return fetch(`https://api.github.com/repos/${c.repo}${path}`, { ...opt, cache: "no-store", headers: { Authorization: "Bearer " + c.token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", ...(opt.headers || {}) } });
@@ -45,6 +55,7 @@ async function syncNow() {
   if (SY.busy) { SY.again = true; return; }
   SY.busy = true;
   try {
+    if (SERVED) await syncPull();
     for (let essai = 0; essai < 3; essai++) {
       let remote = { data: {}, meta: {} }, sha;
       const rep = await gh("");
@@ -94,7 +105,7 @@ async function syncNow() {
 function syncApplied() {
   CL = loadCL(); updateMini();
   const a = document.activeElement;
-  if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { toast("Données de ton autre appareil reçues."); return; }
+  if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { toast("Nouvelles données reçues."); return; }
   if (J.view !== "edit" && !SES.open && !etBusy()) { const y = window.scrollY; render(); window.scrollTo(0, y); }
 }
 /* captures du journal : un fichier chacune, dans le même dépôt privé */
@@ -157,9 +168,13 @@ function bindSync(box) {
   });
 }
 document.addEventListener("juv:ready", () => {
+  if (SERVED) {
+    const pull = async () => { if ((await syncPull()) && syncOn()) { clearTimeout(SY.tm); SY.tm = setTimeout(syncNow, 1500); } };
+    setInterval(pull, 20000); window.addEventListener("focus", pull); document.addEventListener("visibilitychange", () => { if (!document.hidden) pull(); });
+  }
   if (!syncable()) return;
   syncNow();
-  setInterval(() => { if (!document.hidden) syncNow(); }, 5 * 60000);
+  setInterval(() => { if (SERVED || !document.hidden) syncNow(); }, 5 * 60000);
   document.addEventListener("visibilitychange", () => { clearTimeout(SY.tm); syncNow(); });
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 });

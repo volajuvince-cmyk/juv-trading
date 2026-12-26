@@ -15,6 +15,15 @@ async function vsPost(path, body) {
   const m = (await r.json().catch(() => ({}))).message || "", e = new Error(r.status === 403 || r.status === 429 ? "GitHub demande d'attendre un peu" : r.status === 401 ? "clé refusée ou expirée" : `GitHub répond ${r.status}`);
   e.code = r.status; e.msg = m; throw e;
 }
+/* une coupure de quelques secondes ne doit pas arrêter l'envoi */
+async function vsTry(fn) {
+  for (let i = 0; ; i++) {
+    try { return await fn(); }
+    catch (e) { if (i >= 3 || (e.code && e.code < 500)) throw e; await new Promise((r) => setTimeout(r, 2000 * 2 ** i)); }
+  }
+}
+/* les autres navigateurs de cet ordinateur voient aussi ce qui est parti */
+function vsNote() { if (!SERVED || !VS.far) return; const l = vsVids().map((v) => v.id).filter((id) => VS.far.has(id)).sort(); if (JSON.stringify(l) !== JSON.stringify(DB.get("vidFar", []))) DB.set("vidFar", l); }
 /* vidéos déjà dans le dépôt privé */
 async function vsFar(max = 0) {
   if (!syncOn()) return null;
@@ -30,7 +39,7 @@ async function vsFar(max = 0) {
 async function vsHere(v) {
   const b = await VDB.get(v.id).catch(() => null);
   if (b && b.size === v.size) return async (a, z) => b.slice(a, z);
-  const l = VX.list || (await vidList());
+  let l = VX.list; if (!l || l[v.id] !== v.size) l = await vidList(); // elle vient peut-être d'être rangée
   if (!l || l[v.id] !== v.size) return null;
   return async (a, z) => { const r = await fetch(`/api/video/${v.id}`, { headers: { Range: `bytes=${a}-${z - 1}` } }); if (r.status !== 206) throw new Error("lecture impossible"); return r.blob(); };
 }
@@ -42,7 +51,8 @@ async function vsUp(v, read) {
   for (let i = part.shas.length; i < n; i++) {
     const z = Math.min(v.size, (i + 1) * VS_PART), b = await read(i * VS_PART, z);
     if (b.size !== z - i * VS_PART) throw new Error("fichier incomplet");
-    part.shas.push((await vsPost("/git/blobs", { content: await vsB64(b), encoding: "base64" })).sha);
+    const content = await vsB64(b);
+    part.shas.push((await vsTry(() => vsPost("/git/blobs", { content, encoding: "base64" }))).sha);
     vsLoc.set("part", part); VS.up.p = (i + 1) / n; vsShow();
     if (!syncOn() || !vsVids().some((x) => x.id === v.id)) throw new Error("envoi arrêté"); // retirée pendant l'envoi
   }
@@ -51,29 +61,33 @@ async function vsUp(v, read) {
     const c = await vsPost("/git/commits", { message: "Video", tree: tree.sha, parents: [] });
     await vsPost("/git/refs", { ref: `refs/heads/video-${v.id}`, sha: c.sha }).catch((e) => { if (!/already exists/i.test(e.msg || "")) throw e; });
   } catch (e) { if (e.code === 422 || e.code === 404) vsLoc.set("part", null); throw e; } // morceaux oubliés par GitHub : on recommencera
-  vsLoc.set("part", null); if (VS.far) VS.far.add(v.id);
+  vsLoc.set("part", null); if (VS.far) VS.far.add(v.id); vsNote();
 }
 /* envoie ce qui manque, une vidéo à la fois ; appelé après chaque synchronisation */
 async function vidSync() {
   if (!syncOn() || VS.busy) return;
   VS.busy = true;
   const run = async () => {
-    const far = await vsFar();
+    const far = await vsFar(), vus = new Set(); let echec = null; vsNote();
     // les retraits demandés sans connexion
     for (const id of vsLoc.get("del", [])) await vsFarDel(id);
     const c = navigator.connection, cell = c && (c.type === "cellular" || c.saveData); // pas d'envoi lourd sur les données mobiles
-    for (const v of cell ? [] : vsVids()) {
+    for (let v; !cell && (v = vsVids().find((x) => !vus.has(x.id))); ) { // relu à chaque tour : une vidéo a pu s'ajouter pendant l'envoi
+      vus.add(v.id);
       if (far.has(v.id) || v.size > VS_MAX || (VX.rec && VX.rec.id === v.id) || vsLoc.get("del", []).includes(v.id)) continue;
       if (vsVids().filter((x) => far.has(x.id)).reduce((a, x) => a + x.size, 0) + v.size > VS_ALL) { VS.err = "ton dépôt privé est presque plein, retire d'anciennes vidéos"; continue; }
       const read = await vsHere(v); if (!read) continue;
-      await vsUp(v, read); VS.up = null; vsShow();
+      try { await vsUp(v, read); } catch (e) { if (/fetch/i.test(e.message) || [401, 403, 429].includes(e.code)) throw e; if (e.message !== "envoi arrêté") echec = e; } // celle-ci bloque : les autres partent quand même
+      VS.up = null; vsShow();
     }
+    if (echec) throw echec;
   };
   try {
     VS.err = "";
     if (navigator.locks) await navigator.locks.request("juv-videos", { ifAvailable: true }, (l) => (l ? run() : null)); else await run(); // deux onglets n'envoient pas la même vidéo
   } catch (e) { VS.err = /fetch/i.test(e.message) ? "pas de connexion" : e.message === "envoi arrêté" ? "" : e.message; }
   VS.up = null; VS.busy = false; vsShow();
+  clearTimeout(VS.tm); if (VS.err) VS.tm = setTimeout(vidSync, 60000); // on réessaie, même page cachée
 }
 /* télécharge une vidéo et la garde sur cet appareil */
 async function vsDown(v) {
@@ -103,6 +117,7 @@ async function vsFarDel(id) {
 /* où en est cette vidéo, sous le lecteur ou à sa place */
 function vsState(v, here) {
   if (VS.down && VS.down.id === v.id) return `Téléchargement : ${Math.round(VS.down.p * 100)} %`;
+  if (!syncOn() && here && SERVED) return DB.get("vidFar", []).includes(v.id) ? "Disponible sur tous tes appareils" : `Pas encore sur ton téléphone. ${syncable() ? "La synchronisation n'est pas activée dans ce navigateur : active-la dans l'onglet Journal, ou ouvre aussi l'application dans le navigateur où elle l'est." : "Elle partira depuis l'ordinateur."}`;
   if (!syncOn()) return here ? "" : "Cette vidéo est sur l'appareil où tu l'as enregistrée. Active la synchronisation dans l'onglet Journal, sur tes deux appareils, pour la voir ici.";
   if (VS.up && VS.up.id === v.id) return `Envoi vers tes autres appareils : ${Math.round(VS.up.p * 100)} %. Garde l'application ouverte.`;
   if (VS.far && VS.far.has(v.id)) return here ? "Disponible sur tous tes appareils" : "";

@@ -1,7 +1,7 @@
 /* (fichier renommé : les bloqueurs de publicité bloquent tout fichier appelé « analyse.js »)
    Module G — Analyse de marché (phase 5) : lecture mécanique de la séquence de Juvince, à comparer avec sa préparation.
    BTC et or : Binance. EURUSD et GBPUSD : Kraken. AUDCAD et DXY : calculés à partir des paires de Kraken.
-   NASDAQ : contrat qui suit l'indice (Hyperliquid). US30 et synthétiques : import des bougies (CSV).
+   NASDAQ : contrat qui suit l'indice (Hyperliquid). Indices synthétiques : Deriv. US30 : import des bougies (CSV).
    Stratégie 3.0 : FVG H4 (sinon H1) dans la bonne zone Fibonacci, puis confirmation M30 / M15 (exec.js). Aucun signal. */
 "use strict";
 
@@ -52,6 +52,27 @@ async function hyper(iv, n, coin) {
   if (!r.ok) throw new Error("source des prix indisponible (HTTP " + r.status + ")");
   return cleanFx((await r.json()).map((b) => ({ t: b.t, o: +b.o, h: +b.h, l: +b.l, c: +b.c })), /GOLD/.test(coin) ? 12 : 5); // l'or fait de vraies grandes mèches aux annonces
 }
+/* indices synthétiques : prix publics de Deriv, sans compte ni clé. Une seule connexion, fermée après 40 s sans demande. */
+const DV = { p: null, ws: null, n: 0, wait: new Map(), tm: null };
+function derivOpen() {
+  return DV.p || (DV.p = new Promise((res, rej) => {
+    const ws = new WebSocket("wss://api.derivws.com/trading/v1/options/ws/public"), tm = setTimeout(() => ws.close(), 10000);
+    const end = () => { clearTimeout(tm); if (DV.ws === ws || !DV.ws) { DV.p = DV.ws = null; DV.wait.forEach((w) => w.rej(new Error("Deriv ne répond pas"))); DV.wait.clear(); } rej(new Error("Deriv ne répond pas")); };
+    ws.onopen = () => { clearTimeout(tm); DV.ws = ws; res(ws); };
+    ws.onclose = ws.onerror = end;
+    ws.onmessage = (e) => { const d = JSON.parse(e.data), w = DV.wait.get(d.req_id); if (!w) return; DV.wait.delete(d.req_id); d.error ? w.rej(new Error("Deriv : " + d.error.message)) : w.res(d); };
+  }));
+}
+async function deriv(sec, n, sym, since) {
+  const ws = await derivOpen(), id = ++DV.n;
+  clearTimeout(DV.tm); DV.tm = setTimeout(() => { if (DV.ws) DV.ws.close(); }, 40000);
+  const d = await new Promise((res, rej) => {
+    const tm = setTimeout(() => { DV.wait.delete(id); rej(new Error("Deriv ne répond pas")); ws.close(); }, 12000), fin = (f) => (x) => { clearTimeout(tm); f(x); };
+    DV.wait.set(id, { res: fin(res), rej: fin(rej) });
+    ws.send(JSON.stringify({ ticks_history: sym, style: "candles", granularity: sec, end: "latest", count: n, ...(since ? { start: Math.floor(since / 1000) } : {}), req_id: id }));
+  });
+  return d.candles.filter((b) => b.epoch % sec === 0).map((b) => ({ t: b.epoch * 1000, o: +b.open, h: +b.high, l: +b.low, c: +b.close })); // la première peut être entamée
+}
 /* marchés calculés. DXY = formule officielle (6 devises) ; couronne suédoise : taux du jour de la BCE.
    Hauts et bas estimés à mi-chemin des extrêmes possibles : vérifié sur 250 jours, écart médian ≈ 0,1 point de DXY */
 const CALC = {
@@ -89,7 +110,7 @@ function once(key, get) {
   return p;
 }
 /* d'où viennent les bougies, en une phrase */
-const liveNote = (m) => ({ XAUUSD: "Or lu sur un contrat qui suit le prix de l'or : environ 1 à 2 $ d'écart avec OANDA.", BTC: "Bougies de Binance.", DXY: "DXY calculé avec sa formule officielle : jusqu'à 0,5 point d'écart avec TradingView.", AUDCAD: "AUDCAD calculé avec AUDUSD et USDCAD : une vingtaine de pips d'écart possibles.", NASDAQ: "NASDAQ lu sur un contrat qui suit l'indice : les niveaux peuvent différer de ton courtier." }[m] || "Bougies de Kraken : quelques pips d'écart possibles avec ton courtier.");
+const liveNote = (m) => ({ XAUUSD: "Or lu sur un contrat qui suit le prix de l'or : environ 1 à 2 $ d'écart avec OANDA.", BTC: "Bougies de Binance.", DXY: "DXY calculé avec sa formule officielle : jusqu'à 0,5 point d'écart avec TradingView.", AUDCAD: "AUDCAD calculé avec AUDUSD et USDCAD : une vingtaine de pips d'écart possibles.", NASDAQ: "NASDAQ lu sur un contrat qui suit l'indice : les niveaux peuvent différer de ton courtier." }[m] || (mkOf(m).synth ? "Prix officiels de Deriv, ouverts 24 h sur 24." : "") || "Bougies de Kraken : quelques pips d'écart possibles avec ton courtier.");
 /* semaines du lundi au vendredi, à partir du Daily */
 function weeksFrom(D) {
   const out = [];
@@ -117,6 +138,7 @@ function h4From(B, a) {
 async function liveTick(market) {
   const [src, ...rest] = (mkOf(market).auto || "").split(":"), sym = rest.join(":");
   if (src === "binance") return (await binance("15m", 1, sym)).pop();
+  if (src === "deriv") return (await deriv(900, 2, sym)).pop();
   if (src === "hl") {
     const r = await fetch("https://api.hyperliquid.xyz/info", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "candleSnapshot", req: { coin: sym, interval: "15m", startTime: Date.now() - 900000, endTime: Date.now() } }) });
     const b = r.ok && (await r.json()).pop(); return b ? { t: b.t, o: +b.o, h: +b.h, l: +b.l, c: +b.c } : null;
@@ -128,6 +150,7 @@ function liveBars(market, tf) {
   const [src, ...rest] = (mkOf(market).auto || "").split(":"), sym = rest.join(":"), iv = LIVE_IV[tf];
   const h1All = () => (src === "hl" ? once(`h|${sym}|H1`, () => hyper("1h", 1500, sym)) : liveBars(market, "H1"));
   if (src === "binance") return once(`b|${sym}|${tf}`, () => binance(iv[0], iv[2], sym));
+  if (src === "deriv" && tf !== "W") return once(`d|${sym}|${tf}`, () => deriv(iv[1] * 60, iv[2], sym));
   if (src && tf === "H4" && mkOf(market).h4 != null) return h1All().then((B) => h4From(B, mkOf(market).h4));
   if (src === "hl" && tf === "H1") return h1All().then((B) => B.slice(-500));
   if (src && tf === "W") return liveBars(market, "D").then(weeksFrom);
@@ -289,7 +312,7 @@ const overlap = (a, b) => a && b && a.top >= b.bot && a.bot <= b.top;
 
 /* ═════════ JUV STRATÉGIE 3.0 ═════════ */
 function analyse(data, market) {
-  const { D, H4, H1, M15, px } = data, dec = mkOf(market).pip ? 5 : px < 10 ? 5 : px < 1000 ? 3 : 2;
+  const { D, H4, H1, M15, px } = data, dec = mkOf(market).dec != null ? mkOf(market).dec : mkOf(market).pip ? 5 : px < 10 ? 5 : px < 1000 ? 3 : 2;
   // 1 · tendance et zone
   const { a, b, z: zone, leg, dir } = trendZone(H4, H1, px);
   let where = null, legT = null;

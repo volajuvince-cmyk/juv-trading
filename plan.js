@@ -76,7 +76,7 @@ const sgDet = (t, pts) => `<details class="card"><summary>${t}</summary><ul clas
 
 function pageStrategie() {
   const t = torontoNow();
-  const day = (d) => `<div class="day ${MARCHES[d] ? "on" : ""} ${d === t.wd ? "today" : ""}"><b>${JOURS[d].slice(0, 3)}</b><span class="m">${d === 6 ? "V100 · V25" : MARCHES[d] ? "Je trade" : d === 0 ? "Prépa" : "Repos"}</span></div>`;
+  const day = (d) => `<div class="day ${MARCHES[d] ? "on" : ""} ${d === t.wd ? "today" : ""}"><b>${JOURS[d].slice(0, 3)}</b><span class="m">${d === 6 ? "Synthét." : MARCHES[d] ? "Je trade" : d === 0 ? "Prépa" : "Repos"}</span></div>`;
   return `
   ${pageHead("JUV STRATÉGIE 3.0", "Ma stratégie", "Une tendance, une zone, une confirmation.", `<div class="actions"><a class="btn" href="#checklist">Ma checklist</a></div>`)}
   <section class="card sg" id="sgHero">${sgHero()}</section>
@@ -95,7 +95,7 @@ function pageStrategie() {
   <section class="card" style="margin:16px 0"><h2>Mes jours et mes marchés</h2>
     <div class="week">${[1, 2, 3, 4, 5, 6, 0].map(day).join("")}</div>
     <div class="sg-mk"><div><small>Mes priorités</small><p class="big">${["Or", "BTC", "NASDAQ"].map((x) => `<span>${x}</span>`).join("")}</p></div>
-      <div><small>Ensuite</small><p>EURUSD · GBPUSD · AUDCAD · US30</p></div><div><small>Samedi</small><p>Volatility 100 (2s) · Volatility 25 (1s)</p></div></div></section>
+      <div><small>Ensuite</small><p>EURUSD · GBPUSD · AUDCAD · US30</p></div><div><small>Samedi</small><p>Synthétiques Deriv : ${SYNTHS.join(" · ")}</p></div></div></section>
 
   <div class="grid calt">
     ${sgDet("IFVG et breaker, c'est quoi ?", ["<b>IFVG :</b> une FVG contraire à mon trade qui se fait casser en clôture. Pour vendre, c'est la FVG haussière laissée par la montée qui a pris la liquidité. Pour acheter, l'inverse.", "<b>Breaker :</b> quand il n'y a pas de FVG, le bloc de bougies juste avant l'impulsion. J'attends aussi sa cassure en clôture."])}

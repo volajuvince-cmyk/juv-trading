@@ -6,15 +6,16 @@
    le navigateur n'en garde qu'une copie. Sans serveur (index.html ouvert directement) : tout reste dans le navigateur. */
 /* SERVED = la page vient du serveur de l'ordinateur ; sinon (GitHub Pages) tout vit dans le navigateur. Vérifié au démarrage. */
 let SERVED = /^https?:/.test(location.protocol) && !/\.github\.io$/.test(location.hostname);
-const SYNC = { timers: {}, ok: null, pending: 0 };
+const SYNC = { timers: {}, n: {}, ok: null, pending: 0 };
 function pushKey(k) {
-  clearTimeout(SYNC.timers[k]);
-  SYNC.timers[k] = setTimeout(async () => {
+  clearTimeout(SYNC.timers[k]); SYNC.n[k] = (SYNC.n[k] || 0) + 1;
+  const tm = (SYNC.timers[k] = setTimeout(async () => {
     try {
       const r = await fetch("/api/store/" + encodeURIComponent(k), { method: "PUT", headers: { "Content-Type": "application/json" }, body: localStorage.getItem("juv." + k) || "null" });
       SYNC.ok = r.ok;
     } catch (e) { SYNC.ok = false; }
-  }, 600);
+    if (SYNC.ok && SYNC.timers[k] === tm) delete SYNC.timers[k]; // tant qu'il est là, le dossier n'a pas ma dernière version
+  }, 600));
 }
 const DB = {
   get(k, def) { try { const v = JSON.parse(localStorage.getItem("juv." + k)); return v == null ? def : v; } catch (e) { return def; } },
@@ -42,6 +43,21 @@ const DB = {
         if (full && full.startsWith("juv.") && !(full.slice(4) in srv)) pushKey(full.slice(4));
       }
     } catch (e) { SYNC.ok = false; }
+  },
+  /* un autre navigateur du même ordinateur a écrit dans le dossier : on reprend ses changements. Renvoie les clés changées. */
+  async pull(keys) {
+    if (!SERVED) return [];
+    const n = { ...SYNC.n }, out = [];
+    try {
+      const r = await fetch("/api/store", { cache: "no-store" }); if (!r.ok) return [];
+      const srv = await r.json();
+      for (const k of keys) {
+        if (!(k in srv) || SYNC.timers[k] || SYNC.n[k] !== n[k]) continue; // modifié ici entre-temps : ma version part d'abord
+        const v = JSON.stringify(srv[k]); if (srv[k] == null || v === localStorage.getItem("juv." + k)) continue;
+        localStorage.setItem("juv." + k, v); out.push(k);
+      }
+    } catch (e) { /* serveur fermé ou stockage plein : on garde ce qu'on a */ }
+    return out;
   },
 };
 
@@ -180,6 +196,7 @@ const withCur = (opts, cur) => (cur && !opts.includes(cur) ? [...opts, cur] : op
    days : jours de trading · cur : devises dont les annonces comptent · tv : graphique · auto : lecture automatique possible
    dxy : -1 = va normalement à l'inverse du dollar · ref : sert de boussole, ne se trade pas · prio : marché prioritaire · u : devise du résultat */
 /* h4 : heure de New York où commencent les bougies H4 sur TradingView (vérifié le 24/12/2026) ; sans h4, découpage UTC (BTC) */
+const SYN_AIDE = "1 lot = 1 $ par point en général ; vérifie dans MT5 : clic droit sur l'indice, puis Spécification";
 const MK = [
   { id: "DXY", nom: "Dollar", days: [], cur: ["USD"], tv: "CAPITALCOM:DXY", auto: "calc:DXY", h4: 16, ref: true },
   { id: "XAUUSD", prio: true, nom: "Or", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:XAUUSD", auto: "hl:xyz:GOLD", h4: 17, dxy: -1, lot: 100, aide: "1 lot = 100 onces : 0,01 lot = 1 $ par dollar de mouvement" },
@@ -189,11 +206,20 @@ const MK = [
   { id: "GBPUSD", nom: "Livre / Dollar", days: [2, 3, 4], cur: ["GBP", "USD"], tv: "OANDA:GBPUSD", auto: "kraken:GBPUSD", h4: 17, dxy: -1, lot: 100000, aide: "1 lot = 100 000 £ : 0,01 lot = 0,10 $ par pip", pip: 0.0001 },
   { id: "AUDCAD", nom: "Dollar australien / canadien", days: [2, 3, 4], cur: ["AUD", "CAD"], tv: "OANDA:AUDCAD", auto: "calc:AUDCAD", h4: 17, lot: 100000, aide: "1 lot = 100 000 AUD : 0,01 lot = 0,10 $ CAD par pip", pip: 0.0001, u: "CAD" },
   { id: "US30", nom: "Dow Jones", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:US30USD", lot: 1, aide: "dépend du courtier (souvent 1 $ ou 10 $ par point pour 1 lot)" },
-  { id: "V100 (2s)", nom: "Volatility 100", days: [6], cur: [], tv: "DERIV:VOLATILITY_100_INDEX", lot: 1, aide: "vérifie la taille de contrat sur Deriv", synth: true },
-  { id: "V25 (1s)", nom: "Volatility 25", days: [6], cur: [], tv: "DERIV:VOLATILITY_25_1S_INDEX", lot: 1, aide: "vérifie la taille de contrat sur Deriv", synth: true },
+  // indices synthétiques Deriv : ouverts 24 h sur 24, prix publics de Deriv ; dec = décimales
+  { id: "V10 (2s)", nom: "Volatility 10", days: [6], cur: [], tv: "DERIV:VOLATILITY_10_INDEX", auto: "deriv:R_10", dec: 3, lot: 1, aide: SYN_AIDE, synth: true },
+  { id: "V25 (2s)", nom: "Volatility 25", days: [6], cur: [], tv: "DERIV:VOLATILITY_25_INDEX", auto: "deriv:R_25", dec: 3, lot: 1, aide: SYN_AIDE, synth: true },
+  { id: "V25 (1s)", nom: "Volatility 25 (1s)", days: [6], cur: [], tv: "DERIV:VOLATILITY_25_1S_INDEX", auto: "deriv:1HZ25V", dec: 2, lot: 1, aide: SYN_AIDE, synth: true },
+  { id: "V50 (2s)", nom: "Volatility 50", days: [6], cur: [], tv: "DERIV:VOLATILITY_50_INDEX", auto: "deriv:R_50", dec: 4, lot: 1, aide: SYN_AIDE, synth: true },
+  { id: "V50 (1s)", nom: "Volatility 50 (1s)", days: [6], cur: [], tv: "DERIV:VOLATILITY_50_1S_INDEX", auto: "deriv:1HZ50V", dec: 2, lot: 1, aide: SYN_AIDE, synth: true },
+  { id: "V75 (2s)", nom: "Volatility 75", days: [6], cur: [], tv: "DERIV:VOLATILITY_75_INDEX", auto: "deriv:R_75", dec: 2, lot: 1, aide: SYN_AIDE, synth: true },
+  { id: "V75 (1s)", nom: "Volatility 75 (1s)", days: [6], cur: [], tv: "DERIV:VOLATILITY_75_1S_INDEX", auto: "deriv:1HZ75V", dec: 2, lot: 1, aide: SYN_AIDE, synth: true },
+  { id: "V100 (2s)", nom: "Volatility 100", days: [6], cur: [], tv: "DERIV:VOLATILITY_100_INDEX", auto: "deriv:R_100", dec: 2, lot: 1, aide: SYN_AIDE, synth: true },
 ];
 const mkOf = (id) => MK.find((m) => m.id === id) || { id, nom: id, days: [], cur: ["USD"], lot: 1 };
 const MARKETS = MK.filter((m) => !m.ref).map((m) => m.id);          // ceux qui se tradent
+const SYNTHS = MK.filter((m) => m.synth).map((m) => m.id);
+const SYN_COURT = "V10 · V25 · V50 · V75 · V100";
 const WEEK_MARKETS = MK.filter((m) => !m.synth).map((m) => m.id);   // ceux de la préparation de la semaine
 /* graphique TradingView intégré (officiel, gratuit) : interval = "W", "D", "240", "60", "15", "5" */
 const tvChart = (id, interval, h = 420) => `<iframe class="tvc" style="height:${h}px" title="Graphique ${esc(id)}" src="https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent(mkOf(id).tv)}&interval=${interval}&theme=dark&style=1&hideideas=1&timezone=America%2FToronto&locale=fr"></iframe>`;

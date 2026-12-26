@@ -9,7 +9,7 @@ const tcGet = () => { const l = DB.get("live", null); return l && l.id ? l : nul
 const tcSet = (o) => { DB.set("live", { ...tcGet(), ...o, _t: Date.now() }); tcTick(); tcDraw(); };
 const tcClear = () => { DB.set("live", { id: null, _t: Date.now() }); Object.assign(TC, { bars: [], iv: 0, key: "", px: null, at: 0, last: 0, err: false, ev: null, panel: "" }); tcBar(); };
 const tcNum = (s) => { let x = String(s == null ? "" : s).replace(/[\s\u00a0\u202f$]/g, ""); if (x.includes(",") && x.includes(".")) x = x.replace(/,/g, ""); x = x.replace(",", "."); return /^-?\d+(\.\d+)?$/.test(x) ? +x : NaN; };
-const tcDec = (p) => (p < 10 ? 5 : 2);
+const tcDec = (p) => (p < 10 ? 5 : p < 100 ? 4 : 2);
 const tcDir = (l) => (l.sens === "Achat" ? 1 : -1);
 const tcAt = (l, r) => l.en + tcDir(l) * r * Math.abs(l.en - l.sl); // prix d'un palier en R
 const tcR = (l, p) => ((p - l.en) * tcDir(l)) / Math.abs(l.en - l.sl);
@@ -19,11 +19,12 @@ const tcRtxt = (r) => (Math.abs(r) < 0.05 ? "0R" : (r > 0 ? "+" : "−") + Math.
 const tcHm = (t) => new Date(t).toLocaleTimeString("fr-CA", { timeZone: "America/Toronto", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).replace(/\s*h\s*/, ":");
 const tcAuto = (l) => !!mkOf(l.marche).auto;
 /* l'or, les indices et le forex ferment le week-end ; les contrats qui les suivent, non */
-const tcOpenAt = (m, t) => { if (m === "BTC") return true; const d = new Date(t), w = d.getUTCDay(), h = d.getUTCHours(); return !(w === 6 || (w === 5 && h >= 22) || (w === 0 && h < 22)); };
+const tcOpenAt = (m, t) => { if (m === "BTC" || mkOf(m).synth) return true; const d = new Date(t), w = d.getUTCDay(), h = d.getUTCHours(); return !(w === 6 || (w === 5 && h >= 22) || (w === 0 && h < 22)); };
 
 /* ═════════ bougies fines depuis « since » ═════════ */
 async function tcFetch(m, iv, since) {
   const [src, ...rest] = mkOf(m).auto.split(":"), sym = rest.join(":");
+  if (src === "deriv") return deriv(iv * 60, 5000, sym, Math.floor(since / (iv * 60000)) * iv * 60000);
   if (src === "binance") return binance(iv + "m", Math.min(1000, Math.ceil((Date.now() - since) / (iv * 60000)) + 1), sym);
   if (src === "hl") {
     const r = await fetch("https://api.hyperliquid.xyz/info", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "candleSnapshot", req: { coin: sym, interval: iv + "m", startTime: since, endTime: Date.now() } }) });
@@ -220,7 +221,7 @@ const tcRead = (f) => { const g = (k) => (new FormData(f).get(k) || "").trim(); 
 const tcBad = (v) => (!v.sens ? "Choisis achat ou vente." : !(v.en > 0) ? "Écris ton prix d'entrée." : !(v.sl > 0) ? "Écris ton stop." : (v.en - v.sl) * tcDir(v) <= 0 ? `Pour ${v.sens === "Achat" ? "un achat, le stop doit être sous" : "une vente, le stop doit être au-dessus de"} l'entrée.` : "");
 function tcPreview(f) {
   const v = tcRead(f), p = f.querySelector("#tcPrev"), n = (r) => `<b>${fmtNum(tcAt(v, r), tcDec(v.en))}</b>`;
-  p.innerHTML = tcBad(v) ? "" : `Stop à BE quand le prix touche ${n(1)}. Objectif 1,5R à ${n(1.5)}, maximum 2R à ${n(2)}.${tcMoney(v, -1) ? ` Tu risques <b>${tcMoney(v, 1)}</b>.` : ""}${v.lot > 0.01 ? " Ton plan dit lot 0,01 pour le moment." : ""}`;
+  p.innerHTML = tcBad(v) ? "" : `Stop à BE quand le prix touche ${n(1)}. Objectif 1,5R à ${n(1.5)}, maximum 2R à ${n(2)}.${tcMoney(v, -1) ? ` Tu risques <b>${tcMoney(v, 1)}</b>.` : ""}${v.lot > 0.01 && !mkOf(v.marche).synth ? " Ton plan dit lot 0,01 pour le moment." : ""}`;
 }
 async function tcLock(on) { // sur téléphone : l'écran ne s'éteint pas tant que cette page est ouverte
   try { if (on && !TC.lock && "wakeLock" in navigator && !document.hidden) { TC.lock = await navigator.wakeLock.request("screen"); TC.lock.addEventListener("release", () => { TC.lock = null; }); if (!TC.open) TC.lock.release(); } else if (!on && TC.lock) TC.lock.release(); } catch (e) { TC.lock = null; }
