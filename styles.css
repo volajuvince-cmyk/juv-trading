@@ -938,3 +938,7 @@ input[type=text].et-ti { font: 700 22px/1.3 Inter, sans-serif; background: trans
 .hi { list-style: none; margin: 12px 0 0; padding: 0; } .hi li { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
 .hi time { color: var(--txt3); font-size: 13px; font-variant-numeric: tabular-nums; line-height: 22px; } .hi small { display: block; color: var(--txt2); font-size: 13px; }
 .hi .ok b { color: var(--ok); } .hi .bad b { color: var(--red2); }
+/* ma position dans l'Analyse */
+.posi { margin-bottom: 18px; border-bottom: 1px solid var(--line); padding-bottom: 6px; } .posi h3 { margin: 0 0 10px; font-size: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.posi .am { margin-bottom: 0; } .posi-s { font: 600 12px/1 Inter, sans-serif; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line2); color: var(--txt2); }
+.posi-s.s-tp1, .posi-s.s-tp2 { color: var(--ok); } .posi-s.s-sl { color: var(--red2); }

@@ -85,12 +85,8 @@ function anZones(r) {
 }
 /* repères : seulement ce qui sert à décider */
 function anMarks(r) {
-  const f = anF(r), c = [], x = r.x;
-  if (r.k === "aplus" && !mkOf(A.market).ref) { // pas de niveaux d'entrée quand le trade est hors plan
-    const en = x.open ? x.open.p : r.px, R = (x.ext - en) * -r.dir;
-    if (R > 0) c.push(["Entrée", f(en), ""], ["Stop", f(x.ext), "sl"], ["TP1 · BE", f(en + r.dir * PLAN.tp1 * R), "tp"], ["Objectif 1,5R", f(en + r.dir * PLAN.tp * R), "tp"]);
-  }
-  if (r.liq != null) c.push(["Prochaine liquidité H4", f(r.liq), ""]);
+  const f = anF(r), c = [];
+  if (r.liq != null && !posOf(r)) c.push(["Prochaine liquidité H4", f(r.liq), ""]);
   if (r.bias) c.push(["Daily (facultatif)", `${r.bias === 1 ? "Haussier" : "Baissier"}${r.dir ? (r.bias === r.dir ? ", même sens" : ", sens contraire") : ""}`, ""]);
   return c.length ? `<div class="am">${c.map(([a, b, k]) => `<div class="${k}"><small>${a}</small><b>${b}</b></div>`).join("")}</div>` : "";
 }
@@ -120,9 +116,11 @@ function anShapes(r, tf, B) {
   }
   if (!big && x.n === 4) {
     const k = idx(x.at[3].t); dots.push({ i: k, p: B[k].c, n: "Clôture : cassé", c: "#ffffff", s: buy ? 1 : -1 });
-    if (!r.late) { lines.push({ i: k, p: x.ext, n: `Stop ${f(x.ext)}`, c: TR_COL.dn, d: true }); prices.push(x.ext); }
   }
-  return { boxes, lines, dots, prices };
+  // ma position, sur toutes les unités ; la page Semaine a déjà la sienne dans la prévision
+  const P = current() === "semaine" ? null : posOf(r);
+  if (P) prices.push(P.sl, P.tp2, ...(P.liq && P.lr <= 5 ? [P.liq.p] : []));
+  return { boxes, lines, dots, prices, fc: P ? posDraw(P, B, f) : null };
 }
 const anIdx = (B, t) => { if (t <= B[0].t) return 0; let i = B.length - 1; while (i > 0 && B[i].t > t) i--; return i; };
 /* le calque : zones, lignes, points, et la prévision s'il y en a une (fc) */
@@ -300,7 +298,7 @@ function pageAnalyse() {
   ${anNowHtml(r, m)}` : ""}
   <div class="${r ? "anw" : ""}">
     ${anCard(m)}
-    ${r ? `<section class="card an-s"><h2>Ma séquence</h2>${anPath(r)}${anMarks(r)}${anZones(r)}
+    ${r ? `<section class="card an-s"><h2>Ma séquence</h2>${posHtml(r)}${anPath(r)}${anMarks(r)}${anZones(r)}
       ${saHtml(m)}
       <div class="actions"><a class="btn ${now.k === "go" ? "red" : ""}" href="#checklist">Ouvrir ma checklist</a><a class="btn ghost" href="#preparation">Ma journée</a></div></section>` : ""}
   </div>
