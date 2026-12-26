@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "7 * * * *" # calendrier économique, chaque heure
+    - cron: "7 * * * *" # calendrier économique et nouvelles, chaque heure
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,6 +35,8 @@ jobs:
           else
             curl -fsS --max-time 30 "$SITE/data/calendrier.json" -o _site/data/calendrier.json || echo '{"ok": false, "error": "calendrier indisponible", "events": []}' > _site/data/calendrier.json
           fi
+          # nouvelles du marché ; si aucune source ne répond, on garde celles déjà en ligne
+          node outils/infos.mjs _site/data/infos.json || curl -fsS --max-time 30 "$SITE/data/infos.json" -o _site/data/infos.json || echo '{"ok": false, "items": []}' > _site/data/infos.json
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site

@@ -9,6 +9,8 @@
 !server.py
 !icons/
 !icons/*.png
+!outils/
+!outils/infos.mjs
 !.github/
 !.github/workflows/
 !.github/workflows/*.yml

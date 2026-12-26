@@ -314,6 +314,7 @@ function pageCal() {
     `<div class="actions"><button class="btn ${notif && !blocked ? "red" : "ghost"}" id="calNotif" aria-pressed="${notif}">${blocked ? "Alerte bloquée" : notif ? "Alerte 30 min activée" : "M'alerter 30 min avant"}</button><button class="btn ghost" id="calRefresh" ${fileMode ? "disabled" : ""}>${svg("refresh")}<span>Actualiser</span></button></div>`)}
   <p class="note cal-s"><span class="dot ${sync.ok && !fileMode ? "on" : ""}"></span>${syncTxt}</p>
   ${next ? `<button class="nx" data-day="${next.date}"><span><small>Prochaine annonce</small><b>${esc(next.title)}</b><em>${esc(dateFr(next.date))} · ${esc(next.time)}</em></span><strong>${minutesUntil(next) > 0 ? fmtDur(minutesUntil(next)) : "maintenant"}</strong></button>` : ""}
+  ${pointHtml()}
   <div class="calw">${calGrid(from, sel)}${calDay(sel)}</div>
   <div class="grid calt">
     ${alertCard()}
@@ -341,6 +342,7 @@ function pageCal() {
 
 BINDS.calendrier = (view) => {
   if (typeof bindDayRisk === "function") bindDayRisk(view);
+  bindPoint(view);
   const keep = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
   view.querySelectorAll("[data-day]").forEach((b) => b.addEventListener("click", () => {
     const d = b.dataset.day, wk = Math.round((Date.parse(mondayOf(d)) - Date.parse(mondayOf(isoToday()))) / 6048e5);
