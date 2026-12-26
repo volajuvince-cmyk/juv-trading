@@ -110,7 +110,7 @@ function once(key, get) {
   return p;
 }
 /* d'où viennent les bougies, en une phrase */
-const liveNote = (m) => ({ XAUUSD: "Or lu sur un contrat qui suit le prix de l'or : environ 1 à 2 $ d'écart avec OANDA.", BTC: "Bougies de Binance.", DXY: "DXY calculé avec sa formule officielle : jusqu'à 0,5 point d'écart avec TradingView.", AUDCAD: "AUDCAD calculé avec AUDUSD et USDCAD : une vingtaine de pips d'écart possibles.", NASDAQ: "NASDAQ lu sur un contrat qui suit l'indice : les niveaux peuvent différer de ton courtier." }[m] || (mkOf(m).synth ? "Prix officiels de Deriv, ouverts 24 h sur 24." : "") || "Bougies de Kraken : quelques pips d'écart possibles avec ton courtier.");
+const liveNote = (m) => ({ XAUUSD: "Or lu sur un contrat qui suit le prix de l'or : environ 1 à 2 $ d'écart avec OANDA.", BTC: "Bougies de Deriv, comme ton graphique TradingView.", DXY: "DXY calculé avec sa formule officielle : jusqu'à 0,5 point d'écart avec TradingView.", AUDCAD: "AUDCAD calculé avec AUDUSD et USDCAD : une vingtaine de pips d'écart possibles.", NASDAQ: "NASDAQ lu sur un contrat qui suit l'indice : les niveaux peuvent différer de ton courtier." }[m] || (mkOf(m).synth ? "Prix officiels de Deriv, ouverts 24 h sur 24." : "") || "Bougies de Kraken : quelques pips d'écart possibles avec ton courtier.");
 /* semaines du lundi au vendredi, à partir du Daily */
 function weeksFrom(D) {
   const out = [];
@@ -148,10 +148,11 @@ async function liveTick(market) {
 /* bougies en direct d'un marché à lecture automatique ; la dernière peut être en cours */
 function liveBars(market, tf) {
   const [src, ...rest] = (mkOf(market).auto || "").split(":"), sym = rest.join(":"), iv = LIVE_IV[tf];
-  const h1All = () => (src === "hl" ? once(`h|${sym}|H1`, () => hyper("1h", 1500, sym)) : liveBars(market, "H1"));
+  const h1All = () => (src === "hl" ? once(`h|${sym}|H1`, () => hyper("1h", 1500, sym)) : src === "deriv" ? once(`d|${sym}|H1`, () => deriv(3600, 2000, sym)) : liveBars(market, "H1"));
   if (src === "binance") return once(`b|${sym}|${tf}`, () => binance(iv[0], iv[2], sym));
-  if (src === "deriv" && tf !== "W") return once(`d|${sym}|${tf}`, () => deriv(iv[1] * 60, iv[2], sym));
   if (src && tf === "H4" && mkOf(market).h4 != null) return h1All().then((B) => h4From(B, mkOf(market).h4));
+  if (src === "deriv" && tf === "H1") return h1All().then((B) => B.slice(-500));
+  if (src === "deriv" && tf !== "W") return once(`d|${sym}|${tf}`, () => deriv(iv[1] * 60, iv[2], sym));
   if (src === "hl" && tf === "H1") return h1All().then((B) => B.slice(-500));
   if (src && tf === "W") return liveBars(market, "D").then(weeksFrom);
   if (src === "kraken") return once(`k|${sym}|${iv[1]}`, () => kraken(iv[1], sym));
@@ -295,45 +296,89 @@ function legInfo(s) {
   const ote = s.st === -1 ? [s.legLo + 0.62 * r, s.legLo + 0.79 * r] : [s.legLo + 0.21 * r, s.legLo + 0.38 * r];
   return { hi: s.legHi, lo: s.legLo, eq, ote };
 }
-/* mes FVG d'une unité, avec le filtre Fibonacci : le tracé va du départ à l'extrême du mouvement en cours.
-   Haussière valable sous 50 % (discount), baissière valable au-dessus (premium) ; la plus récente d'abord */
+/* tous les tracés Fibonacci d'une unité, comme à l'œil : d'abord le dernier swing (du dernier swing high
+   jusqu'au plus bas fait depuis, ou du dernier swing low jusqu'au plus haut), puis le grand mouvement. Un nouveau swing donne un nouveau tracé. */
+function fibLegs(B, s) {
+  const L = [], m = legInfo(s), at = atrArr(B), n = B.length, P = 2, free = (i, up) => { for (let j = i + 1; j < n; j++) if (up ? B[j].h > B[i].h : B[j].l < B[i].l) return false; return true; };
+  for (const up of [true, false]) for (let i = n - 1 - P; i >= Math.max(P, n - 60); i--) {
+    let ok = true;
+    for (let j = i - P; j <= i + P && ok; j++) if (j !== i && (up ? B[j].h > B[i].h || (j < i && B[j].h === B[i].h) : B[j].l < B[i].l || (j < i && B[j].l === B[i].l))) ok = false;
+    if (!ok || !free(i, up)) continue;
+    const w = B.slice(i), hi = up ? B[i].h : Math.max(...w.map((b) => b.h)), lo = up ? Math.min(...w.map((b) => b.l)) : B[i].l;
+    if (hi - lo >= 1.5 * at[n - 1]) L.push({ ...legInfo({ st: up ? -1 : 1, legHi: hi, legLo: lo }), i, dir: up ? -1 : 1, n: "dernier swing" });
+    break;
+  }
+  if (m) L.push({ ...m, i: s.protI, dir: 0, n: "grand mouvement" });
+  return L;
+}
+/* mes FVG d'une unité, avec le filtre Fibonacci : haussière valable sous 50 % (discount), baissière au-dessus (premium).
+   Sur le dernier swing, seule la FVG laissée dans le sens de ce swing compte. Une FVG reste valable tant qu'aucune bougie
+   de son unité n'a CLÔTURÉ au-delà : un simple passage du prix ne l'efface pas. */
 function fibZone(B, tf, px) {
-  const s = structure(B, 3), leg = legInfo(s), L = !leg ? [] : fvgList(B)
-    .filter((f) => f.valid && f.iEnd >= s.protI && f.top > leg.lo && f.bot < leg.hi && (f.dir === 1 ? px > f.bot : px < f.top))
-    .map((f) => ({ ...f, tf, tEnd: B[f.iEnd].t + TF_MS[tf], side: f.mid >= leg.eq ? "Premium" : "Discount", pd: f.dir === -1 ? f.mid >= leg.eq : f.mid <= leg.eq })).reverse();
-  return { tf, s, leg, f: L.find((f) => f.pd) || null, bad: L.find((f) => !f.pd) || null };
+  const s = structure(B, 3), legs = fibLegs(B, s), all = [], bads = [], V = fvgList(B).filter((f) => f.valid).reverse();
+  legs.forEach((leg) => { let top = true; V.forEach((f) => {
+    if (leg.dir ? f.dir !== leg.dir || f.i0 < leg.i : f.iEnd < leg.i) return;
+    if (f.top <= leg.lo || f.bot >= leg.hi) return;
+    const z = { ...f, tf, tEnd: B[f.iEnd].t + TF_MS[tf], leg, legT: B[leg.i].t, side: f.mid >= leg.eq ? "Premium" : "Discount", pd: f.dir === -1 ? f.mid >= leg.eq : f.mid <= leg.eq };
+    if (!z.pd) { bads.push(z); return; }
+    const q = all.find((o) => o.iEnd === z.iEnd);
+    if (!q) all.push({ ...z, main: top }); else if (top) q.main = true;
+    top = false; // main : la FVG la plus récente de ce tracé, celle que je suis ; les autres restent en réserve
+  }); });
+  const away = (f) => Math.max(0, f.dir === 1 ? px - f.top : f.bot - px);
+  all.sort((x, y) => away(x) - away(y) || y.iEnd - x.iEnd); // la plus proche du prix d'abord
+  const f = all.find((z) => z.main) || null;
+  return { tf, s, leg: f ? f.leg : legs[legs.length - 1] || null, f, all, bad: bads[0] || null };
 }
 /* la FVG H4 donne la tendance ; sans FVG H4 valable, je regarde en H1 */
 function trendZone(H4, H1, px) {
   const a = fibZone(H4, "H4", px), b = fibZone(H1, "H1", px), u = a.f ? a : b.f ? b : null;
   return { a, b, z: u && u.f, leg: u && u.leg, dir: u ? u.f.dir : 0 };
 }
+const zKey = (z) => (z ? [z.tf, z.tEnd, z.dir].join("|") : "");
+/* la séquence dans une zone. Une cassure confirmée depuis plus de deux bougies : trop tard pour entrer. On lit la séquence suivante,
+   mais on garde l'ancienne à l'écran (held) tant que la suivante n'a pas pris de liquidité, au plus 4 heures. */
+function readSeq(M15, z, now) {
+  let x = readExec(M15, z.dir, z), past = null, px = null;
+  const old = () => x.n === 4 && now - x.at[3].t > 3 * TF_MS[x.tf];
+  for (let g = 0; g < 60 && old(); g++) { px = x; past = { t: x.at[3].t + TF_MS[x.tf], tf: x.tf, conf: x.conf, sl: x.ext, en: x.open ? x.open.p : null }; x = readExec(M15, z.dir, { ...z, tEnd: past.t }); }
+  if (past && past.en != null && (past.en - past.sl) * z.dir > 0) {
+    const r = Math.abs(past.en - past.sl), B = M15.filter((b) => b.t >= past.t);
+    past.res = followPos({ d: z.dir, en: past.en, sl: past.sl, tp1: past.en + z.dir * PLAN.tp1 * r, tp2: past.en + z.dir * PLAN.tp * r }, B);
+  }
+  const held = !!(past && x.n <= 1 && now - past.t < 4 * 3600000);
+  return { x: held ? px : x, past, held, late: held || old() };
+}
+/* choix de la zone : celle que j'ai choisie ; sinon H4 avant H1, puis celle où ma séquence est la plus avancée, puis la plus proche */
+function pickZone(a, b, M15, now, pick) {
+  const L = [...a.all, ...b.all].map((z) => ({ z, q: readSeq(M15, z, now) })), last = M15.slice(-24),
+    near = (z) => last.some((b) => b.h >= z.bot && b.l <= z.top), rank = (c) => (c.q.held ? 1 : c.q.x.n === 1 && !near(c.z) ? 0 : c.q.x.n); // touchée il y a plus de 6 h sans suite : elle ne passe plus devant
+  const mine = pick && L.find((c) => zKey(c.z) === pick), pool = L.filter((c) => c.z.main && c.z.tf === (a.all.length ? "H4" : "H1"));
+  let best = null; pool.forEach((c) => { if (!best || rank(c) > rank(best)) best = c; }); // à égalité : la plus proche, déjà en tête
+  return { best: mine || best, mine: !!mine, L };
+}
+const zPick = (m) => (DB.get("zonePick", {})[m] || null);
 const overlap = (a, b) => a && b && a.top >= b.bot && a.bot <= b.top;
 
 /* ═════════ JUV STRATÉGIE 3.0 ═════════ */
-function analyse(data, market) {
+function analyse(data, market, now = Date.now(), pick = zPick(market)) {
   const { D, H4, H1, M15, px } = data, dec = mkOf(market).dec != null ? mkOf(market).dec : mkOf(market).pip ? 5 : px < 10 ? 5 : px < 1000 ? 3 : 2;
-  // 1 · tendance et zone
-  const { a, b, z: zone, leg, dir } = trendZone(H4, H1, px);
-  let where = null, legT = null;
+  // 1 · tendance et zone · 2 · confirmation M30 / M15, à la clôture de cassure
+  const a = fibZone(H4, "H4", px), b = fibZone(H1, "H1", px), { best, mine, L } = pickZone(a, b, M15, now, pick);
+  const zone = best && best.z, dir = zone ? zone.dir : 0, leg = zone && zone.leg, legT = zone && zone.legT;
+  let where = null;
   if (zone) {
-    const at = atrArr(H1), away = dir === -1 ? zone.bot - px : px - zone.top, u = a.f ? a : b;
+    const at = atrArr(H1), away = dir === -1 ? zone.bot - px : px - zone.top;
     where = away <= 0 ? "Sur la zone" : away <= at[at.length - 1] ? "Proche" : "En cours";
-    legT = (a.f ? H4 : H1)[u.s.protI].t; // début du mouvement qui porte le Fibonacci
   }
-  // 2 · confirmation M30 / M15 ; l'entrée se fait à la clôture de cassure : deux bougies plus tard, c'est trop tard
-  let x = zone ? readExec(M15, dir, zone) : { n: 0, at: [], state: M15_STATES[0], tf: "M30" };
-  // une cassure passée n'est plus une occasion : on relit tout de suite la séquence suivante
-  let past = null;
-  const old = () => x.n === 4 && Date.now() - x.at[3].t > 3 * TF_MS[x.tf];
-  for (let g = 0; g < 40 && old(); g++) { past = { t: x.at[3].t + TF_MS[x.tf], tf: x.tf, conf: x.conf }; x = readExec(M15, dir, { ...zone, tEnd: past.t }); }
-  const late = old();
+  const { x, past, held, late } = best ? best.q : { x: { n: 0, at: [], state: M15_STATES[0], tf: "M30" }, past: null, held: false, late: false };
+  const others = L.filter((c) => c !== best).map((c) => ({ z: c.z, n: 2 + (c.q.held ? 1 : c.q.x.n) }));
   // 3 · contexte
   const t = torontoNow(), day = (TRADE_DAYS[market] || []).includes(t.wd), ses = sessionAt(t.mins);
   const dq = typeof dayQuality === "function" ? dayQuality(isoToday(), market) : { k: "ok", reasons: [] };
   const q4 = h4Liquidity(H4), liq = dir === 1 ? q4.bsl : dir === -1 ? q4.ssl : null, bias = D ? structure(D, 3).st : 0;
   const k = dq.k === "bad" || !zone ? "none" : x.n === 4 && !late && day && ses && dq.k !== "warn" ? "aplus" : "form";
-  return { ltf: x.tf, bias, dir, zone, leg, legT, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, k, x, past, a, b, late, day, ses, dq, liq, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t, data: { D, H4, H1, M15 }, m: market, px0: px };
+  return { ltf: x.tf, bias, dir, zone, leg, legT, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, k, x, past, held, mine, others, a, b, late, day, ses, dq, liq, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(now), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t, data: { D, H4, H1, M15 }, m: market, px0: px };
 }
 
 /* ═════════ affichage ═════════ */

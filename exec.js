@@ -94,7 +94,9 @@ function m30From(B) {
 function readExec(M15, dir, z, hours = 24) {
   const read = (E, tf) => {
     if (!E.length) return { tf, n: 0, at: [], state: M15_STATES[0], start: -1, E };
-    const since = Math.max(E[E.length - 1].t - hours * 3600000, z.tEnd || 0), start = E.findIndex((b) => b.t >= since && b.h >= z.bot && b.l <= z.top);
+    // début du passage en cours dans la zone : le premier contact, sans coupure de plus de 24 h. Ce point ne bouge pas pendant la séquence.
+    let start = -1, prev = E[E.length - 1].t;
+    for (let i = E.length - 1; i >= 0 && E[i].t >= (z.tEnd || 0) && prev - E[i].t <= hours * 3600000; i--) if (E[i].h >= z.bot && E[i].l <= z.top) { start = i; prev = E[i].t; }
     return start < 0 ? { tf, n: 0, at: [], state: M15_STATES[0], start, E } : { tf, start, E, ...execSeq(E, dir, start) };
   };
   const a = read(m30From(M15), "M30"), b = read(M15, "M15");

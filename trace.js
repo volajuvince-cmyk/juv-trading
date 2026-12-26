@@ -5,9 +5,10 @@
 
 const TR = { data: {} };
 const TR_COL = { up: "#22c55e", dn: "#ff3b4a", a: "#ffffff", b: "#f59e0b", liq: "#a1a1aa" };
-/* mesuré le 24/12/2026 : 2 ans de M15 (BTC, or PAXG, ETH), mar-mer-jeu dans mes sessions, 2 trades max par jour et par marché,
-   entrée à l'ouverture après la cassure, BE à 1R, objectif 1,5R : 285 trades, +0,10R ± 0,13 en moyenne, avant frais */
-const TR_TEST = "Sur 2 ans (BTC, or, ETH), tes règles lues mécaniquement : 43 % au stop, 21 % à BE, 35 % à 1,5R, soit +0,10R par trade avant frais et spread. L'écart possible (± 0,13R) est plus grand que ce gain : ce n'est pas encore une preuve.";
+/* mesuré le 26/12/2026 : 2 ans de M15 (BTC, or PAXG, ETH), mar-mer-jeu dans mes sessions, 2 trades max par jour et par marché,
+   entrée à l'ouverture après la cassure, BE à 1R, objectif 1,5R : 596 trades, +0,07R ± 0,09 en moyenne, avant frais.
+   Avec l'ancien choix de zone (grand mouvement seulement) : 437 trades, +0,12R ± 0,11 */
+const TR_TEST = "Sur 2 ans (BTC, or, ETH), tes règles lues mécaniquement : 47 % au stop, 17 % à BE, 36 % à 1,5R, soit +0,07R par trade avant frais et spread. L'écart possible (± 0,09R) est plus grand que ce gain : ce n'est pas encore une preuve.";
 /* heure de Toronto affichée sur l'axe */
 const trTime = (t, tf) => { if (tf === "D") return t / 1000; const d = new Date(t), l = new Date(d.toLocaleString("en-US", { timeZone: "America/Toronto" }) + " UTC"); return Math.round(l.getTime() / 1000); };
 const trFmt = (m, v) => fmtNum(v, mkOf(m).pip ? 5 : m === "DXY" ? 3 : 2);
@@ -19,6 +20,10 @@ function trData(m) {
   if (old && old.r === r) return old;
   const px = r.px0, R = {};
   for (const k of ["D", "H4", "H1"]) if (r.data[k] && r.data[k].length >= 30) R[k] = readTf(r.data[k], k, px);
+  // la même zone que l'Analyse : celle suivie, même si une autre est plus proche ou plus récente
+  if (R.H4) R.H4.f = r.zTf === "H4" ? r.zone : null;
+  if (R.H1) R.H1.f = r.zTf === "H1" ? r.zone : null;
+  for (const k of ["H4", "H1"]) if (R[k]) { const d = r.zTf === k ? r.dir : 0; R[k].d = d || (r.zone ? 0 : R[k].d); }
   const F = forecast(R, px), q = r.x;
   let P = mkOf(m).ref ? null : planOf(F, R, px); // le DXY ne se trade pas : pas de position
   if (P) {
@@ -121,7 +126,7 @@ function trHtml(m, w) {
   const x = trData(m); if (!x) return "";
   const t = trText(x), df = trDiff(x, w), { P } = x, f = (v) => trFmt(m, v);
   const pos = P ? `<div class="tr-pg">${[["Entrée" + (P.real ? "" : " prévue"), f(P.en), ""], ["Stop", f(P.sl), "sl"], ["1R · je passe à BE", f(P.tp1), "tp"], ["Objectif 1,5R", f(P.tp2), "tp"]].map(([a, b, k]) => `<div class="${k}"><span>${a}</span><b>${b}</b></div>`).join("")}</div>
-      <p class="note">${P.real ? `Cassure ${P.conf} confirmée ${anHr(P.t)}. ${TR_ST[P.st]}${P.plan ? "" : " <b>Hors de ton plan</b> : cette entrée ne compte pas."}` : P.n === 4 ? "La séquence est faite, mais le prix a dépassé le stop : scénario annulé." : `Rien n'est confirmé (${P.n}/4) : ces niveaux changeront à la clôture de cassure, avec le stop derrière le dernier swing.`}${P.near ? ` <span class="k-warn">La ${esc(P.near.n)} ${f(P.near.p)} est avant ton objectif : le prix peut s'y retourner.</span>` : ""}</p>` : "";
+      <p class="note">${P.real ? `Cassure ${P.conf} confirmée ${anHr(P.t)}. ${TR_ST[P.st]}${P.plan ? "" : " <b>Hors de ton plan</b> : cette entrée ne compte pas."}` : P.n === 4 && x.r.late ? "Cette séquence est déjà passée : je n'y entre plus. Ces niveaux sont ceux de la prochaine, si elle se confirme." : P.n === 4 ? "La séquence est faite, mais le prix a dépassé le stop : scénario annulé." : `Rien n'est confirmé (${P.n}/4) : ces niveaux changeront à la clôture de cassure, avec le stop derrière le dernier swing.`}${P.near ? ` <span class="k-warn">La ${esc(P.near.n)} ${f(P.near.p)} est avant ton objectif : le prix peut s'y retourner.</span>` : ""}</p>` : "";
   return `<section class="card tr-c t-${t.d === 1 ? "up" : t.d ? "dn" : "no"}"><div class="sec-head"><div><small>Ma prévision · ${esc(m)}</small><h2>${t.t}</h2></div>${P ? `<button type="button" class="btn ghost" id="trRisk">Calculer mon risque</button>` : ""}</div>
     <div class="tr-ab"><div><b class="tr-a">A</b><p>${esc(t.a)}${t.h ? `<small>Au rythme habituel du marché : environ ${trDur(t.h)}.</small>` : ""}</p></div><div><b class="tr-b">B</b><p>${esc(t.b)}</p></div></div>
     ${pos}

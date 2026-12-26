@@ -200,21 +200,21 @@ const SYN_AIDE = "1 lot = 1 $ par point en général ; vérifie dans MT5 : clic 
 const MK = [
   { id: "DXY", nom: "Dollar", days: [], cur: ["USD"], tv: "CAPITALCOM:DXY", auto: "calc:DXY", h4: 16, ref: true },
   { id: "XAUUSD", prio: true, nom: "Or", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:XAUUSD", auto: "hl:xyz:GOLD", h4: 17, dxy: -1, lot: 100, aide: "1 lot = 100 onces : 0,01 lot = 1 $ par dollar de mouvement" },
-  { id: "BTC", prio: true, nom: "Bitcoin", days: [2, 3, 4], cur: ["USD"], tv: "CRYPTO:BTCUSD", auto: "binance:BTCUSDT", lot: 1, aide: "1 lot = 1 BTC chez la plupart des courtiers" },
+  { id: "BTC", prio: true, nom: "Bitcoin", days: [2, 3, 4], cur: ["USD"], tv: "DERIV:BTCUSD", auto: "deriv:cryBTCUSD", h4: 17, lot: 1, aide: "1 lot = 1 BTC chez la plupart des courtiers" },
   { id: "NASDAQ", prio: true, nom: "Nasdaq 100", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:NAS100USD", auto: "hl:xyz:XYZ100", h4: 17, lot: 1, aide: "dépend du courtier (souvent 1 $ ou 20 $ par point pour 1 lot)" },
   { id: "EURUSD", nom: "Euro / Dollar", days: [2, 3, 4], cur: ["EUR", "USD"], tv: "OANDA:EURUSD", auto: "kraken:EURUSD", h4: 17, dxy: -1, lot: 100000, aide: "1 lot = 100 000 € : 0,01 lot = 0,10 $ par pip", pip: 0.0001 },
   { id: "GBPUSD", nom: "Livre / Dollar", days: [2, 3, 4], cur: ["GBP", "USD"], tv: "OANDA:GBPUSD", auto: "kraken:GBPUSD", h4: 17, dxy: -1, lot: 100000, aide: "1 lot = 100 000 £ : 0,01 lot = 0,10 $ par pip", pip: 0.0001 },
   { id: "AUDCAD", nom: "Dollar australien / canadien", days: [2, 3, 4], cur: ["AUD", "CAD"], tv: "OANDA:AUDCAD", auto: "calc:AUDCAD", h4: 17, lot: 100000, aide: "1 lot = 100 000 AUD : 0,01 lot = 0,10 $ CAD par pip", pip: 0.0001, u: "CAD" },
   { id: "US30", nom: "Dow Jones", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:US30USD", lot: 1, aide: "dépend du courtier (souvent 1 $ ou 10 $ par point pour 1 lot)" },
   // indices synthétiques Deriv : ouverts 24 h sur 24, prix publics de Deriv ; dec = décimales
-  { id: "V10 (2s)", nom: "Volatility 10", days: [6], cur: [], tv: "DERIV:VOLATILITY_10_INDEX", auto: "deriv:R_10", dec: 3, lot: 1, aide: SYN_AIDE, synth: true },
-  { id: "V25 (2s)", nom: "Volatility 25", days: [6], cur: [], tv: "DERIV:VOLATILITY_25_INDEX", auto: "deriv:R_25", dec: 3, lot: 1, aide: SYN_AIDE, synth: true },
-  { id: "V25 (1s)", nom: "Volatility 25 (1s)", days: [6], cur: [], tv: "DERIV:VOLATILITY_25_1S_INDEX", auto: "deriv:1HZ25V", dec: 2, lot: 1, aide: SYN_AIDE, synth: true },
-  { id: "V50 (2s)", nom: "Volatility 50", days: [6], cur: [], tv: "DERIV:VOLATILITY_50_INDEX", auto: "deriv:R_50", dec: 4, lot: 1, aide: SYN_AIDE, synth: true },
-  { id: "V50 (1s)", nom: "Volatility 50 (1s)", days: [6], cur: [], tv: "DERIV:VOLATILITY_50_1S_INDEX", auto: "deriv:1HZ50V", dec: 2, lot: 1, aide: SYN_AIDE, synth: true },
-  { id: "V75 (2s)", nom: "Volatility 75", days: [6], cur: [], tv: "DERIV:VOLATILITY_75_INDEX", auto: "deriv:R_75", dec: 2, lot: 1, aide: SYN_AIDE, synth: true },
-  { id: "V75 (1s)", nom: "Volatility 75 (1s)", days: [6], cur: [], tv: "DERIV:VOLATILITY_75_1S_INDEX", auto: "deriv:1HZ75V", dec: 2, lot: 1, aide: SYN_AIDE, synth: true },
-  { id: "V100 (2s)", nom: "Volatility 100", days: [6], cur: [], tv: "DERIV:VOLATILITY_100_INDEX", auto: "deriv:R_100", dec: 2, lot: 1, aide: SYN_AIDE, synth: true },
+  { id: "V10 (2s)", nom: "Volatility 10", days: [6], cur: [], tv: "DERIV:VOLATILITY_10_INDEX", auto: "deriv:R_10", h4: 17, dec: 3, lot: 1, aide: SYN_AIDE, synth: true },
+  { id: "V25 (2s)", nom: "Volatility 25", days: [6], cur: [], tv: "DERIV:VOLATILITY_25_INDEX", auto: "deriv:R_25", h4: 17, dec: 3, lot: 1, aide: SYN_AIDE, synth: true },
+  { id: "V25 (1s)", nom: "Volatility 25 (1s)", days: [6], cur: [], tv: "DERIV:VOLATILITY_25_1S_INDEX", auto: "deriv:1HZ25V", h4: 17, dec: 2, lot: 1, aide: SYN_AIDE, synth: true },
+  { id: "V50 (2s)", nom: "Volatility 50", days: [6], cur: [], tv: "DERIV:VOLATILITY_50_INDEX", auto: "deriv:R_50", h4: 17, dec: 4, lot: 1, aide: SYN_AIDE, synth: true },
+  { id: "V50 (1s)", nom: "Volatility 50 (1s)", days: [6], cur: [], tv: "DERIV:VOLATILITY_50_1S_INDEX", auto: "deriv:1HZ50V", h4: 17, dec: 2, lot: 1, aide: SYN_AIDE, synth: true },
+  { id: "V75 (2s)", nom: "Volatility 75", days: [6], cur: [], tv: "DERIV:VOLATILITY_75_INDEX", auto: "deriv:R_75", h4: 17, dec: 2, lot: 1, aide: SYN_AIDE, synth: true },
+  { id: "V75 (1s)", nom: "Volatility 75 (1s)", days: [6], cur: [], tv: "DERIV:VOLATILITY_75_1S_INDEX", auto: "deriv:1HZ75V", h4: 17, dec: 2, lot: 1, aide: SYN_AIDE, synth: true },
+  { id: "V100 (2s)", nom: "Volatility 100", days: [6], cur: [], tv: "DERIV:VOLATILITY_100_INDEX", auto: "deriv:R_100", h4: 17, dec: 2, lot: 1, aide: SYN_AIDE, synth: true },
 ];
 const mkOf = (id) => MK.find((m) => m.id === id) || { id, nom: id, days: [], cur: ["USD"], lot: 1 };
 const MARKETS = MK.filter((m) => !m.ref).map((m) => m.id);          // ceux qui se tradent

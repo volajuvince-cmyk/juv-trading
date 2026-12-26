@@ -22,16 +22,16 @@ function saEval(p, r, tick, now = Date.now()) {
     if (n < 3) return { s, say: p.n >= 3 ? -1 : 0 };
     p = s;
   }
-  if (n <= p.n) {
+  if (n <= p.n && !(p.n === 6 && n > 3 && n < 6)) { // après une séquence finie, la suivante peut déjà avoir pris sa liquidité
     if (n === 2 && p.n === 3 && now - p.hit < 40 * 60000) return { s: p, say: 0 }; // zone touchée en direct, bougie pas encore clôturée
     return { s: { ...p, n }, say: 0 };
   }
   const say = n > 3 && p.done.includes(at(n)) ? 0 : n;
   return { s: { z, n, done: [...p.done, at(n)].slice(-30), hit: n === 3 ? now : p.hit }, say };
 }
-function saText(m, r, say) {
+function saText(m, r, say, was) {
   const f = anF(r), z = r.zone, buy = r.dir === 1, x = r.x, s = anNow(r, m), off = mkOf(m).ref || say === 6 ? "" : r.dq.k === "bad" ? " Aujourd'hui est un jour à éviter : observe, sans trader." : !r.day ? " Ce n'est pas un jour de ton plan." : !r.ses ? " Tu es hors de tes sessions." : "";
-  if (say === -1) return [`${m} : la zone que tu surveilles a changé`, z ? `Nouvelle FVG ${z.tf} : ${f(z.bot)} – ${f(z.top)}. J'attends que le prix y arrive.` : "Il n'y a plus de FVG valable. Tu passes."];
+  if (say === -1) return [`${m} : la zone que tu surveilles a changé`, `${hiWhy(was, r)} `.trimStart() + (z ? `Nouvelle FVG ${z.tf} : ${f(z.bot)} – ${f(z.top)}. J'attends que le prix y arrive.` : "Il n'y a plus de FVG valable. Tu passes.")];
   return {
     3: () => [`${m} · étape 3 : le prix est dans ta zone`, `FVG ${z.tf} ${f(z.bot)} – ${f(z.top)}. Passe en M30 et M15, et attends la prise de liquidité.${off}`],
     4: () => [`${m} · étape 4 : liquidité prise`, `À ${f(x.at[1].lvl)}. Trace la FVG contraire, sinon le breaker. Pas encore d'entrée.${off}`],
@@ -48,8 +48,8 @@ async function saWatch() {
         const r = await anGet(m); let t = null;
         if (anStage(r) === 2) t = await liveTick(m).catch(() => null); // seule l'arrivée dans la zone se lit entre deux clôtures
         if (!saOn(m)) continue;
-        const o = saEval(saSeen()[m], r, t); saPut(m, o.s);
-        if (o.say) { const [a, b] = saText(m, r, o.say); showNotif("Juv Trading · " + a, b, "etape-" + m, "./#analyse"); toast(`${a}. ${b}`, 10000); tcBeep(); }
+        const was = saSeen()[m], o = saEval(was, r, t); saPut(m, o.s);
+        if (o.say) { const [a, b] = saText(m, r, o.say, was && was.z); showNotif("Juv Trading · " + a, b, "etape-" + m, "./#analyse"); toast(`${a}. ${b}`, 10000); tcBeep(); }
       } catch (e) { SA.err[m] = Date.now(); }
     }
   } finally { SA.busy = false; }
