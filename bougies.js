@@ -297,16 +297,18 @@ function legInfo(s) {
   return { hi: s.legHi, lo: s.legLo, eq, ote };
 }
 /* tous les tracés Fibonacci d'une unité, comme à l'œil : d'abord le dernier swing (du dernier swing high
-   jusqu'au plus bas fait depuis, ou du dernier swing low jusqu'au plus haut), puis le grand mouvement. Un nouveau swing donne un nouveau tracé. */
+   jusqu'au plus bas fait depuis, ou du dernier swing low jusqu'au plus haut), puis le grand mouvement. Un nouveau swing donne un nouveau tracé.
+   Un swing = 3 bougies (P = 1) : le sommet d'une petite remontée en pleine chute compte (V100 du 26/12, 375,50 sauté pour 400,51).
+   Trop petit, je remonte au précédent. Le swing plus large, sur 5 bougies, est gardé aussi. */
 function fibLegs(B, s) {
-  const L = [], m = legInfo(s), at = atrArr(B), n = B.length, P = 2, free = (i, up) => { for (let j = i + 1; j < n; j++) if (up ? B[j].h > B[i].h : B[j].l < B[i].l) return false; return true; };
-  for (const up of [true, false]) for (let i = n - 1 - P; i >= Math.max(P, n - 60); i--) {
+  const L = [], m = legInfo(s), at = atrArr(B), n = B.length, free = (i, up) => { for (let j = i + 1; j < n; j++) if (up ? B[j].h > B[i].h : B[j].l < B[i].l) return false; return true; };
+  for (const P of [1, 2]) for (const up of [true, false]) for (let i = n - 1 - P; i >= Math.max(P, n - 60); i--) {
     let ok = true;
     for (let j = i - P; j <= i + P && ok; j++) if (j !== i && (up ? B[j].h > B[i].h || (j < i && B[j].h === B[i].h) : B[j].l < B[i].l || (j < i && B[j].l === B[i].l))) ok = false;
     if (!ok || !free(i, up)) continue;
-    const w = B.slice(i), hi = up ? B[i].h : Math.max(...w.map((b) => b.h)), lo = up ? Math.min(...w.map((b) => b.l)) : B[i].l;
-    if (hi - lo >= 1.5 * at[n - 1]) L.push({ ...legInfo({ st: up ? -1 : 1, legHi: hi, legLo: lo }), i, dir: up ? -1 : 1, n: "dernier swing" });
-    break;
+    const w = B.slice(i), dir = up ? -1 : 1, hi = up ? B[i].h : Math.max(...w.map((b) => b.h)), lo = up ? Math.min(...w.map((b) => b.l)) : B[i].l, big = hi - lo >= 1.5 * at[n - 1];
+    if (big && !L.some((g) => g.i === i && g.dir === dir)) L.push({ ...legInfo({ st: dir, legHi: hi, legLo: lo }), i, dir, n: "dernier swing" });
+    if (big || P === 2) break;
   }
   if (m) L.push({ ...m, i: s.protI, dir: 0, n: "grand mouvement" });
   return L;
