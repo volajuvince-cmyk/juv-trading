@@ -13,6 +13,9 @@ const getPrep = (date, m) => { const { _t, ...p } = ((DB.get("prep", {})[date] |
 function setPrep(date, m, v) { const all = DB.get("prep", {}); all[date] = all[date] || {}; all[date][m] = Object.assign({}, v, { _t: Date.now() }); DB.set("prep", all); }
 const num = (v) => { const x = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isNaN(x) ? null : x; };
 
+/* mon biais journalier : 1 achats, -1 ventes, 0 neutre, null pas encore noté */
+const prepBias = (p) => (p.biasD ? bNum(p.biasD) : null);
+const prepCon = (p) => { const b = prepBias(p), d = prepTrend(p); return !!(b && d && b !== d); };
 /* tendance du jour : ma FVG décide (1 achats, -1 ventes, 0 aucune, null pas encore noté). Anciennes préparations : le biais H4 */
 const prepTrend = (p) => (p.fvgDir ? (p.fvgDir === "Haussière" ? 1 : p.fvgDir === "Baissière" ? -1 : 0) : p.hasFvg === "Non" ? 0 : p.biasH4 === "Haussier" ? 1 : p.biasH4 === "Baissier" ? -1 : null);
 /* premium ou discount : calculé si le Fibonacci est rempli, sinon le choix fait à la main */
@@ -26,7 +29,10 @@ const prepRank = (p) => Math.max(0, M15_STATES.indexOf(p.m15));
 function prepStage(p) { const d = prepTrend(p), f = prepFib(p); return !d ? 0 : !f.ok ? 1 : 2 + prepRank(p); }
 function prepNow(p, m) {
   const d = prepTrend(p), f = prepFib(p), k = prepRank(p), want = d === 1 ? "achats" : "ventes";
-  if (d == null) return { k: "wait", t: "Je cherche ma FVG", s: "Je regarde en H4. S'il n'y en a pas de valable, je regarde en H1." };
+  const b = prepBias(p), bw = b ? anGo(b) : "";
+  if (b == null && !k) return { k: "wait", t: "Je commence par le Daily", s: "Je note mon biais journalier. Je cherche ensuite une FVG dans le même sens." };
+  if (prepCon(p)) return { k: "stop", t: "Je passe, c'est contre la tendance", s: `Ma FVG demande des ${want}, mais mon biais journalier est ${anBT(b)}. J'attends une FVG pour des ${bw}.` };
+  if (d == null) return { k: "wait", t: b ? `Je cherche une FVG pour des ${bw}` : "Je cherche ma FVG", s: "Je regarde en H4. S'il n'y en a pas de valable, je regarde en H1." };
   if (d === 0) return { k: "stop", t: "Je passe", s: `Pas de FVG en H4 ni en H1 : ${m} n'est pas négociable pour moi aujourd'hui.` };
   if (f.ok === false) return { k: "stop", t: "Je passe", s: `Ma FVG ${d === 1 ? "haussière est en premium" : "baissière est en discount"} : elle n'est pas valable.` };
   if (!f.side) return { k: "wait", t: "Je trace mon Fibonacci", s: `Ma FVG doit être en ${d === 1 ? "discount, sous" : "premium, au-dessus de"} 50 %.` };
@@ -70,8 +76,8 @@ function prepDay() {
     <p class="note pd-e">${evs.length ? `${evs.map((e) => `<b>${esc(e.time || "?")}</b> ${esc(e.title)}`).join(" · ")}. ` : "Aucune annonce importante connue. "}<a href="#calendrier" class="lnk">Calendrier</a></p></section>`;
 }
 function prepTile(m) {
-  const p = getPrep(P.date, m), d = prepTrend(p), n = prepStage(p), bad = d === 0 || prepFib(p).ok === false;
-  return `<button type="button" data-market="${esc(m)}" class="mt ${P.market === m ? "on" : ""} ${bad ? "" : d === 1 ? "up" : d === -1 ? "dn" : ""}" aria-pressed="${P.market === m}"><b>${esc(m)}${d && !bad ? `<i>${d === 1 ? "▲" : "▼"}</i>` : ""}</b><small>${bad ? "Je passe" : d ? `${n}/6 · ${d === 1 ? "achats" : "ventes"}` : "À préparer"}</small><span class="mt-p">${AN_STEPS.map((_, i) => `<u class="${i < n && !bad ? "f" : ""}"></u>`).join("")}</span></button>`;
+  const p = getPrep(P.date, m), d = prepTrend(p), n = prepStage(p), con = prepCon(p), bad = d === 0 || con || prepFib(p).ok === false;
+  return `<button type="button" data-market="${esc(m)}" class="mt ${P.market === m ? "on" : ""} ${bad ? "" : d === 1 ? "up" : d === -1 ? "dn" : ""}" aria-pressed="${P.market === m}"><b>${esc(m)}${d && !bad ? `<i>${d === 1 ? "▲" : "▼"}</i>` : ""}</b><small>${con ? "Contre le Daily" : bad ? "Je passe" : d ? `${n}/6 · ${d === 1 ? "achats" : "ventes"}` : "À préparer"}</small><span class="mt-p">${AN_STEPS.map((_, i) => `<u class="${i < n && !bad ? "f" : ""}"></u>`).join("")}</span></button>`;
 }
 
 function pagePrep() {
@@ -99,6 +105,8 @@ function pagePrep() {
       ${canWk || can ? `<div class="actions pf-a">${canWk ? `<button type="button" class="btn ghost" id="fromWeek">Reprendre ma semaine</button>` : ""}${can ? `<button type="button" class="btn ghost" id="prefill" ${P.date === today ? "" : "disabled title=\"Seulement pour aujourd'hui\""}>Remplir avec l'Analyse</button>` : ""}</div>` : ""}
       ${p._prefill ? `<p class="note k-warn">Rempli avec l'Analyse : vérifie chaque case.</p>` : ""}
       <form id="prepForm" autocomplete="off">
+        ${step("D", "Mon biais journalier", !!p.biasD, `${radios("biasD", ["Haussier", "Baissier", "Neutre"], p.biasD)}
+          <p class="pf-f ${prepCon(p) ? "k-bad" : prepBias(p) ? "k-ok" : ""}">${prepCon(p) ? "Ma FVG va contre lui : je passe." : prepBias(p) ? `Je cherche seulement des ${anGo(prepBias(p))}.` : p.biasD ? "Le Daily n'a pas de sens clair : je suis plus exigeant." : "Le sens du marché en Daily. Je ne trade pas contre lui."}</p>`)}
         ${step(1, "Ma FVG", prepTrend(p) != null, `${radios("fvgDir", ["Haussière", "Baissière", "Aucune"], p.fvgDir)}
           ${radios("zoneTf", ["H4", "H1"], p.zoneTf)}
           <div class="row2">${inp("zBot", "Bas")}${inp("zTop", "Haut")}</div>`)}
@@ -108,8 +116,7 @@ function pagePrep() {
         ${step(3, "Ma confirmation · M30 ou M15", k === 4, `${radios("m15", M15_STATES, p.m15, "pl")}
           <div class="field"><span>J'attends la cassure de</span>${radios("conf", CONFS, p.conf)}</div>`)}
         <details data-det="prepx" ${AN.open.prepx ? "open" : ""}><summary>Facultatif</summary><div class="fields">
-          <div class="field"><span>Le prix par rapport à ma FVG</span>${radios("distZone", ["En cours", "Proche", "Sur la zone"], p.distZone)}</div>
-          <div class="field"><span>Daily, un simple contexte</span>${radios("biasD", ["Haussier", "Baissier", "Neutre"], p.biasD)}</div></div></details>
+          <div class="field"><span>Le prix par rapport à ma FVG</span>${radios("distZone", ["En cours", "Proche", "Sur la zone"], p.distZone)}</div></div></details>
       </form>
       <p class="note" id="prepSaved">Enregistré automatiquement.</p>
     </section>

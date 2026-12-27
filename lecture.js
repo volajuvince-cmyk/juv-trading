@@ -1,10 +1,10 @@
-/* Lecture d'un marché : FVG H4 puis H1 (filtre Fibonacci), Daily en contexte, puis scénarios projetés (A et B).
+/* Lecture d'un marché : biais journalier (Daily), FVG H4 puis H1 dans le même sens (filtre Fibonacci), puis scénarios projetés (A et B).
    Fonctions de calcul, sans affichage. Une projection = « si le prix fait ceci, alors il peut aller là ». Ni signal, ni certitude. */
 "use strict";
 
 /* lit une unité : en H4 et H1 la FVG valable donne la direction, en Daily c'est la structure */
-function readTf(B, tf, px) {
-  const z = fibZone(B, tf, px), s = z.s, f = z.f, d = tf === "D" ? s.st : f ? f.dir : 0, at = atrArr(B), atr = at[at.length - 1];
+function readTf(B, tf, px, bias = 0) {
+  const z = fibZone(B, tf, px, tf === "D" ? 0 : bias), s = z.s, f = z.f, d = tf === "D" ? s.st : f ? f.dir : 0, at = atrArr(B), atr = at[at.length - 1];
   let react = -1; // -1 pas touchée · 0 touchée sans displacement · 1 avec displacement
   if (f) for (let i = f.iEnd + 1; i < B.length; i++) {
     if (react < 0 && (f.dir === 1 ? B[i].l <= f.top : B[i].h >= f.bot)) react = 0;
@@ -20,7 +20,7 @@ function forecast(R, px) {
   const lv = (up) => ["H1", "H4", "D"].filter((k) => R[k]).map((k) => ({ p: up ? R[k].bsl : R[k].ssl, k, n: `${up ? "BSL" : "SSL"} ${names[k]}` })).filter((x) => x.p != null && (up ? x.p - px : px - x.p) >= at)
     .sort((x, y) => Math.abs(x.p - px) - Math.abs(y.p - px)).filter((x, i, l) => !i || Math.abs(x.p - l[i - 1].p) >= at);
   const up = lv(true), dn = lv(false), k = R.H4.f ? "H4" : R.H1.f ? "H1" : null;
-  if (!k) return { d: 0, why: "Pas de FVG H4 ni H1 valable dans la bonne zone Fibonacci", up, dn };
+  if (!k) return { d: 0, why: `Pas de FVG H4 ni H1 valable${R.D && R.D.d ? ` dans le sens du Daily ${R.D.d === 1 ? "haussier" : "baissier"}` : " dans la bonne zone Fibonacci"}`, up, dn };
   const f = R[k].f, d = f.dir, z = { k, n: names[k], f }, tg = d === 1 ? up : dn, op = d === 1 ? dn : up, inv = d === 1 ? f.bot : f.top;
   return { d, z, t1: tg[0] || null, t2: tg[1] || null, inv, invN: `la FVG ${z.n}`, opp: op.find((x) => (d === 1 ? x.p < inv : x.p > inv)) || null, up, dn };
 }

@@ -30,7 +30,7 @@ function saEval(p, r, tick, now = Date.now()) {
   return { s: { z, n, done: [...p.done, at(n)].slice(-30), hit: n === 3 ? now : p.hit }, say };
 }
 function saText(m, r, say, was) {
-  const f = anF(r), z = r.zone, buy = r.dir === 1, x = r.x, s = anNow(r, m), P = posOf(r), off = mkOf(m).ref || say === 6 ? "" : r.dq.k === "bad" ? " Aujourd'hui est un jour à éviter : observe, sans trader." : !r.day ? " Ce n'est pas un jour de ton plan." : !r.ses ? " Tu es hors de tes sessions." : "";
+  const f = anF(r), z = r.zone, buy = r.dir === 1, x = r.x, s = anNow(r, m), P = posOf(r), off = r.against ? ` Attention : cette zone va contre le Daily ${anBT(r.bias)}.` : mkOf(m).ref || say === 6 ? "" : r.dq.k === "bad" ? " Aujourd'hui est un jour à éviter : observe, sans trader." : !r.day ? " Ce n'est pas un jour de ton plan." : !r.ses ? " Tu es hors de tes sessions." : "";
   if (say === -1) return [`${m} : la zone que tu surveilles a changé`, `${hiWhy(was, r)} `.trimStart() + (z ? `Nouvelle FVG ${z.tf} : ${f(z.bot)} – ${f(z.top)}. J'attends que le prix y arrive.` : "Il n'y a plus de FVG valable. Tu passes.")];
   return {
     3: () => [`${m} · étape 3 : le prix est dans ta zone`, `FVG ${z.tf} ${f(z.bot)} – ${f(z.top)}. Passe en M30 et M15, et attends la prise de liquidité.${off}`],

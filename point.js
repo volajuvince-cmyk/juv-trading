@@ -139,12 +139,13 @@ function pmAdapt(m) {
   const L = [], e = pmEv(m), w = pmWind(m), z = r.zone, f = anF(r), buy = r.dir === 1, stop = r.dq.k === "bad", par = I.par && PM_INF[I.par];
   if (stop) L.push(["bad", "Pas de trade aujourd'hui", `${r.dq.reasons.filter((q) => q.k === "bad").map((q) => q.s || q.t).join(", ")}. Lis le graphique pour t'entraîner, sans entrer.`]);
   else if (!r.day) L.push(["off", "Aujourd'hui, tu prépares seulement", "Ce n'est pas un jour de ton plan pour ce marché. Trace ta zone, tu seras en avance."]);
+  if (!z && r.con) { L.push(["bad", "Laisse ce marché de côté", `La FVG ${r.con.tf} demande des ${anGo(r.con.dir)}, mais le Daily est ${anBT(r.bias)} : ce serait contre la tendance.`]); return L; }
   if (!z) { L.push(["bad", "Laisse ce marché de côté", "Aucune FVG valable du bon côté du Fibonacci : pas de zone, pas de trade."]); return L; }
   if (e) { const T = toMin(e.time), q = e.date === isoToday() ? "" : " demain"; L.push(["warn", `${e.title} à ${e.time}${q}`, `Pas de nouvelle entrée dès ${fromMin(T - 30)}. Trade ouvert : breakeven ou fermé avant. Laisse passer le spike, puis attends une clôture après ${fromMin(T + 30)}.`]); }
   if (w && w.v) {
     const ok = w.v === r.dir, mv = `${par.le} ${w.d.pc > 0 ? "monte" : "baisse"}`;
     L.push(ok ? ["ok", `${mv} : ça va dans ton sens`, `C'est un plus pour tes ${buy ? "achats" : "ventes"}, jamais une raison d'entrer. La séquence complète reste obligatoire.`]
-      : ["warn", `${mv} : ça va contre ton idée`, `Ta tendance ne change pas, car elle vient de ta FVG. Mais sois plus exigeant : séquence complète, et breakeven dès 1R.`]);
+      : ["warn", `${mv} : ça va contre ton idée`, `Ta tendance ne change pas, car elle vient du Daily et de ta FVG. Mais sois plus exigeant : séquence complète, et breakeven dès 1R.`]);
   } else if (w && w.L && w.L.k === "faible" && w.raw) L.push(["off", `Ne te fie pas ${I.par === "DXY" ? "au dollar" : "au Nasdaq"} aujourd'hui`, `Ces derniers jours, ${I.le.replace(/^L/, "l")} ne le suit pas. Lis seulement ton graphique.`]);
   if (x && x.k === "fort" && !x.shut) L.push(["warn", "Ne cours pas après le mouvement", `Il a déjà fait plus que sa journée normale. Laisse le prix ${r.where === "En cours" ? "revenir dans ta zone" : "te donner une vraie prise de liquidité"}.`]);
   if (stop) L.push(["off", "Entraîne-toi sur ta zone", `Elle va de ${f(z.bot)} à ${f(z.top)}. Note ce que fait le prix quand il y arrive, tu compareras avec ta stratégie.`]);

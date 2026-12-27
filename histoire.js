@@ -10,6 +10,8 @@ function hiWhy(k, r) {
   const z = fvgList(B).find((f) => B[f.iEnd].t + TF_MS[tf] === +tEnd);
   if (!z) return "";
   if (!z.valid) return `Une bougie ${tf} a clôturé au-delà de la FVG : elle est cassée.`;
+  const dir = +k.split("|")[2];
+  if (r.bias && dir !== r.bias) return `Le Daily est ${r.bias === 1 ? "haussier" : "baissier"} : je ne suis plus les zones ${dir === 1 ? "d'achat" : "de vente"}.`;
   if (![...r.a.all, ...r.b.all].some((q) => zKey(q) === k)) return "Le Fibonacci a bougé avec un nouveau swing : la FVG n'est plus du bon côté.";
   return r.zone && r.zone.tf === "H4" && tf === "H1" ? "Une FVG H4 valable passe avant le H1." : "L'ancienne zone reste valable, mais celle-ci est plus proche ou plus avancée.";
 }
@@ -20,7 +22,7 @@ async function hiRun(m) {
   try {
     for (let i = Math.max(120, M.length - 97); i < M.length; i++) {
       const t = M[i].t + TF_MS.M15, cut = (B, tf) => { let n = B.length; while (n && B[n - 1].t + TF_MS[tf] > t) n--; return B.slice(0, n); };
-      const q = analyse({ D: null, H4: cut(r.data.H4, "H4"), H1: cut(r.data.H1, "H1"), M15: M.slice(0, i + 1), px: M[i].c, live: true }, m, t + 5000, pick);
+      const q = analyse({ D: r.data.D ? cut(r.data.D, "D") : null, H4: cut(r.data.H4, "H4"), H1: cut(r.data.H1, "H1"), M15: M.slice(0, i + 1), px: M[i].c, live: true }, m, t + 5000, pick);
       const say = (k, s, d = "") => out.push({ t, k, s, d }), z = q.zone, k = zKey(z), n = anStage(q);
       if (was) {
         if (k !== was.k) say(z ? "" : "bad", z ? `Je suis ${z.dir === 1 ? "les achats" : "les ventes"} ${z.tf} ${f(z.bot)} – ${f(z.top)}` : "Plus de zone valable : je passe", hiWhy(was.k, q));

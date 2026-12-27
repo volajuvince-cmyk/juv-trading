@@ -1,4 +1,4 @@
-/* JUV STRATÉGIE 3.0 : le plan en chiffres et la confirmation d'entrée, lue bougie par bougie en M30 ou en M15.
+/* JUV STRATÉGIE 3.0 (le biais journalier est vérifié avant, dans bougies.js) : le plan en chiffres et la confirmation d'entrée, lue bougie par bougie en M30 ou en M15.
    1. le prix arrive dans ma FVG H4 (ou H1) · 2. prise de liquidité · 3. FVG contraire tracée, sinon le breaker
    4. une bougie CLÔTURE au-delà : IFVG ou breaker confirmé, j'entre sans attendre de retest.
    Une mèche ou un rejet dans la FVG n'est pas une cassure. */

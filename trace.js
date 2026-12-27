@@ -19,7 +19,7 @@ function trData(m) {
   if (!r) return null;
   if (old && old.r === r) return old;
   const px = r.px0, R = {};
-  for (const k of ["D", "H4", "H1"]) if (r.data[k] && r.data[k].length >= 30) R[k] = readTf(r.data[k], k, px);
+  for (const k of ["D", "H4", "H1"]) if (r.data[k] && r.data[k].length >= 30) R[k] = readTf(r.data[k], k, px, r.bias);
   // la même zone que l'Analyse : celle suivie, même si une autre est plus proche ou plus récente
   if (R.H4) R.H4.f = r.zTf === "H4" ? r.zone : null;
   if (R.H1) R.H1.f = r.zTf === "H1" ? r.zone : null;

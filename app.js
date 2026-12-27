@@ -127,8 +127,9 @@ function tickClock() {
 /* ───────── checklist : données (texte du plan de Juvince) ───────── */
 const CHECK = [
   {
-    id: "z", titre: "Ma tendance et ma zone · H4, sinon H1", items: [
-      { id: "z1", t: "Ma FVG est identifiée en H4, ou en H1 si le H4 n'en a pas", s: "Elle donne ma tendance : haussière = achats seulement, baissière = ventes seulement." },
+    id: "z", titre: "Ma tendance et ma zone · Daily, puis H4 ou H1", items: [
+      { id: "b1", t: "Mon biais journalier est clair, et mon trade va dans le même sens", s: "Daily haussier = achats seulement. Daily baissier = ventes seulement. Contre la tendance, je passe." },
+      { id: "z1", t: "Ma FVG est identifiée en H4, ou en H1 si le H4 n'en a pas", s: "Dans le sens du Daily : haussière pour acheter, baissière pour vendre." },
       { id: "z2", t: "Fibonacci tracé : elle est dans la bonne zone", s: "Baissière en premium (au-dessus de 50 %), haussière en discount (sous 50 %). Sinon elle n'est pas valide." },
       { id: "z3", t: "Le prix est arrivé dans cette FVG", s: "Je l'attends en M30, puis en M15 pour plus de détails." },
     ],

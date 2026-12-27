@@ -56,5 +56,6 @@ function posHtml(r) {
   return `<div class="posi"><h3>Ma position · ${P.d === 1 ? "achat" : "vente"} <span class="posi-s s-${P.st}">${POS_ST[P.st]}</span></h3>
     <div class="am">${c.map(([a, b, k, p]) => `<div class="${k}"><small>${a}</small><b>${b}</b>${p ? `<small>${p}</small>` : ""}</div>`).join("")}</div>
     <p class="note">${lq}</p>${P.near ? `<p class="note k-warn">Attention : ${P.near.n} à ${f(P.near.p)}, avant TP1. Le prix peut s'y retourner.</p>` : ""}
+    ${r.against ? `<p class="note k-bad">Contre le Daily ${anBT(r.bias)} : ce n'est pas un trade de ton plan.</p>` : ""}
     ${r.late ? `<p class="note">Séquence passée : ces niveaux servent à revoir le trade, pas à entrer maintenant.</p>` : r.k !== "aplus" ? `<p class="note">Hors de ton plan aujourd'hui : ces niveaux servent à t'entraîner.</p>` : ""}</div>`;
 }

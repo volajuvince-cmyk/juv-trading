@@ -1,9 +1,9 @@
-/* Module S — Préparation de la semaine : pour chaque marché la FVG H4 (sinon H1), son filtre Fibonacci, le Daily si besoin,
+/* Module S — Préparation de la semaine : pour chaque marché le biais journalier (Daily), la FVG H4 (sinon H1) dans le même sens, son filtre Fibonacci,
    puis les scénarios « si / alors ». Le DXY sert de boussole pour le forex et l'or. Aucun signal : c'est son analyse, rangée. */
 "use strict";
 
-const W = { week: null, m: null, step: "H4", plan: false, busy: false };
-const WTF = [["H4", "H4", "240"], ["H1", "H1", "60"], ["D", "Daily", "D"]];
+const W = { week: null, m: null, step: "D", plan: false, busy: false };
+const WTF = [["D", "Daily", "D"], ["H4", "H4", "240"], ["H1", "H1", "60"]];
 /* les semaines préparées avant la stratégie 3.0 gardent leur page Weekly */
 const wtfOf = (w) => (w.W ? [...WTF, ["W", "Weekly", "W"]] : WTF);
 const WZ = { BISI: "FVG haussière", SIBI: "FVG baissière", Aucune: "Aucune FVG" };
@@ -30,13 +30,14 @@ const weekPrepared = (w) => ["H4", "H1", "D", "W"].some((k) => tfDone(w[k]));
 const weekDots = (w) => [weekPrepared(w), !!weekZone(w).z || ["H4", "H1"].some((k) => w[k] && w[k].pos), !!(w.sc && w.sc.a)];
 const zDir = (z) => (z && z.zone === "BISI" ? 1 : z && z.zone === "SIBI" ? -1 : 0);
 
-/* la FVG retenue : H4 d'abord, sinon H1 ; elle doit être du bon côté du Fibonacci et ne pas être cassée */
+/* la FVG retenue : H4 d'abord, sinon H1 ; elle doit suivre le biais journalier, être du bon côté du Fibonacci et ne pas être cassée */
 function weekZone(w) {
-  const bad = [];
+  const bad = [], b = bNum((w.D || {}).biais);
   for (const k of ["H4", "H1"]) {
     const z = w[k], d = zDir(z); if (!d) continue;
     if (z.react === "Cassée (IFVG)") { bad.push(`La FVG ${k} est cassée`); continue; }
     if ((d === 1 && z.pos === "Premium") || (d === -1 && z.pos === "Discount")) { bad.push(`La FVG ${d === 1 ? "haussière" : "baissière"} ${k} est en ${z.pos.toLowerCase()}, elle n'est pas valide`); continue; }
+    if (b && d !== b) { bad.push(`La FVG ${d === 1 ? "haussière" : "baissière"} ${k} va contre mon biais journalier ${b === 1 ? "haussier" : "baissier"}`); continue; }
     return { k, z, d, bad, fib: !!z.pos };
   }
   return { k: null, z: null, d: 0, bad };
@@ -67,10 +68,10 @@ function weekScenarios(wk, m) {
   const want = d === 1 ? "BSL" : "SSL", lq = ["H1", "H4", "D"].filter((k) => w[k] && w[k].liqT === want && w[k].liq).map((k) => `${want} ${k === "D" ? "Daily" : k} ${w[k].liq}`);
   return {
     sens,
-    a: `Si le prix arrive dans ma ${zTxt(z)} ${zk} (${z.pos.toLowerCase()}), prend une liquidité en M30 ou M15, puis qu'une bougie clôture au-delà de la FVG contraire (ou du breaker), je cherche des ${sens}. BE à 1R, objectif 1,5R${lq.length ? `, dans la direction de la ${lq[0]}` : ""}.`,
+    a: `${bNum((w.D || {}).biais) ? `Mon Daily est ${d === 1 ? "haussier" : "baissier"}. ` : ""}Si le prix arrive dans ma ${zTxt(z)} ${zk} (${z.pos.toLowerCase()}), prend une liquidité en M30 ou M15, puis qu'une bougie clôture au-delà de la FVG contraire (ou du breaker), je cherche des ${sens}. BE à 1R, objectif 1,5R${lq.length ? `, dans la direction de la ${lq[0]}` : ""}.`,
     inval: edge ? `Clôture ${zk} ${side} ${edge}` : "",
     obj: lq.length ? lq.join(", puis ") : "",
-    b: `Si une bougie ${zk} clôture ${side} ${edge || "cette FVG"}, elle ne me donne plus ma tendance : mon scénario A est annulé. Je cherche une nouvelle FVG en H4, sinon en H1, avec le même filtre Fibonacci.`,
+    b: `Si une bougie ${zk} clôture ${side} ${edge || "cette FVG"}, elle ne me donne plus ma tendance : mon scénario A est annulé. Je cherche une nouvelle FVG en H4, sinon en H1, toujours dans le sens de mon Daily et avec le même filtre Fibonacci.`,
     c: `Tant que le prix n'est pas dans ma FVG, ou qu'aucune bougie n'a clôturé au-delà de la FVG contraire ou du breaker, je ne fais rien.`,
   };
 }
@@ -117,7 +118,7 @@ function weekDays(wk, m) {
 function weekTfForm(wk, m, k) {
   const w = getWeek(wk, m), z = w[k] || {}, nm = wtfOf(w).find((t) => t[0] === k)[1], fvg = k === "H4" || k === "H1", d = zDir(z);
   const inp = (n, ph) => `<input type="text" inputmode="decimal" name="${n}" value="${esc(z[n] || "")}" placeholder="${ph}">`;
-  const okPos = d && z.pos ? (d === 1 ? z.pos !== "Premium" : z.pos !== "Discount") : null;
+  const bd = bNum((w.D || {}).biais), con = fvg && d && bd && d !== bd, okPos = d && z.pos ? (d === 1 ? z.pos !== "Premium" : z.pos !== "Discount") : null;
   const liq = `<div class="row2"><div class="field"><span>Prochaine liquidité</span>${wSeg("liqT", ["BSL", "SSL"], z.liqT)}</div><label class="field"><span>Niveau</span>${inp("liq", "prix")}</label></div>`;
   const note = `<label class="field"><span>Mon analyse ${nm}</span><textarea name="note" rows="3" placeholder="Ce que je vois, avec mes mots…">${esc(z.note || "")}</textarea></label>
     <div class="actions"><button type="button" class="btn ghost" id="wkDict">${svg("mic")}<span>Dicter</span></button><span class="note" id="wkDictState"></span></div>`;
@@ -125,7 +126,7 @@ function weekTfForm(wk, m, k) {
   const keep = Object.entries(z).filter(([a]) => (fvg ? ["biais", "phase"] : ["zone", "bot", "top", "pos", "react", "phase"]).includes(a)).map(([a, v]) => `<input type="hidden" name="${a}" value="${esc(v)}">`).join("");
   const more = (h) => `<details data-det="wkx" ${AN.open.wkx ? "open" : ""}><summary>Détails facultatifs</summary><div class="fields">${h}</div></details>`;
   if (!fvg) return `<form id="wkForm" autocomplete="off" class="fields">${keep}
-    <p class="note">${k === "D" ? "Facultatif : c'est ma FVG H4 (ou H1) qui donne ma tendance." : "Analyse Weekly faite avec l'ancienne méthode, gardée telle quelle."}</p>
+    <p class="note">${k === "D" ? "Ma première étape : le sens du marché en Daily. Je ne garde ensuite que les FVG dans ce sens." : "Analyse Weekly faite avec l'ancienne méthode, gardée telle quelle."}</p>
     <div class="field"><span>Biais ${nm}</span>${wSeg("biais", ["Haussier", "Baissier", "Neutre"], z.biais)}</div>
     ${zTxt(z) ? `<p class="note">Zone notée : ${esc(zTxt(z))}${z.pos ? ` · ${esc(z.pos)}` : ""}</p>` : ""}${note}${more(liq)}</form>`;
   return `<form id="wkForm" autocomplete="off" class="fields">${keep}
@@ -133,7 +134,7 @@ function weekTfForm(wk, m, k) {
     <div class="field"><span>Ma FVG ${nm}</span>${wSeg("zone", WZONES, z.zone, { BISI: "Haussière", SIBI: "Baissière", Aucune: "Aucune" })}</div>
     <div class="row2"><label class="field"><span>Bas</span>${inp("bot", "prix")}</label><label class="field"><span>Haut</span>${inp("top", "prix")}</label></div>
     <div class="field"><span>Fibonacci : elle est en</span>${wSeg("pos", ["Premium", "Discount"], z.pos)}</div>
-    ${okPos == null ? "" : `<p class="pf-f ${okPos ? "k-ok" : "k-bad"}">${okPos ? `Valable : je cherche des ${d === 1 ? "achats" : "ventes"}.` : `Pas valable : une FVG ${d === 1 ? "haussière doit être en discount" : "baissière doit être en premium"}. Je passe.`}</p>`}
+    ${con ? `<p class="pf-f k-bad">Contre mon Daily ${bd === 1 ? "haussier" : "baissier"} : je passe.</p>` : okPos == null ? "" : `<p class="pf-f ${okPos ? "k-ok" : "k-bad"}">${okPos ? `Valable : je cherche des ${d === 1 ? "achats" : "ventes"}.` : `Pas valable : une FVG ${d === 1 ? "haussière doit être en discount" : "baissière doit être en premium"}. Je passe.`}</p>`}
     ${note}${more(`<div class="field"><span>Ce que le prix y a fait</span>${wSeg("react", WREACT, z.react)}</div>${liq}`)}
   </form>`;
 }
@@ -179,7 +180,7 @@ function pageSemaine() {
     `<div class="actions noprint"><button type="button" class="btn ghost" data-wk="-7" aria-label="Semaine d'avant">←</button><button type="button" class="btn ghost" data-wk="7" aria-label="Semaine d'après">→</button><button type="button" class="btn ${W.plan ? "red" : ""}" id="wkPlan">${W.plan ? "Revenir à l'analyse" : "Voir mon plan"}</button>${W.plan ? `<button type="button" class="btn ghost" id="wkPrint">Imprimer / PDF</button>` : ""}</div>`);
   if (W.plan) return head + weekPlan(wk);
 
-  const tfs = wtfOf(w); if (W.step !== "S" && !tfs.some((t) => t[0] === W.step)) W.step = "H4";
+  const tfs = wtfOf(w); if (W.step !== "S" && !tfs.some((t) => t[0] === W.step)) W.step = "D";
   const steps = [...tfs.map(([a, b]) => [a, b]), ["S", "Scénarios"]];
   const i = steps.findIndex((s) => s[0] === W.step), next = steps[i + 1], nextM = WEEK_MARKETS[WEEK_MARKETS.indexOf(m) + 1];
   return `${head}
@@ -202,15 +203,15 @@ BINDS.semaine = (view) => {
   const wk = W.week, m = W.m, q = (s) => view.querySelector(s), all = (s, f) => view.querySelectorAll(s).forEach(f);
   const keep = () => (W.plan ? render() : softRender());
   all("[data-wk]", (b) => b.addEventListener("click", () => { W.week = addDays(W.week, +b.dataset.wk); render(); }));
-  all("[data-wm]", (b) => b.addEventListener("click", () => { W.m = b.dataset.wm; W.step = "H4"; AN.tf = null; keep(); }));
+  all("[data-wm]", (b) => b.addEventListener("click", () => { W.m = b.dataset.wm; W.step = "D"; AN.tf = null; keep(); }));
   all("[data-wgo]", (b) => b.addEventListener("click", () => { W.m = b.dataset.wgo; W.step = "S"; W.plan = false; AN.tf = null; render(); window.scrollTo(0, 0); }));
-  all("[data-wst]", (b) => b.addEventListener("click", () => { W.step = b.dataset.wst; if (AN.tf !== "TV" && ["H4", "H1"].includes(W.step)) AN.tf = W.step; keep(); }));
+  all("[data-wst]", (b) => b.addEventListener("click", () => { W.step = b.dataset.wst; if (AN.tf !== "TV" && ["D", "H4", "H1"].includes(W.step)) AN.tf = W.step; keep(); }));
   all("details[data-det]", (d) => d.addEventListener("toggle", () => { AN.open[d.dataset.det] = d.open; }));
   q("#wkPlan").addEventListener("click", () => { W.plan = !W.plan; render(); window.scrollTo(0, 0); });
   q("#wkPrint") && q("#wkPrint").addEventListener("click", () => window.print());
   q("#wkNext") && q("#wkNext").addEventListener("click", () => {
     const st = [...wtfOf(getWeek(wk, m)).map((t) => t[0]), "S"], i = st.indexOf(W.step), nm = WEEK_MARKETS[WEEK_MARKETS.indexOf(m) + 1];
-    if (W.step !== "S") { W.step = st[i + 1]; if (W.step === "H1" && AN.tf !== "TV") AN.tf = "H1"; } else if (nm) { W.m = nm; W.step = "H4"; AN.tf = null; } else { W.plan = true; window.scrollTo(0, 0); }
+    if (W.step !== "S") { W.step = st[i + 1]; if (["H4", "H1"].includes(W.step) && AN.tf !== "TV") AN.tf = W.step; } else if (nm) { W.m = nm; W.step = "D"; AN.tf = null; } else { W.plan = true; window.scrollTo(0, 0); }
     keep();
   });
   const lire = async (force) => {

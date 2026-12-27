@@ -1,4 +1,4 @@
-/* Page Analyse : la séquence de Juvince dans l'ordre (FVG H4/H1 → Fibonacci → prix dans la zone → liquidité → FVG contraire ou breaker → clôture),
+/* Page Analyse : la séquence de Juvince dans l'ordre (biais journalier → FVG H4/H1 → Fibonacci → prix dans la zone → liquidité → FVG contraire ou breaker → clôture),
    dessinée sur le graphique. L'application lit, elle ne décide pas : ni signal, ni probabilité. */
 "use strict";
 
@@ -13,16 +13,21 @@ const anHm = (t) => new Date(t).toLocaleTimeString("fr-CA", { timeZone: "America
 const anClose = (r) => r.x.at[3].t + TF_MS[r.x.tf]; // heure de clôture de la bougie de cassure
 const anCan = (m) => isLive(m) || csvStatus(m).every((x) => x.count >= 30);
 
+/* le biais journalier, en mots */
+const anBT = (b) => (b === 1 ? "haussier" : "baissier");
+const anGo = (b) => (b === 1 ? "achats" : "ventes");
 /* où en est ta séquence : 0 à 6 étapes faites */
 function anStage(r) { return !r.zone ? 0 : 2 + r.x.n; }
 /* ce que tu fais maintenant, en une phrase */
 function anNow(r, m) {
   const f = anF(r), z = r.zone, buy = r.dir === 1, x = r.x;
   if (!z) {
-    const bad = r.a.bad || r.b.bad;
+    const bad = r.a.bad || r.b.bad, c = r.con;
+    if (c) return { k: "stop", t: "Je passe, c'est contre la tendance", s: `La FVG ${c.tf} ${c.dir === 1 ? "haussière" : "baissière"} ${f(c.bot)} – ${f(c.top)} demande des ${anGo(c.dir)}, mais le Daily est ${anBT(r.bias)}. J'attends une FVG pour des ${anGo(r.bias)}.` };
     return { k: "stop", t: "Je passe", s: bad ? `La FVG ${bad.tf} est en ${bad.side.toLowerCase()} : mauvais côté du Fibonacci.` : "Aucune FVG intacte en H4 ni en H1." };
   }
   const zt = `${f(z.bot)} – ${f(z.top)}`;
+  if (r.against) return { k: "stop", t: "Contre la tendance", s: `Tu suis une zone pour des ${anGo(r.dir)}, mais le Daily est ${anBT(r.bias)}. Je la lis pour t'aider à comprendre, pas pour entrer.` };
   if (x.n === 0) {
     if (r.px <= z.top && r.px >= z.bot) return { k: "wait", t: "Le prix est dans ma zone", s: "Je passe en M30 et M15. J'attends la prise de liquidité." };
     const edge = buy ? z.top : z.bot, pc = (Math.abs(r.px - edge) / r.px) * 100;
@@ -59,10 +64,17 @@ function anFib(r) {
       <u class="${buy ? "up" : "dn"}" style="left:${pc(z.bot)}%;width:${Math.max(1.5, pc(z.top) - pc(z.bot))}%"></u></div>
     <div class="fb-l"><span>${f(lo)}</span><span>50 % · ${f(eq)}</span><span>${f(hi)}</span></div></div>`;
 }
+/* la première règle : le sens du Daily, et le prix qui le ferait changer */
+function anBias(r) {
+  const b = r.bias, f = anF(r), up = b === 1;
+  if (!b) return `<div class="bj"><i>D</i><div><small>Biais journalier</small><b>${r.bKnown ? "Pas encore clair" : "À vérifier par toi"}</b><p>${r.bKnown ? "Le Daily n'a pas encore choisi son sens. Je suis plus exigeant." : "Il manque des bougies pour lire le Daily. Regarde-le sur TradingView avant ta FVG H4."}</p></div></div>`;
+  return `<div class="bj ${up ? "up" : "dn"}"><i>D</i><div><small>Biais journalier</small><b>${up ? "▲ Haussier" : "▼ Baissier"} : ${mkOf(r.m).ref ? (up ? "le dollar monte" : "le dollar baisse") : `seulement des ${anGo(b)}`}</b>
+    <p>Il change si une bougie Daily clôture ${up ? "sous" : "au-dessus de"} ${f(r.bLvl)} (à ${fmtNum((Math.abs(r.px - r.bLvl) / r.px) * 100, 1)} %).</p></div></div>`;
+}
 function anPath(r) {
-  const f = anF(r), n = anStage(r), x = r.x, z = r.zone, bad = r.a.bad || r.b.bad, buy = r.dir === 1;
+  const f = anF(r), n = anStage(r), x = r.x, z = r.zone, bad = r.con ? null : r.a.bad || r.b.bad, buy = r.dir === 1;
   const d = [
-    z ? `${z.tf} ${buy ? "haussière → achats" : "baissière → ventes"}<br>${f(z.bot)} – ${f(z.top)}${r.mine ? "<br>Zone choisie par moi" : z.tf === "H1" ? "<br>Rien de valable en H4" : ""}` : bad ? `${bad.tf} ${f(bad.bot)} – ${f(bad.top)}` : "Aucune en H4 ni H1",
+    z ? `${z.tf} ${buy ? "haussière → achats" : "baissière → ventes"}<br>${f(z.bot)} – ${f(z.top)}${r.mine ? "<br>Zone choisie par moi" : z.tf === "H1" ? "<br>Rien de valable en H4" : ""}${r.against ? "<br><b class=\"bj-x\">Contre le Daily</b>" : ""}` : bad ? `${bad.tf} ${f(bad.bot)} – ${f(bad.top)}` : r.con ? `${r.con.tf} ${r.con.dir === 1 ? "haussière" : "baissière"} ${f(r.con.bot)} – ${f(r.con.top)}<br>Contre le Daily : pas pour moi` : "Aucune en H4 ni H1",
     z ? `${r.leg.n === "dernier swing" ? "Dernier swing" : "Grand mouvement"} ${r.leg.dir === -1 ? `${f(r.leg.hi)} → ${f(r.leg.lo)}` : `${f(r.leg.lo)} → ${f(r.leg.hi)}`}<br>En ${z.side.toLowerCase()} : valable${z.bot < r.leg.eq && z.top > r.leg.eq ? "<br>Elle touche le 50 % : vérifie ton tracé" : ""}` : bad ? `En ${bad.side.toLowerCase()} : pas valable` : "",
     x.n >= 1 ? anHr(x.at[0].t) : z ? (r.where === "En cours" ? "Pas encore" : r.where) : "",
     x.n >= 2 ? `${f(x.at[1].lvl)}<br>${anHr(x.at[1].t)}` : "En M30 ou M15",
@@ -71,28 +83,27 @@ function anPath(r) {
   ];
   // sans zone valable, la séquence s'arrête : à la FVG s'il n'y en a pas, au Fibonacci si elle est du mauvais côté
   const done = z ? n : bad ? 1 : 0;
-  return `<ol class="ap">${AN_STEPS.map((t, i) => `<li class="${i < done ? "ok" : i === done ? (z ? "cur" : "ko") : ""}"><i>${i < done ? "✓" : i === done && !z ? "✕" : i + 1}</i><div><b>${t}</b><small>${d[i]}</small></div></li>`).join("")}</ol>
+  return `${anBias(r)}<ol class="ap">${AN_STEPS.map((t, i) => `<li class="${i < done ? "ok" : i === done ? (z ? "cur" : "ko") : ""}"><i>${i < done ? "✓" : i === done && !z ? "✕" : i + 1}</i><div><b>${t}</b><small>${d[i]}</small></div></li>`).join("")}</ol>
     ${r.past ? `<p class="note">${r.held ? "Cette séquence est finie. Je la garde à l'écran jusqu'à la prochaine prise de liquidité (4 h au plus)." : `Dernière cassure : ${anHr(r.past.t)} (${r.past.tf}). ${anRes(r)}Je lis la séquence suivante.`}</p>` : ""}
     ${x.restart ? `<p class="note">Une cassure précédente a échoué (stop touché) : c'est une nouvelle séquence.</p>` : ""}`;
 }
 /* les autres FVG valables : à moi de changer si je vois une meilleure zone d'attaque */
 function anZones(r) {
   const f = anF(r), away = (z) => (r.px > z.top ? r.px - z.top : r.px < z.bot ? z.bot - r.px : 0);
-  const L = [...r.others].sort((a, b) => away(a.z) - away(b.z)).slice(0, 6);
+  const L = [...r.others].sort((a, b) => !!a.z.con - !!b.z.con || away(a.z) - away(b.z)).slice(0, 6);
   if (!L.length && !r.mine) return "";
   return `<div class="az"><h3>Mes autres zones</h3>${r.mine ? `<p class="note">Je suis la zone que tu as choisie, jusqu'à ce qu'elle casse. <button type="button" class="btn ghost" data-az="">Revenir au choix automatique</button></p>` : ""}
-    ${L.map(({ z, n }) => `<div class="az-r"><div><b class="${z.dir === 1 ? "pos" : "neg"}">${z.dir === 1 ? "▲ Achats" : "▼ Ventes"} ${z.tf}</b><span>${f(z.bot)} – ${f(z.top)}</span><small>${esc(z.leg.n)} · ${away(z) ? `à ${fmtNum((away(z) / r.px) * 100, 2)} %` : "prix dedans"} · ${n}/6</small></div><button type="button" class="btn ghost" data-az="${esc(zKey(z))}" aria-label="Suivre la zone ${z.tf} ${f(z.bot)} – ${f(z.top)}">Suivre</button></div>`).join("")}</div>`;
+    ${L.map(({ z, n }) => `<div class="az-r"><div><b class="${z.dir === 1 ? "pos" : "neg"}">${z.dir === 1 ? "▲ Achats" : "▼ Ventes"} ${z.tf}</b><span>${f(z.bot)} – ${f(z.top)}</span><small>${z.con ? "<b class=\"bj-x\">Contre le Daily</b> · " : ""}${esc(z.leg.n)} · ${away(z) ? `à ${fmtNum((away(z) / r.px) * 100, 2)} %` : "prix dedans"} · ${n}/6</small></div><button type="button" class="btn ghost" data-az="${esc(zKey(z))}" aria-label="Suivre la zone ${z.tf} ${f(z.bot)} – ${f(z.top)}">Suivre</button></div>`).join("")}</div>`;
 }
 /* repères : seulement ce qui sert à décider */
 function anMarks(r) {
   const f = anF(r), c = [];
   if (r.liq != null && !posOf(r)) c.push(["Prochaine liquidité H4", f(r.liq), ""]);
-  if (r.bias) c.push(["Daily (facultatif)", `${r.bias === 1 ? "Haussier" : "Baissier"}${r.dir ? (r.bias === r.dir ? ", même sens" : ", sens contraire") : ""}`, ""]);
   return c.length ? `<div class="am">${c.map(([a, b, k]) => `<div class="${k}"><small>${a}</small><b>${b}</b></div>`).join("")}</div>` : "";
 }
 
 /* ═════════ graphique ═════════ */
-const AN_SHOW = { H4: 90, H1: 110, M30: 70, M15: 72 }, AN_AHEAD = 12;
+const AN_SHOW = { D: 100, H4: 90, H1: 110, M30: 70, M15: 72 }, AN_AHEAD = 12;
 /* bougies clôturées, plus celle en cours reconstruite avec le M15 : le graphique finit toujours au prix du jour */
 function anBars(r, tf) {
   const T = r.tick, C = r.data.M15, M = T && T.t > C[C.length - 1].t ? [...C, T] : C;
@@ -101,13 +112,18 @@ function anBars(r, tf) {
   if (!w.length || w[w.length - 1].t >= end + TF_MS[tf]) return B;
   return [...B, { t: end, o: w[0].o, h: Math.max(...w.map((b) => b.h)), l: Math.min(...w.map((b) => b.l)), c: w[w.length - 1].c }];
 }
-const anTf = (r) => AN.tf || (current() === "semaine" ? (r.zone ? r.zone.tf : "H4") : current() === "preparation" && !P.app ? prepTf(getPrep(P.date, r.m)) : r.x.n >= 1 ? r.x.tf  : r.zone ? r.zone.tf : "H4");
+const anTf = (r) => (AN.tf === "D" && !r.data.D ? null : AN.tf) || (current() === "semaine" ? (r.zone ? r.zone.tf : "H4") : current() === "preparation" && !P.app ? prepTf(getPrep(P.date, r.m)) : r.x.n >= 1 ? r.x.tf  : r.zone ? r.zone.tf : "H4");
 /* ce que l'application a lu, à dessiner */
 function anShapes(r, tf, B) {
-  const f = anF(r), last = B.length - 1, z = r.zone, x = r.x, buy = r.dir === 1, big = tf === "H4" || tf === "H1", prices = [r.px];
+  const f = anF(r), last = B.length - 1, z = r.zone, x = r.x, buy = r.dir === 1, big = tf === "H4" || tf === "H1" || tf === "D", prices = [r.px];
   const idx = (t) => anIdx(B, t);
   const boxes = [], lines = [], dots = [];
-  if (z) { boxes.push({ i: idx(z.tEnd - TF_MS[z.tf]), top: z.top, bot: z.bot, c: buy ? TR_COL.up : TR_COL.dn, n: `Ma FVG ${z.tf}` }); prices.push(z.top, z.bot); }
+  if (z) { boxes.push({ i: idx(z.tEnd - TF_MS[z.tf]), top: z.top, bot: z.bot, c: buy ? TR_COL.up : TR_COL.dn, n: tf === "D" ? "" : `Ma FVG ${z.tf}` }); prices.push(z.top, z.bot); }
+  // sur le Daily : seulement le biais et le niveau qui le ferait changer
+  if (tf === "D") {
+    if (r.bias) { lines.push({ i: idx(r.bT), p: r.bLvl, n: `Le biais change ${r.bias === 1 ? "en dessous" : "au-dessus"}`, c: r.bias === 1 ? TR_COL.up : TR_COL.dn }); prices.push(r.bLvl); }
+    return { boxes, lines, dots, prices, fc: null };
+  }
   if (z && big) { const i = idx(r.legT); [[r.leg.eq, `50 % · ${f(r.leg.eq)}`, "#e4e4e7"], [r.leg.lo, "Bas du mouvement", TR_COL.liq], [r.leg.hi, "Haut du mouvement", TR_COL.liq]].forEach(([p, n, c]) => { lines.push({ i, p, n, c, d: p !== r.leg.eq }); prices.push(p); }); }
   if (!big && x.n >= 2) { lines.push({ i: Math.max(0, idx(x.at[1].t) - 14), e: idx(x.at[1].t), p: x.at[1].lvl, n: "Liquidité prise", c: "#ffffff" }); prices.push(x.at[1].lvl); }
   if (!big && x.n >= 3) {
@@ -156,7 +172,7 @@ function anMount(r, tf) {
   if (box.firstChild) box.textContent = "";
   const L = LightweightCharts, seen = new Set(), B = anBars(r, tf).slice(-300).filter((b) => { const t = trTime(b.t, tf); if (seen.has(t)) return false; seen.add(t); return true; });
   const key = [current(), r.m, tf].join("|"), small = box.clientWidth < 480, S = current() === "preparation" && !P.app ? prepShapes(r, tf, B) : anShapes(r, tf, B);
-  const ahead = current() === "semaine" ? trAdd(S, trData(r.m), tf, B, small) : AN_AHEAD;
+  const ahead = current() === "semaine" && tf !== "D" ? trAdd(S, trData(r.m), tf, B, small) : AN_AHEAD;
   const ch = L.createChart(box, { autoSize: true, layout: { background: { color: "transparent" }, textColor: "#a1a1aa", fontFamily: "Inter, system-ui, sans-serif" }, grid: { vertLines: { color: "rgba(255,255,255,.035)" }, horzLines: { color: "rgba(255,255,255,.035)" } }, rightPriceScale: { borderColor: "#33333a", scaleMargins: { top: 0.1, bottom: 0.08 } }, timeScale: { borderColor: "#33333a", timeVisible: true }, localization: { locale: "fr-CA" }, handleScroll: { vertTouchDrag: false } });
   const se = ch.addSeries(L.CandlestickSeries, { upColor: "#26a69a", downColor: "#ef5350", wickUpColor: "#26a69a", wickDownColor: "#ef5350", borderVisible: false, priceFormat: { type: "price", precision: r.dec, minMove: 1 / 10 ** r.dec } });
   const rows = B.map((b) => ({ time: trTime(b.t, tf), open: b.o, high: b.h, low: b.l, close: b.c })).sort((a, b) => a.time - b.time);
@@ -251,7 +267,7 @@ function anCard(m) {
   const r = AN.res[m], can = anCan(m), here = current() === "analyse", tv = !r || AN.tf === "TV", tf = r && !tv ? anTf(r) : null, busy = AN.busy[m] || (can && !r && !AN.err[m]);
   const key = tv ? `${m}|TV` : [m, tf, +r.at, current() === "preparation" ? (P.app ? "app" : prepKey(getPrep(P.date, m))) : ""].join("|");
   return `<section class="card an-c" data-key="${esc(key)}">
-      ${r ? `<div class="an-bar"><div class="seg wrap an-tf" role="group" aria-label="Unité de temps">${["H4", "H1", "M30", "M15", "TV"].map((k) => `<button type="button" data-atf="${k}" class="${(tv ? "TV" : tf) === k ? "on" : ""}" aria-pressed="${(tv ? "TV" : tf) === k}">${k === "TV" ? "TradingView" : k}</button>`).join("")}</div>${here ? "" : `<b class="an-m">${esc(m)}</b>`}</div>` : ""}
+      ${r ? `<div class="an-bar"><div class="seg wrap an-tf" role="group" aria-label="Unité de temps">${[...(r.data.D ? ["D"] : []), "H4", "H1", "M30", "M15", "TV"].map((k) => `<button type="button" data-atf="${k}" class="${(tv ? "TV" : tf) === k ? "on" : ""}" aria-pressed="${(tv ? "TV" : tf) === k}">${k === "TV" ? "TradingView" : k === "D" ? "Daily" : k}</button>`).join("")}</div>${here ? "" : `<b class="an-m">${esc(m)}</b>`}</div>` : ""}
       ${tv ? tvChart(m, "240", 460) : `<div id="anChart" class="an-chart"></div>`}
       ${r ? anFibHere(r) : ""}
       ${AN.err[m] && !here ? `<p class="note k-bad">Lecture impossible : ${esc(AN.err[m])} <button type="button" class="btn ghost" data-retry>Réessayer</button></p>` : ""}
@@ -277,7 +293,7 @@ function bindCard(view, m) {
 /* ═════════ page ═════════ */
 function anTile(x) {
   const m = x.id, r = AN.res[m], n = r ? anStage(r) : 0;
-  const st = AN.busy[m] ? "Lecture…" : AN.err[m] ? "Indisponible" : r && !x.prio && m !== A.market && anOld(m) ? "À relire" : r ? (r.zone ? `${n}/6 · ${r.dir === 1 ? "achats" : "ventes"}` : "Je passe") : anCan(m) ? "À lire" : "Graphique";
+  const st = AN.busy[m] ? "Lecture…" : AN.err[m] ? "Indisponible" : r && !x.prio && m !== A.market && anOld(m) ? "À relire" : r ? (r.zone ? `${n}/6 · ${r.dir === 1 ? "achats" : "ventes"}` : r.con ? "Contre le Daily" : "Je passe") : anCan(m) ? "À lire" : "Graphique";
   return `<button data-am="${esc(m)}" class="mt ${A.market === m ? "on" : ""} ${r && r.zone ? (r.dir === 1 ? "up" : "dn") : ""}" aria-pressed="${A.market === m}"><b>${esc(m)}${saOn(m) ? `<span class="sa-d" title="Alertes d'étape activées"></span>` : ""}${r && r.zone ? `<i>${r.dir === 1 ? "▲" : "▼"}</i>` : ""}</b><small>${st}</small><span class="mt-p">${AN_STEPS.map((_, i) => `<u class="${i < n ? "f" : ""}"></u>`).join("")}</span></button>`;
 }
 /* mes marchés, puis mes synthétiques ; le samedi, les synthétiques d'abord */

@@ -2,7 +2,7 @@
    bibliothèque de setups, export / import, impression PDF. */
 "use strict";
 
-const MOTIFS = ["Pas de FVG H4 ni H1", "FVG du mauvais côté du Fibonacci", "Prix pas arrivé dans la zone", "Pas de prise de liquidité", "Entrée avant la clôture de cassure", "Ni IFVG ni breaker", "Stop pas derrière le dernier swing", "Pas passé à BE à 1R", "Stop déplacé", "Sortie avant l'objectif", "Entrée forcée", "Hors session", "Revanche après une perte", "Au-delà du maximum du jour", "Jour à éviter"];
+const MOTIFS = ["Contre le biais journalier", "Pas de FVG H4 ni H1", "FVG du mauvais côté du Fibonacci", "Prix pas arrivé dans la zone", "Pas de prise de liquidité", "Entrée avant la clôture de cassure", "Ni IFVG ni breaker", "Stop pas derrière le dernier swing", "Pas passé à BE à 1R", "Stop déplacé", "Sortie avant l'objectif", "Entrée forcée", "Hors session", "Revanche après une perte", "Au-delà du maximum du jour", "Jour à éviter"];
 /* la session d'un trade se déduit de son heure d'entrée : rien à remplir */
 const tradeSes = (t) => { if (!t.hEntree) return null; const [h, m] = t.hEntree.split(":").map(Number), s = sessionAt(h * 60 + m); return s ? s.id : "Hors session"; };
 /* trades notés avec l'ancienne stratégie (1.0 / 1.1) */

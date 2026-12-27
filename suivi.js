@@ -136,6 +136,7 @@ function svHtml(r) {
   const film = S.L.map((x, i) => `<li><time>${anHr(x.t)}</time><div><b>Essai ${i + 1} · ${f(x.p)}</b><small>Puis il ${P.d === -1 ? "remonte" : "redescend"} jusqu'à ${f(x.back)}.</small></div></li>`).join("");
   return `<section class="card sv n-${t.h[0]}" data-k="${svKey(P, S, t.k)}"><div class="sv-h"><div><small>${P.live ? "Mon trade" : "Position lue par l'application"} · ${P.d === 1 ? "achat" : "vente"} à ${f(P.en)}</small><strong>${t.h[1]}</strong><p>${t.h[2]}</p></div>${svPx(r, P)}</div>
     ${ev ? `<p class="je-w">Annonce dans ${fmtDur(minutesUntil(ev))} : ${esc(ev.title)}. Le prix peut bouger d'un coup, dans les deux sens, quel que soit le graphique.</p>` : ""}
+    ${r.bias ? `<p class="bj-l ${P.d === r.bias ? "ok" : "ko"}">${P.d === r.bias ? `Dans le sens du Daily, qui est ${anBT(r.bias)}.` : `<b>Contre le Daily, qui est ${anBT(r.bias)}.</b> Ta règle demande des ${anGo(r.bias)}. Garde ton stop où il est, et ne vise pas plus loin que ton objectif.`}</p>` : ""}
     <div class="pm-g">
       <div class="pm-s"><h3><i>1</i>Ce qui se passe</h3><p>${t.a}</p></div>
       <div class="pm-s"><h3><i>2</i>${S.n < 2 ? "Est-ce que ça bloque ?" : "Pourquoi ça bloque"}</h3><p>${t.w}</p></div>

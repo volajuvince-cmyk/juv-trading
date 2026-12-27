@@ -2,7 +2,7 @@
    Module G — Analyse de marché (phase 5) : lecture mécanique de la séquence de Juvince, à comparer avec sa préparation.
    BTC et or : Binance. EURUSD et GBPUSD : Kraken. AUDCAD et DXY : calculés à partir des paires de Kraken.
    NASDAQ : contrat qui suit l'indice (Hyperliquid). Indices synthétiques : Deriv. US30 : import des bougies (CSV).
-   Stratégie 3.0 : FVG H4 (sinon H1) dans la bonne zone Fibonacci, puis confirmation M30 / M15 (exec.js). Aucun signal. */
+   Stratégie 3.0 : biais journalier (Daily), puis FVG H4 (sinon H1) dans le même sens et dans la bonne zone Fibonacci, puis confirmation M30 / M15 (exec.js). Aucun signal. */
 "use strict";
 
 const A = { market: "XAUUSD", tf: "M15" }; // tf : unité des bougies importées
@@ -178,7 +178,7 @@ async function loadBars(market) {
   const ref = c.M15[c.M15.length - 1].t;
   const off = ends.filter(([n, t]) => Math.abs(ref - t) > 1.5 * 86400000).map(([n]) => n);
   if (off.length) throw new Error(`Les bougies ne couvrent pas la même période : ${off.join(", ")} ne finissent pas au même moment que le M15. Réimporte les 3 unités le même jour.`);
-  return { D: null, H4: c.H4, H1: c.H1, M15: c.M15, px: c.M15[c.M15.length - 1].c, live: false };
+  return { D: dayFrom(c.H4), H4: c.H4, H1: c.H1, M15: c.M15, px: c.M15[c.M15.length - 1].c, live: false };
 }
 function csvStatus(market) {
   const c = (DB.get("csv", {})[market]) || {};
@@ -314,7 +314,7 @@ function fibLegs(B, s) {
 /* mes FVG d'une unité, avec le filtre Fibonacci : haussière valable sous 50 % (discount), baissière au-dessus (premium).
    Sur le dernier swing, seule la FVG laissée dans le sens de ce swing compte. Une FVG reste valable tant qu'aucune bougie
    de son unité n'a CLÔTURÉ au-delà : un simple passage du prix ne l'efface pas. */
-function fibZone(B, tf, px) {
+function fibZone(B, tf, px, bias = 0) {
   const s = structure(B, 3), legs = fibLegs(B, s), all = [], bads = [], V = fvgList(B).filter((f) => f.valid).reverse();
   legs.forEach((leg) => { let top = true; V.forEach((f) => {
     if (leg.dir ? f.dir !== leg.dir || f.i0 < leg.i : f.iEnd < leg.i) return;
@@ -322,17 +322,31 @@ function fibZone(B, tf, px) {
     const z = { ...f, tf, tEnd: B[f.iEnd].t + TF_MS[tf], leg, legT: B[leg.i].t, side: f.mid >= leg.eq ? "Premium" : "Discount", pd: f.dir === -1 ? f.mid >= leg.eq : f.mid <= leg.eq };
     if (!z.pd) { bads.push(z); return; }
     const q = all.find((o) => o.iEnd === z.iEnd);
+    if (bias && z.dir !== bias) { if (!q) all.push({ ...z, main: false, con: true }); return; } // contre le biais journalier : montrée, jamais suivie d'office
     if (!q) all.push({ ...z, main: top }); else if (top) q.main = true;
     top = false; // main : la FVG la plus récente de ce tracé, celle que je suis ; les autres restent en réserve
   }); });
   const away = (f) => Math.max(0, f.dir === 1 ? px - f.top : f.bot - px);
   all.sort((x, y) => away(x) - away(y) || y.iEnd - x.iEnd); // la plus proche du prix d'abord
   const f = all.find((z) => z.main) || null;
-  return { tf, s, leg: f ? f.leg : legs[legs.length - 1] || null, f, all, bad: bads[0] || null };
+  return { tf, s, leg: f ? f.leg : legs[legs.length - 1] || null, f, all, bad: bads[0] || null, con: all.find((z) => z.con) || null };
 }
-/* la FVG H4 donne la tendance ; sans FVG H4 valable, je regarde en H1 */
-function trendZone(H4, H1, px) {
-  const a = fibZone(H4, "H4", px), b = fibZone(H1, "H1", px), u = a.f ? a : b.f ? b : null;
+/* le biais journalier : la structure du Daily, avec ses bougies clôturées. lvl = le dernier creux (ou sommet) à tenir :
+   le biais ne change que si une bougie Daily clôture au-delà */
+function dayBias(D) {
+  if (!D || D.length < 30) return { d: 0, known: false };
+  const s = structure(D, 3);
+  return { d: s.st, lvl: s.prot, t: s.protI != null ? D[s.protI].t : null, known: true };
+}
+/* bougies importées sans Daily : je le reconstruis avec le H4, s'il y a au moins 40 jours */
+function dayFrom(H4) {
+  const out = [];
+  H4.forEach((b) => { const t = Math.floor(b.t / 86400000) * 86400000, w = out[out.length - 1]; if (w && w.t === t) { w.h = Math.max(w.h, b.h); w.l = Math.min(w.l, b.l); w.c = b.c; } else out.push({ ...b, t }); });
+  out.pop(); return out.length >= 40 ? out : null; // la journée en cours ne compte pas
+}
+/* la FVG H4 donne ma zone, dans le sens du Daily ; sans FVG H4 valable, je regarde en H1 */
+function trendZone(H4, H1, px, bias = 0) {
+  const a = fibZone(H4, "H4", px, bias), b = fibZone(H1, "H1", px, bias), u = a.f ? a : b.f ? b : null;
   return { a, b, z: u && u.f, leg: u && u.leg, dir: u ? u.f.dir : 0 };
 }
 const zKey = (z) => (z ? [z.tf, z.tEnd, z.dir].join("|") : "");
@@ -353,7 +367,7 @@ function readSeq(M15, z, now) {
 function pickZone(a, b, M15, now, pick) {
   const L = [...a.all, ...b.all].map((z) => ({ z, q: readSeq(M15, z, now) })), last = M15.slice(-24),
     near = (z) => last.some((b) => b.h >= z.bot && b.l <= z.top), rank = (c) => (c.q.held ? 1 : c.q.x.n === 1 && !near(c.z) ? 0 : c.q.x.n); // touchée il y a plus de 6 h sans suite : elle ne passe plus devant
-  const mine = pick && L.find((c) => zKey(c.z) === pick), pool = L.filter((c) => c.z.main && c.z.tf === (a.all.length ? "H4" : "H1"));
+  const mine = pick && L.find((c) => zKey(c.z) === pick), pool = L.filter((c) => c.z.main && c.z.tf === (a.f ? "H4" : "H1"));
   let best = null; pool.forEach((c) => { if (!best || rank(c) > rank(best)) best = c; }); // à égalité : la plus proche, déjà en tête
   return { best: mine || best, mine: !!mine, L };
 }
@@ -363,8 +377,8 @@ const overlap = (a, b) => a && b && a.top >= b.bot && a.bot <= b.top;
 /* ═════════ JUV STRATÉGIE 3.0 ═════════ */
 function analyse(data, market, now = Date.now(), pick = zPick(market)) {
   const { D, H4, H1, M15, px } = data, dec = mkOf(market).dec != null ? mkOf(market).dec : mkOf(market).pip ? 5 : px < 10 ? 5 : px < 1000 ? 3 : 2;
-  // 1 · tendance et zone · 2 · confirmation M30 / M15, à la clôture de cassure
-  const a = fibZone(H4, "H4", px), b = fibZone(H1, "H1", px), { best, mine, L } = pickZone(a, b, M15, now, pick);
+  // 1 · biais journalier · 2 · zone dans le même sens · 3 · confirmation M30 / M15, à la clôture de cassure
+  const day0 = dayBias(D), bias = day0.d, a = fibZone(H4, "H4", px, bias), b = fibZone(H1, "H1", px, bias), { best, mine, L } = pickZone(a, b, M15, now, pick);
   const zone = best && best.z, dir = zone ? zone.dir : 0, leg = zone && zone.leg, legT = zone && zone.legT;
   let where = null;
   if (zone) {
@@ -373,12 +387,12 @@ function analyse(data, market, now = Date.now(), pick = zPick(market)) {
   }
   const { x, past, held, late } = best ? best.q : { x: { n: 0, at: [], state: M15_STATES[0], tf: "M30" }, past: null, held: false, late: false };
   const others = L.filter((c) => c !== best).map((c) => ({ z: c.z, n: 2 + (c.q.held ? 1 : c.q.x.n) }));
-  // 3 · contexte
+  // 4 · contexte
   const t = torontoNow(), day = (TRADE_DAYS[market] || []).includes(t.wd), ses = sessionAt(t.mins);
   const dq = typeof dayQuality === "function" ? dayQuality(isoToday(), market) : { k: "ok", reasons: [] };
-  const q4 = h4Liquidity(H4), liq = dir === 1 ? q4.bsl : dir === -1 ? q4.ssl : null, bias = D ? structure(D, 3).st : 0;
-  const k = dq.k === "bad" || !zone ? "none" : x.n === 4 && !late && day && ses && dq.k !== "warn" ? "aplus" : "form";
-  return { ltf: x.tf, bias, dir, zone, leg, legT, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, k, x, past, held, mine, others, a, b, late, day, ses, dq, liq, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(now), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t, data: { D, H4, H1, M15 }, m: market, px0: px };
+  const q4 = h4Liquidity(H4), liq = dir === 1 ? q4.bsl : dir === -1 ? q4.ssl : null, against = !!(zone && bias && dir !== bias);
+  const k = dq.k === "bad" || !zone || against ? "none" : x.n === 4 && !late && day && ses && dq.k !== "warn" ? "aplus" : "form";
+  return { ltf: x.tf, bias, bLvl: day0.lvl, bT: day0.t, bKnown: day0.known, against, con: a.con || b.con, dir, zone, leg, legT, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, k, x, past, held, mine, others, a, b, late, day, ses, dq, liq, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(now), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t, data: { D, H4, H1, M15 }, m: market, px0: px };
 }
 
 /* ═════════ affichage ═════════ */
@@ -388,6 +402,7 @@ function compareData(p, rec) {
   const zoneSame = rec.zTop != null && pz.top != null && pz.bot != null ? overlap({ top: Math.max(pz.top, pz.bot), bot: Math.min(pz.top, pz.bot) }, { top: rec.zTop, bot: rec.zBot }) : null;
   const tr = prepTrend(p), tn = (d) => (d === 1 ? "Haussière" : d === -1 ? "Baissière" : "Aucune"), fib = prepFib(p);
   return [
+    ["Biais journalier", p.biasD || "—", rec.bias == null ? "—" : bTxt(rec.bias), p.biasD && rec.bias != null ? bNum(p.biasD) === rec.bias : null],
     ["Tendance (FVG)", tr != null ? tn(tr) : "—", tn(rec.dir), tr != null ? tr === rec.dir : null],
     ["Zone (unité)", p.zoneTf || "—", rec.zTf || "aucune", p.zoneTf ? p.zoneTf === rec.zTf : null],
     ["Zone (prix)", pz.top != null ? `${p.zBot}–${p.zTop}` : "—", rec.zTop != null ? `${fmtNum(rec.zBot, rec.dec)}–${fmtNum(rec.zTop, rec.dec)}` : "—", zoneSame],
@@ -395,7 +410,7 @@ function compareData(p, rec) {
     ["Confirmation", p.m15 || "—", rec.m15State, p.m15 ? p.m15 === rec.m15State : null],
   ];
 }
-const recOf = (r) => ({ v: 3, dir: r.dir, side: r.side, zTf: r.zTf, zTop: r.zone ? r.zone.top : null, zBot: r.zone ? r.zone.bot : null, m15State: r.m15State, verdict: r.k, dec: r.dec, proxy: r.proxy, at: Date.now() });
+const recOf = (r) => ({ v: 3, bias: r.bKnown ? r.bias : null, dir: r.dir, side: r.side, zTf: r.zTf, zTop: r.zone ? r.zone.top : null, zBot: r.zone ? r.zone.bot : null, m15State: r.m15State, verdict: r.k, dec: r.dec, proxy: r.proxy, at: Date.now() });
 function compareRows(r) {
   const p = getPrep(isoToday(), A.market);
   if (!Object.keys(p).length) return `<p>Pas de préparation remplie aujourd'hui pour ${esc(A.market)}. <a href="#preparation" class="lnk">Remplis-la</a> pour voir les écarts.</p>`;
@@ -452,7 +467,7 @@ async function zoneWatch() {
     try {
       const r = await runAnalysis(m);
       const key = isoToday() + "|" + m;
-      if (r.where === "Sur la zone" && r.zone && !done[key]) {
+      if (r.where === "Sur la zone" && r.zone && !r.against && !done[key]) {
         done[key] = Date.now();
         const msg = `${m} : le prix est sur ta zone d'attaque (FVG ${r.zTf} ${fmtNum(r.zone.bot, r.dec)}–${fmtNum(r.zone.top, r.dec)}). Passe en M30 puis M15 et attends ta confirmation.`;
         showNotif("Juv Trading · zone atteinte", msg, "zone-" + m, "./#analyse");
