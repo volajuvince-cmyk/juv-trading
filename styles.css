@@ -984,3 +984,16 @@ input[type=text].et-ti { font: 700 22px/1.3 Inter, sans-serif; background: trans
 .pm-nl p { margin-top: 6px; color: var(--txt2); font-size: 14px; } .pm-nl p b { color: var(--txt); }
 @media (max-width: 1000px) { .pm-ts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .pm-g { grid-template-columns: minmax(0, 1fr); } .pm-f { padding: 16px 14px; } .pm-t { padding: 10px; } .pm-p { font-size: 16px; } .pm-hero strong { font-size: 21px; } .pm-nl li { grid-template-columns: minmax(0, 1fr); gap: 6px; } }
+
+/* ── mon trade, expliqué ── */
+.sv i { font-style: normal; } .sv { --v: #fff; margin-bottom: 16px; } .sv.n-go { --v: var(--ok); } .sv.n-live { --v: var(--warn); }
+.sv-h { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-bottom: 20px; } .sv-h small { color: var(--txt2); font-size: 13px; } .sv-h p { margin: 0; }
+.sv-h strong { display: block; font: 700 28px/1.15 "Space Grotesk", Inter, sans-serif; color: var(--v); margin: 2px 0 4px; text-wrap: balance; }
+.sv-r { text-align: right; flex: none; font-variant-numeric: tabular-nums; } .sv-r b { display: block; font: 700 38px/1 "Space Grotesk", Inter, sans-serif; white-space: nowrap; }
+.sv .pm-s p { margin: 0; } .sv .je-w { margin: 0 0 18px; } .sv .actions { margin-top: 16px; }
+.sv-m small { display: block; color: var(--txt2); font-size: 12px; margin-bottom: 4px; } .sv-mb { display: flex; gap: 2px; }
+.sv-mb i { height: 26px; min-width: 0; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; } .sv-mb i:first-child { border-radius: 6px 0 0 6px; } .sv-mb i:last-child { border-radius: 0 6px 6px 0; }
+.sv-mb .l { background: #b4202d; } .sv-mb .b { background: #52525b; } .sv-mb .g { background: #15803d; }
+.sv-lg { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--txt2); font-size: 12px; } .sv-lg span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; background: #52525b; } .sv-lg .l::before { background: #b4202d; } .sv-lg .g::before { background: #15803d; }
+.sv-d { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px; } .sv-d summary { cursor: pointer; font-weight: 600; }
+@media (max-width: 760px) { .sv-h { align-items: flex-start; gap: 12px; } .sv-h strong { font-size: 22px; } .sv-r b { font-size: 27px; } }

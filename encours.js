@@ -228,7 +228,7 @@ async function tcLock(on) { // sur téléphone : l'écran ne s'éteint pas tant 
 }
 
 /* le bouton de la Checklist change de texte quand un trade est suivi */
-const tcBehind = () => { if (current() === "checklist") { const y = window.scrollY; render(); window.scrollTo(0, y); } };
+const tcBehind = () => { if (current() === "analyse") anPaint(); else if (current() === "checklist") { const y = window.scrollY; render(); window.scrollTo(0, y); } };
 /* ═════════ actions ═════════ */
 async function tcStart(f) {
   const v = tcRead(f), bad = !v.compte ? "Choisis le compte : réel ou démo." : !v.marche ? "Choisis le marché." : tcBad(v) || (isNaN(v.lot) || v.lot <= 0 ? "Écris ton lot, par exemple 0,01." : !/^\d\d:\d\d$/.test(v.h) ? "Écris ton heure d'entrée." : "");

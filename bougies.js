@@ -341,7 +341,7 @@ const zKey = (z) => (z ? [z.tf, z.tEnd, z.dir].join("|") : "");
 function readSeq(M15, z, now) {
   let x = readExec(M15, z.dir, z), past = null, px = null;
   const old = () => x.n === 4 && now - x.at[3].t > 3 * TF_MS[x.tf];
-  for (let g = 0; g < 60 && old(); g++) { px = x; past = { t: x.at[3].t + TF_MS[x.tf], tf: x.tf, conf: x.conf, sl: x.ext, en: x.open ? x.open.p : null }; x = readExec(M15, z.dir, { ...z, tEnd: past.t }); }
+  for (let g = 0; g < 60 && old(); g++) { px = x; past = { t: x.at[3].t + TF_MS[x.tf], tf: x.tf, conf: x.conf, sl: x.ext, en: x.open ? x.open.p : null, z: x.at[2].z }; x = readExec(M15, z.dir, { ...z, tEnd: past.t }); }
   if (past && past.en != null && (past.en - past.sl) * z.dir > 0) {
     const r = Math.abs(past.en - past.sl), B = M15.filter((b) => b.t >= past.t);
     past.res = followPos({ d: z.dir, en: past.en, sl: past.sl, tp1: past.en + z.dir * PLAN.tp1 * r, tp2: past.en + z.dir * PLAN.tp * r }, B);

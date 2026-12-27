@@ -120,6 +120,7 @@ function anShapes(r, tf, B) {
   // ma position, sur toutes les unités ; la page Semaine a déjà la sienne dans la prévision
   const P = current() === "semaine" ? null : posOf(r);
   if (P) prices.push(P.sl, P.tp2, ...(P.liq && P.lr <= 5 ? [P.liq.p] : []));
+  if (current() === "analyse") svShapes(r, tf, B, { boxes, lines, dots, prices });
   return { boxes, lines, dots, prices, fc: P ? posDraw(P, B, f) : null };
 }
 const anIdx = (B, t) => { if (t <= B[0].t) return 0; let i = B.length - 1; while (i > 0 && B[i].t > t) i--; return i; };
@@ -134,8 +135,8 @@ function anLayer({ boxes, lines, dots, prices, fc }) {
     lines.forEach((l) => { const a = X(l.i), y = Y(l.p); if (y == null) return; g.setLineDash(l.d ? [5, 4] : []); g.strokeStyle = l.c; g.lineWidth = 1.3; g.beginPath(); g.moveTo(a, y); g.lineTo(l.e != null ? X(l.e) : W, y); g.stroke(); });
     g.setLineDash([]);
     if (fc) fc(g, X, Y, W, tag);
-    dots.forEach((d) => { const a = X(d.i), y = Y(d.p); if (y == null) return; g.fillStyle = d.c; g.beginPath(); g.arc(a, y, 5, 0, 7); g.fill(); tag(d.n, a + 9, y, d.c); });
-    boxes.forEach((b) => tag(b.n, Math.max(4, X(b.i) + 3), (Y(b.top) + Y(b.bot)) / 2, b.c));
+    dots.forEach((d) => { const a = X(d.i), y = Y(d.p); if (y == null) return; g.fillStyle = d.c; g.beginPath(); g.arc(a, y, 5, 0, 7); g.fill(); if (d.n) tag(d.n, a + 9, y, d.c); });
+    boxes.forEach((b) => b.n && tag(b.n, Math.max(4, X(b.i) + 3), (Y(b.top) + Y(b.bot)) / 2, b.c));
     lines.forEach((l) => tag(l.n, Math.max(4, X(l.i) + 3), Y(l.p) - 11, l.c));
   };
   const view = { zOrder: () => "top", renderer: () => ({ draw: (t) => t.useMediaCoordinateSpace(({ context, mediaSize }) => { context.save(); draw(context, mediaSize); context.restore(); }) }) };
@@ -200,7 +201,7 @@ async function anTick() {
   if (b.t > r.lastBar) r.tick = b;
   r.px = b.c; r.seen = Date.now();
   const put = (s, h) => { const e = document.querySelector(s); if (e) e.outerHTML = h; };
-  if (current() === "analyse") put(".an-now", anNowHtml(r, m));
+  if (current() === "analyse") { put(".an-now", anNowHtml(r, m)); svTick(r); }
   put(".fb", anFibHere(r));
   if (AN.se && document.getElementById("anChart") && AN.tf !== "TV") {
     const tf = anTf(r), l = anBars(r, tf).slice(-1)[0];
@@ -295,7 +296,7 @@ function pageAnalyse() {
   ${anRows()}
   ${AN.err[m] ? `<div class="rule" style="margin-bottom:16px">${svg("warn", "ic")}<div><b>Lecture impossible.</b> ${esc(AN.err[m])}</div></div>` : ""}
   ${r ? `${anDay(r, m)}
-  ${anNowHtml(r, m)}` : ""}
+  ${svLive(r) ? svHtml(r) + anNowHtml(r, m) : anNowHtml(r, m) + svHtml(r)}` : ""}
   <div class="${r ? "anw" : ""}">
     ${anCard(m)}
     ${r ? `<section class="card an-s"><h2>Ma séquence</h2>${posHtml(r)}${anPath(r)}${anMarks(r)}${anZones(r)}
