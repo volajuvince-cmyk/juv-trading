@@ -111,12 +111,12 @@ function fxApprox(r) {
   const T = r.x.at.map((a) => a.t); if (r.zTf === "H1") for (let k = 1; k <= 3; k++) T.push(r.zone.tEnd - k * 3600000);
   return T.some(fxGap);
 }
-/* jours coupés à 17 h (New York), comme sur TradingView ; t = la date du jour de bourse */
+/* jours coupés à 17 h (New York), comme sur TradingView ; t = la date du jour de bourse, end = l'heure exacte de clôture */
 function fxDays(H) {
   const out = [];
   H.forEach((b) => {
     const off = (new Date(b.t).getUTCHours() - NY_H.format(b.t) + 24) % 24, t = Math.floor((b.t + (7 - off) * 3600000) / 86400000) * 86400000, w = out[out.length - 1];
-    if (w && w.t === t) { w.h = Math.max(w.h, b.h); w.l = Math.min(w.l, b.l); w.c = b.c; } else out.push({ ...b, t });
+    if (w && w.t === t) { w.h = Math.max(w.h, b.h); w.l = Math.min(w.l, b.l); w.c = b.c; } else out.push({ ...b, t, end: t + 86400000 - (7 - off) * 3600000 });
   });
   return out.slice(1); // le premier peut être incomplet
 }
@@ -186,7 +186,8 @@ function weeksFrom(D) {
 const LIVE_IV = { W: ["1w", 10080, 300], D: ["1d", 1440, 300], H4: ["4h", 240, 500], H1: ["1h", 60, 500], M15: ["15m", 15, 500], M5: ["5m", 5, 500] };
 const TF_MS = { W: 5 * 86400000, D: 86400000, H4: 14400000, H1: 3600000, M30: 1800000, M15: 900000, M5: 300000 };
 /* seules les bougies clôturées sont lues */
-const closed = (B, tf, src7 = false) => B.filter((b) => b.t + (tf === "W" && src7 ? 7 * 86400000 : TF_MS[tf]) <= Date.now());
+const barEnd = (b, tf) => b.end || b.t + TF_MS[tf];
+const closed = (B, tf, src7 = false) => B.filter((b) => (tf === "W" && src7 ? b.t + 7 * 86400000 : barEnd(b, tf)) <= Date.now());
 /* bougies H4 découpées comme sur TradingView, à partir du H1 (a = heure de New York d'ouverture) */
 const NY_H = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", hourCycle: "h23" });
 function h4From(B, a) {
@@ -420,6 +421,16 @@ function dayBias(D) {
   const s = structure(D, 3);
   return { d: s.st, lvl: s.prot, t: s.protI != null ? D[s.protI].t : null, known: true };
 }
+/* le haut (PDH) et le bas (PDL) de la veille : la dernière bougie Daily clôturée, comparée à celle d'avant.
+   Elle prend un côté en mèche et clôture à l'intérieur : l'autre côté devient la liquidité à viser (d = 1 vers le PDH, -1 vers le PDL).
+   pris : 1 haut, -1 bas, 2 les deux, 3 clôture au-delà, 0 rien. hT et lT : le niveau a été touché depuis. */
+function dayLiq(D, M15, px, now) {
+  if (!D || D.length < 2) return null;
+  const b = D[D.length - 1], p = D[D.length - 2], t0 = barEnd(b, "D"); if (now - t0 > 5 * TF_MS.D) return null;
+  const up = b.h > p.h, dn = b.l < p.l, pris = b.c > p.h || b.c < p.l ? 3 : up && dn ? 2 : up ? 1 : dn ? -1 : 0, d = pris === 1 ? -1 : pris === -1 ? 1 : 0;
+  const S = M15.filter((q) => q.t >= t0), hT = px >= b.h || S.some((q) => q.h >= b.h), lT = px <= b.l || S.some((q) => q.l <= b.l);
+  return { d, pris, hi: b.h, lo: b.l, ph: p.h, pl: p.l, t: b.t, t0, hT, lT, tgt: d === 1 ? b.h : d === -1 ? b.l : null, hit: d === 1 ? hT : d === -1 ? lT : false };
+}
 /* bougies importées sans Daily : je le reconstruis avec le H4, s'il y a au moins 40 jours */
 function dayFrom(H4) {
   const out = [];
@@ -432,12 +443,31 @@ function trendZone(H4, H1, px, bias = 0) {
   return { a, b, z: u && u.f, leg: u && u.leg, dir: u ? u.f.dir : 0 };
 }
 const zKey = (z) => (z ? [z.tf, z.tEnd, z.dir].join("|") : "");
+/* les liquidités devant : swings H1 et H4 encore intacts au-delà de l'entrée, avec les bougies connues à ce moment, la plus proche d'abord */
+function posLiqs(r, d, en, t) {
+  const out = [];
+  for (const tf of ["H1", "H4"]) {
+    const B = r.data[tf].filter((b) => b.t + TF_MS[tf] <= t).slice(-150), n = B.length;
+    for (let i = n - 2; i > 0; i--) {
+      const v = (b) => (d === 1 ? b.h : -b.l), p = v(B[i]);
+      if (p <= v(B[i - 1]) || p <= v(B[i + 1]) || p <= d * en || B.slice(i + 1).some((b) => v(b) > p)) continue;
+      out.push({ p: d * p, tf, n: `${d === 1 ? "BSL" : "SSL"} ${tf}` });
+    }
+  }
+  return out.sort((a, b) => Math.abs(a.p - en) - Math.abs(b.p - en) || (a.tf === "H4" ? -1 : 1));
+}
 /* la séquence dans une zone. Une cassure confirmée depuis plus de deux bougies : trop tard pour entrer. On lit la séquence suivante,
-   mais on garde l'ancienne à l'écran (held) tant que la suivante n'a pas pris de liquidité, au plus 4 heures. */
-function readSeq(M15, z, now) {
+   mais on garde l'ancienne à l'écran (held) tant que la suivante n'a pas pris de liquidité, au plus 4 heures.
+   Après la première entrée, si le prix repart vers la liquidité visée (la première H1 ou H4 à 1R ou plus), je cherche aussi une continuation. */
+function readSeq(M15, z, now, D) {
   let x = readExec(M15, z.dir, z), past = null, px = null;
   const old = () => x.n === 4 && now - x.at[3].t > 3 * TF_MS[x.tf];
-  for (let g = 0; g < 60 && old(); g++) { px = x; past = { t: x.at[3].t + TF_MS[x.tf], tf: x.tf, conf: x.conf, sl: x.ext, en: x.open ? x.open.p : null, z: x.at[2].z }; x = readExec(M15, z.dir, { ...z, tEnd: past.t }); }
+  const keep = () => { px = x; past = { t: x.at[3].t + TF_MS[x.tf], tf: x.tf, conf: x.conf, sl: x.ext, en: x.open ? x.open.p : null, z: x.at[2].z, cont: !!x.cont }; };
+  for (let g = 0; g < 60 && old(); g++) { keep(); x = readExec(M15, z.dir, { ...z, after: past.t }); }
+  if (past && D && past.en != null && (past.en - past.sl) * z.dir > 0 && x.n < 2) {
+    const R = Math.abs(past.en - past.sl), q = posLiqs({ data: D }, z.dir, past.en, past.t).find((o) => Math.abs(o.p - past.en) / R >= PLAN.tp1), B = q && { t: past.t, sl: past.sl, tgt: q.p }, first = x;
+    if (B) for (let g = 0; g < 20; g++) { const c = readCont(M15, z.dir, B, past.t); x = c && c.n > first.n ? c : first; if (!old()) break; keep(); }
+  }
   if (past && past.en != null && (past.en - past.sl) * z.dir > 0) {
     const r = Math.abs(past.en - past.sl), B = M15.filter((b) => b.t >= past.t);
     past.res = followPos({ d: z.dir, en: past.en, sl: past.sl, tp1: past.en + z.dir * PLAN.tp1 * r, tp2: past.en + z.dir * PLAN.tp * r }, B);
@@ -446,8 +476,8 @@ function readSeq(M15, z, now) {
   return { x: held ? px : x, past, held, late: held || old() };
 }
 /* choix de la zone : celle que j'ai choisie ; sinon H4 avant H1, puis celle où ma séquence est la plus avancée, puis la plus proche */
-function pickZone(a, b, M15, now, pick) {
-  const L = [...a.all, ...b.all].map((z) => ({ z, q: readSeq(M15, z, now) })), last = M15.slice(-24),
+function pickZone(a, b, M15, now, pick, D) {
+  const L = [...a.all, ...b.all].map((z) => ({ z, q: readSeq(M15, z, now, D) })), last = M15.slice(-24),
     near = (z) => last.some((b) => b.h >= z.bot && b.l <= z.top), rank = (c) => (c.q.held ? 1 : c.q.x.n === 1 && !near(c.z) ? 0 : c.q.x.n); // touchée il y a plus de 6 h sans suite : elle ne passe plus devant
   const mine = pick && L.find((c) => zKey(c.z) === pick), pool = L.filter((c) => c.z.main && c.z.tf === (a.f ? "H4" : "H1"));
   let best = null; pool.forEach((c) => { if (!best || rank(c) > rank(best)) best = c; }); // à égalité : la plus proche, déjà en tête
@@ -460,7 +490,7 @@ const overlap = (a, b) => a && b && a.top >= b.bot && a.bot <= b.top;
 function analyse(data, market, now = Date.now(), pick = zPick(market)) {
   const { D, H4, H1, M15, px } = data, dec = mkOf(market).dec != null ? mkOf(market).dec : mkOf(market).pip ? 5 : px < 10 ? 5 : px < 1000 ? 3 : 2;
   // 1 · biais journalier · 2 · zone dans le même sens · 3 · confirmation M30 / M15, à la clôture de cassure
-  const day0 = dayBias(D), bias = day0.d, a = fibZone(H4, "H4", px, bias), b = fibZone(H1, "H1", px, bias), { best, mine, L } = pickZone(a, b, M15, now, pick);
+  const day0 = dayBias(D), bias = day0.d, a = fibZone(H4, "H4", px, bias), b = fibZone(H1, "H1", px, bias), { best, mine, L } = pickZone(a, b, M15, now, pick, data);
   const zone = best && best.z, dir = zone ? zone.dir : 0, leg = zone && zone.leg, legT = zone && zone.legT;
   let where = null;
   if (zone) {
@@ -473,8 +503,10 @@ function analyse(data, market, now = Date.now(), pick = zPick(market)) {
   const t = torontoNow(), day = (TRADE_DAYS[market] || []).includes(t.wd), ses = sessionAt(t.mins);
   const dq = typeof dayQuality === "function" ? dayQuality(isoToday(), market) : { k: "ok", reasons: [] };
   const q4 = h4Liquidity(H4), liq = dir === 1 ? q4.bsl : dir === -1 ? q4.ssl : null, against = !!(zone && bias && dir !== bias);
-  const k = dq.k === "bad" || !zone || against ? "none" : x.n === 4 && !late && day && ses && dq.k !== "warn" ? "aplus" : "form";
-  return { ltf: x.tf, bias, bLvl: day0.lvl, bT: day0.t, bKnown: day0.known, against, con: a.con || b.con, dir, zone, leg, legT, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, k, x, past, held, mine, others, a, b, late, day, ses, dq, liq, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(now), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t, data: { D, H4, H1, M15 }, m: market, px0: px };
+  // le PDH ou le PDL à viser est de l'autre côté : j'attends qu'il soit pris, ou que la journée finisse
+  const pd = dayLiq(D, M15, px, now), hold = !!(zone && !against && !mkOf(market).ref && pd && pd.d && pd.d !== dir && !pd.hit);
+  const k = dq.k === "bad" || !zone || against ? "none" : x.n === 4 && !late && !hold && day && ses && dq.k !== "warn" ? "aplus" : "form";
+  return { ltf: x.tf, bias, bLvl: day0.lvl, bT: day0.t, bKnown: day0.known, pd, hold, against, con: a.con || b.con, dir, zone, leg, legT, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, k, x, cont: x.n ? x.cont || null : null, past, held, mine, others, a, b, late, day, ses, dq, liq, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(now), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t, data: { D, H4, H1, M15 }, m: market, px0: px };
 }
 
 /* ═════════ affichage ═════════ */
@@ -551,7 +583,7 @@ async function zoneWatch() {
       const key = isoToday() + "|" + m;
       if (r.where === "Sur la zone" && r.zone && !r.against && !done[key]) {
         done[key] = Date.now();
-        const msg = `${m} : le prix est sur ta zone d'attaque (FVG ${r.zTf} ${fmtNum(r.zone.bot, r.dec)}–${fmtNum(r.zone.top, r.dec)}). Passe en M30 puis M15 et attends ta confirmation.`;
+        const msg = `${m} : le prix est sur ta zone d'attaque (FVG ${r.zTf} ${fmtNum(r.zone.bot, r.dec)}–${fmtNum(r.zone.top, r.dec)}). Passe en M30 puis M15 et attends ta confirmation.${r.hold ? ` ${pdWait(r)}` : ""}`;
         showNotif("Juv Trading · zone atteinte", msg, "zone-" + m, "./#analyse");
         toast(msg, 8000);
       }

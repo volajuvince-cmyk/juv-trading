@@ -17,18 +17,18 @@ const prR = (p) => Math.abs(p.en - p.sl), prAt = (p, r) => p.en + p.d * r * prR(
 function prPos(r) {
   if (!r || !r.live || !r.dir || mkOf(r.m).ref || !mkOf(r.m).auto) return null;
   const P = posOf(r), w = r.past;
-  if (P) return { d: P.d, en: P.en, sl: P.sl, t: P.t, st: P.st, tf: r.x.tf, conf: r.x.conf };
-  return w && w.en != null && (w.en - w.sl) * r.dir > 0 ? { d: r.dir, en: w.en, sl: w.sl, t: w.t, st: w.res, tf: w.tf, conf: w.conf } : null;
+  if (P) return { d: P.d, en: P.en, sl: P.sl, t: P.t, st: P.st, tf: r.x.tf, conf: r.x.conf, cont: !!r.cont };
+  return w && w.en != null && (w.en - w.sl) * r.dir > 0 ? { d: r.dir, en: w.en, sl: w.sl, t: w.t, st: w.res, tf: w.tf, conf: w.conf, cont: !!w.cont } : null;
 }
 /* ma réponse pour cette position. Une position déjà prise dans le même sens, à moins de 3 h : c'est la même, lue sur une autre unité */
 function prAnswer(m, P) {
   const A = prAll(), p = A[prId(m, P.t)];
   if (p && p.st !== "undo") return p;
-  return Object.values(A).find((x) => x.m === m && x.d === P.d && (x.st === "open" || x.st === "done") && Math.abs(x.t - P.t) < 3 * 3600000) || null;
+  return Object.values(A).find((x) => x.m === m && x.d === P.d && !!x.cont === !!P.cont && (x.st === "open" || x.st === "done") && Math.abs(x.t - P.t) < 3 * 3600000) || null;
 }
 function prAnswerSet(m, yes) {
   const r = AN.res[m], P = prPos(r); if (!P || prAnswer(m, P)) return;
-  const lot = tcNum(RK.lot || "0,01"), p = { id: prId(m, P.t), m, d: P.d, en: P.en, sl: P.sl, t: P.t, t0: P.t, lot: lot > 0 ? lot : 0.01, dec: r.dec, zoneTf: r.zTf || "", conf: CONFS.includes(P.conf) ? P.conf : "", ltf: P.tf || "", against: !!r.against, st: yes ? "open" : "no" };
+  const lot = tcNum(RK.lot || "0,01"), p = { id: prId(m, P.t), m, d: P.d, en: P.en, sl: P.sl, t: P.t, t0: P.t, lot: lot > 0 ? lot : 0.01, dec: r.dec, zoneTf: r.zTf || "", conf: CONFS.includes(P.conf) ? P.conf : "", ltf: P.tf || "", against: !!r.against, cont: !!P.cont, st: yes ? "open" : "no" };
   prPut(p); PR.panel = null; anPaint();
   if (!yes) { toast("Noté : pas prise. Rien ne va dans ton journal."); return; }
   if (!["sl", "be", "tp2"].includes(P.st)) toast("C'est noté. À la clôture, ce trade ira tout seul dans ton journal.", 5000);
@@ -101,7 +101,7 @@ function prClose(p, e) {
   const T = getTrades(), gone = DB.get("tradesDel", []).includes(p.id);
   if (!gone && !T.some((t) => t.id === p.id)) {
     // _t reste plus ancien que tout ce que je peux corriger moi-même, et identique sur mes appareils : ma correction gagne toujours
-    const rec = { id: p.id, createdAt: new Date(e.at).toISOString(), auto: true, strat: "3.0", compte: "", marche: p.m, sens: p.d === 1 ? "Achat" : "Vente", date, hEntree: h, hSortie: tcHm(e.at), zoneTf: p.zoneTf, conf: p.conf, ltf: p.ltf, fib: true, setup: "Standard", r, usd: risk && !mkOf(p.m).u ? Math.round(r * risk * 100) / 100 : null, respect: !miss.length, manque: miss, note: "", emoAvant: "", emoApres: "", favori: false, modele: "", en: p.en, sl: p.sl, lot: p.lot, fin: e.k, gap: !!e.gap, _t: e.k === "man" ? Date.now() : p.t0 + Math.round((e.at - p.t0) / 60000) };
+    const rec = { id: p.id, createdAt: new Date(e.at).toISOString(), auto: true, strat: "3.0", compte: "", marche: p.m, sens: p.d === 1 ? "Achat" : "Vente", date, hEntree: h, hSortie: tcHm(e.at), zoneTf: p.zoneTf, conf: p.conf, ltf: p.ltf, fib: true, setup: "Standard", r, usd: risk && !mkOf(p.m).u ? Math.round(r * risk * 100) / 100 : null, respect: !miss.length, manque: miss, note: "", emoAvant: "", emoApres: "", favori: false, modele: "", en: p.en, sl: p.sl, lot: p.lot, cont: !!p.cont, fin: e.k, gap: !!e.gap, _t: e.k === "man" ? Date.now() : p.t0 + Math.round((e.at - p.t0) / 60000) };
     if (!setTrades([...T, rec])) return; // stockage plein : je réessaie au prochain passage
   }
   prPut({ ...p, st: "done", fin: e.k, r }); delete PR.bars[p.id]; delete PR.ev[p.id]; if (PR.panel && PR.panel.id === p.id) PR.panel = null;
@@ -137,7 +137,7 @@ function prOpenHtml(p) {
 function prHtml(r) {
   const m = r.m, O = prOpen(m), P = svLive(r) ? null : prPos(r), a = P && prAnswer(m, P), end = P && ["sl", "be", "tp2"].includes(P.st), id = P && prId(m, P.t);
   let h = O.map(prOpenHtml).join("");
-  if (P && !a && (!end || Date.now() - P.t < 2 * 86400000)) h += `<section class="card pr"><div class="pr-q"><div><small>${esc(m)} · ${P.d === 1 ? "achat" : "vente"} à ${fmtNum(P.en, r.dec)} · confirmé ${anHr(P.t)}</small><strong>${end ? "Tu avais pris cette position ?" : "Tu as pris cette position ?"}</strong>
+  if (P && !a && (!end || Date.now() - P.t < 2 * 86400000)) h += `<section class="card pr"><div class="pr-q"><div><small>${esc(m)} · ${P.cont ? "continuation · " : ""}${P.d === 1 ? "achat" : "vente"} à ${fmtNum(P.en, r.dec)} · confirmé ${anHr(P.t)}</small><strong>${end ? "Tu avais pris cette position ?" : "Tu as pris cette position ?"}</strong>
     <p>${end ? `Elle est terminée : ${PR_END[P.st]}. Si tu l'avais prise, je la note tout de suite dans ton journal.` : "Si oui, je la suis et je la note dans ton journal à la clôture."}</p></div>
     <div class="actions">${prBtn("yes", m, "J'ai pris la position", "red")}${prBtn("no", m, "Je ne l'ai pas prise")}</div></div></section>`;
   else if (a && a.st === "no") h += `<section class="card pr sm"><p>Position notée <b>pas prise</b>. Rien ne va dans ton journal.</p>${prBtn("undo", a.id, "Je me suis trompé")}</section>`;
@@ -159,7 +159,7 @@ function prNote(t) {
   const n = !COMPTES.includes(t.compte) ? `<div class="pr-a"><b>C'était en démo ou en réel ?</b>${accPick(t.id)}</div>` : "";
   if (!t.auto) return n;
   const f = (v) => fmtNum(v, tcDec(v));
-  return `${n}<p class="note">Noté tout seul par l'application : entrée ${f(t.en)}, stop ${f(t.sl)}, lot ${String(t.lot).replace(".", ",")}${t.fin === "man" ? ", sortie à ton prix" : ", BE à 1R et sortie à 1,5R comme dans ton plan"}.${t.gap ? " Le marché a ouvert plus loin que ton stop." : ""} Si ton courtier affiche autre chose, corrige avec « Modifier ».</p>`;
+  return `${n}<p class="note">Noté tout seul par l'application : ${t.cont ? "continuation, " : ""}entrée ${f(t.en)}, stop ${f(t.sl)}, lot ${String(t.lot).replace(".", ",")}${t.fin === "man" ? ", sortie à ton prix" : ", BE à 1R et sortie à 1,5R comme dans ton plan"}.${t.gap ? " Le marché a ouvert plus loin que ton stop." : ""} Si ton courtier affiche autre chose, corrige avec « Modifier ».</p>`;
 }
 
 /* ═════════ actions ═════════ */

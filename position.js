@@ -3,19 +3,6 @@
 "use strict";
 
 const POS_ST = { open: "En cours", tp1: "TP1 touché · stop à BE", tp2: "Objectif touché", be: "Sorti à BE", sl: "Stop touché" };
-/* les liquidités devant : swings H1 et H4 encore intacts au-delà de l'entrée, avec les bougies connues à ce moment, la plus proche d'abord */
-function posLiqs(r, d, en, t) {
-  const out = [];
-  for (const tf of ["H1", "H4"]) {
-    const B = r.data[tf].filter((b) => b.t + TF_MS[tf] <= t).slice(-150), n = B.length;
-    for (let i = n - 2; i > 0; i--) {
-      const v = (b) => (d === 1 ? b.h : -b.l), p = v(B[i]);
-      if (p <= v(B[i - 1]) || p <= v(B[i + 1]) || p <= d * en || B.slice(i + 1).some((b) => v(b) > p)) continue;
-      out.push({ p: d * p, tf, n: `${d === 1 ? "BSL" : "SSL"} ${tf}` });
-    }
-  }
-  return out.sort((a, b) => Math.abs(a.p - en) - Math.abs(b.p - en) || (a.tf === "H4" ? -1 : 1));
-}
 function posOf(r) {
   const x = r.x, d = r.dir;
   if (!r.zone || x.n !== 4 || mkOf(r.m).ref) return null;
@@ -53,9 +40,10 @@ function posHtml(r) {
   const f = anF(r), pc = (v) => `${v >= P.en ? "+" : "−"}${fmtNum((Math.abs(v - P.en) / P.en) * 100, 2)} %`;
   const c = [["Entrée", f(P.en), "", ""], ["Stop", f(P.sl), "sl", pc(P.sl)], ["TP1 · je passe à BE", f(P.tp1), "tp", pc(P.tp1)], ["Objectif 1,5R", f(P.tp2), "tp", pc(P.tp2)]];
   const lq = !P.liq ? "Pas de liquidité H1 ou H4 intacte à 1R ou plus." : `Prochaine liquidité : ${P.liq.n} à ${f(P.liq.p)}, soit ${fmtNum(P.lr, 1)}R. ${P.lr < PLAN.tp ? "Elle est avant ton objectif : le prix peut s'y retourner." : P.lr <= PLAN.max ? `Elle est dans ta limite de ${PLAN.max}R : tu peux la viser.` : `Elle est plus loin que ta limite de ${PLAN.max}R : ton objectif reste 1,5R.`}`;
-  return `<div class="posi"><h3>Ma position · ${P.d === 1 ? "achat" : "vente"} <span class="posi-s s-${P.st}">${POS_ST[P.st]}</span></h3>
+  return `<div class="posi"><h3>${r.cont ? "Ma continuation" : "Ma position"} · ${P.d === 1 ? "achat" : "vente"} <span class="posi-s s-${P.st}">${POS_ST[P.st]}</span></h3>
     <div class="am">${c.map(([a, b, k, p]) => `<div class="${k}"><small>${a}</small><b>${b}</b>${p ? `<small>${p}</small>` : ""}</div>`).join("")}</div>
     <p class="note">${lq}</p>${P.near ? `<p class="note k-warn">Attention : ${P.near.n} à ${f(P.near.p)}, avant TP1. Le prix peut s'y retourner.</p>` : ""}
     ${r.against ? `<p class="note k-bad">Contre le Daily ${anBT(r.bias)} : ce n'est pas un trade de ton plan.</p>` : ""}
-    ${r.late ? `<p class="note">Séquence passée : ces niveaux servent à revoir le trade, pas à entrer maintenant.</p>` : r.k !== "aplus" ? `<p class="note">Hors de ton plan aujourd'hui : ces niveaux servent à t'entraîner.</p>` : ""}</div>`;
+    ${r.hold && !r.late ? `<p class="note k-warn">${pdWait(r)}</p>` : ""}
+    ${r.late ? `<p class="note">Séquence passée : ces niveaux servent à revoir le trade, pas à entrer maintenant.</p>` : r.k !== "aplus" && !r.hold ? `<p class="note">Hors de ton plan aujourd'hui : ces niveaux servent à t'entraîner.</p>` : ""}</div>`;
 }

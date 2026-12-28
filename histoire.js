@@ -21,7 +21,7 @@ async function hiRun(m) {
   const out = [], M = r.data.M15, pick = zPick(m), f = anF(r); let was = null;
   try {
     for (let i = Math.max(120, M.length - 97); i < M.length; i++) {
-      const t = M[i].t + TF_MS.M15, cut = (B, tf) => { let n = B.length; while (n && B[n - 1].t + TF_MS[tf] > t) n--; return B.slice(0, n); };
+      const t = M[i].t + TF_MS.M15, cut = (B, tf) => { let n = B.length; while (n && barEnd(B[n - 1], tf) > t) n--; return B.slice(0, n); };
       const q = analyse({ D: r.data.D ? cut(r.data.D, "D") : null, H4: cut(r.data.H4, "H4"), H1: cut(r.data.H1, "H1"), M15: M.slice(0, i + 1), px: M[i].c, live: true }, m, t + 5000, pick);
       const say = (k, s, d = "") => out.push({ t, k, s, d }), z = q.zone, k = zKey(z), n = anStage(q);
       if (was) {

@@ -12,14 +12,14 @@ const SG_LTF = {
 };
 /* titre, phrase du moment ; b = achat, k = breaker */
 const SG_STEPS = [
-  ["Mon biais journalier", (b) => `Je commence par le <b>Daily</b>. Il ${b ? "monte, avec des creux de plus en plus hauts : je cherche seulement des <b>achats</b>" : "descend, avec des sommets de plus en plus bas : je cherche seulement des <b>ventes</b>"}. Il change si une bougie Daily clôture ${b ? "sous le dernier creux" : "au-dessus du dernier sommet"}.`],
+  ["Mon biais journalier", (b) => `Je commence par le <b>Daily</b>. Il ${b ? "monte, avec des creux de plus en plus hauts : je cherche seulement des <b>achats</b>" : "descend, avec des sommets de plus en plus bas : je cherche seulement des <b>ventes</b>"}. Il change si une bougie Daily clôture ${b ? "sous le dernier creux" : "au-dessus du dernier sommet"}. Je regarde aussi la veille : si son ${b ? "bas (PDL)" : "haut (PDH)"} est pris en mèche et que le Daily clôture à l'intérieur, la liquidité à viser est le <b>${b ? "PDH" : "PDL"}</b>.`],
   ["Ma FVG", (b) => `Je cherche une FVG <b>${b ? "haussière" : "baissière"}</b> en H4, <b>dans le sens du Daily</b>. Si le H4 n'en a pas de valable, je regarde en H1. Une FVG ${b ? "baissière" : "haussière"} serait contre la tendance : je la laisse.`],
   ["Fibonacci", (b) => `Je le trace sur le mouvement en cours. Ma FVG doit être en <b>${b ? "discount, sous 50 %" : "premium, au-dessus de 50 %"}</b>. Sinon elle n'est pas valide : je passe.`],
   ["Le prix arrive", () => "J'attends que le prix revienne dans ma FVG. Je le suis en <b>M30</b> pour avoir moins de bruit, puis en <b>M15</b> pour les détails."],
-  ["Prise de liquidité", (b) => `Le prix va chercher les stops ${b ? "sous le dernier creux" : "au-dessus du dernier sommet"}. <b>Je n'entre pas encore.</b>`],
+  ["Prise de liquidité", (b) => `Le prix va chercher les stops ${b ? "sous le dernier creux" : "au-dessus du dernier sommet"}. Si le prix en a déjà laissé un dans ma zone, c'est celui-là qu'il doit prendre. <b>Je n'entre pas encore.</b>`],
   ["FVG contraire ou breaker", (b, k) => (k ? `Le mouvement n'a pas laissé de FVG : je trace le <b>breaker</b>, le bloc de bougies juste avant l'impulsion.` : `Je trace la FVG <b>${b ? "baissière" : "haussière"}</b> laissée par le mouvement qui a pris la liquidité. S'il n'y en a pas, je prends le breaker.`)],
   ["La clôture", (b, k) => `Une bougie M30 ou M15 <b>clôture ${b ? "au-dessus" : "en dessous"}</b> : ${k ? "le breaker est cassé" : "la FVG devient une IFVG"}, j'entre sans attendre de retest. La mèche d'avant ne comptait pas.`],
-  ["Je gère", (b) => `Stop ${b ? "sous le dernier creux" : "au-dessus du dernier sommet"}. À <b>1R</b>, je passe à BE. Objectif <b>1,5R</b>, jamais plus loin que 2R.`],
+  ["Je gère", (b) => `Stop ${b ? "sous le dernier creux" : "au-dessus du dernier sommet"}. À <b>1R</b>, je passe à BE. Objectif <b>1,5R</b>, jamais plus loin que 2R. <b>Continuation</b> : tant que ${b ? "la buy-side" : "la sell-side"} n'est pas prise, le prix peut revenir dans une FVG M15 laissée en route. Si elle tient en clôture, j'attends encore la liquidité et la cassure.`],
 ];
 
 function sgChart() {

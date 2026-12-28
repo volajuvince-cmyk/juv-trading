@@ -1006,6 +1006,9 @@ input[type=text].et-ti { font: 700 22px/1.3 Inter, sans-serif; background: trans
 .bj { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding: 12px 14px; margin: 0 0 16px; border-radius: 12px; border: 1px solid var(--line2); }
 .bj > i { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 13px; border: 2px solid var(--line2); }
 .bj small { color: var(--txt2); font-size: 13px; } .bj b { display: block; font-weight: 800; } .bj p { margin: 2px 0 0; color: var(--txt2); font-size: 13px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.pdl { padding: 12px 14px; margin: -6px 0 16px; border-radius: 12px; border: 1px solid var(--line2); }
+.pdl > div { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .pdl span { display: block; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line2); } .pdl span.on { border-color: var(--info, #3b82f6); }
+.pdl small { display: block; color: var(--txt2); font-size: 13px; } .pdl b { font-variant-numeric: tabular-nums; } .pdl p { margin: 10px 0 0; font-size: 13px; line-height: 1.45; color: var(--txt2); } .pdl p.k-warn b { color: inherit; }
 .bj.up { border-color: var(--ok); } .bj.up > i { background: var(--ok); border-color: var(--ok); color: #04130a; } .bj.up b { color: var(--ok); }
 .bj.dn { border-color: var(--red2); } .bj.dn > i { background: var(--red); border-color: var(--red); color: #fff; } .bj.dn b { color: var(--red2); }
 .bj-x { display: inline !important; color: var(--red2) !important; font-weight: 700 !important; line-height: inherit !important; font-size: inherit !important; }

@@ -141,6 +141,8 @@ function pmAdapt(m) {
   else if (!r.day) L.push(["off", "Aujourd'hui, tu prépares seulement", "Ce n'est pas un jour de ton plan pour ce marché. Trace ta zone, tu seras en avance."]);
   if (!z && r.con) { L.push(["bad", "Laisse ce marché de côté", `La FVG ${r.con.tf} demande des ${anGo(r.con.dir)}, mais le Daily est ${anBT(r.bias)} : ce serait contre la tendance.`]); return L; }
   if (!z) { L.push(["bad", "Laisse ce marché de côté", "Aucune FVG valable du bon côté du Fibonacci : pas de zone, pas de trade."]); return L; }
+  if (r.hold) L.push(["warn", `Attends que le ${pdN(r.pd.d)} soit pris`, pdWait(r)]);
+  else if (r.pd && r.pd.d) L.push([r.pd.hit ? "off" : "ok", r.pd.hit ? "Liquidité du jour déjà prise" : `Liquidité à viser : ${pdN(r.pd.d)} ${f(r.pd.tgt)}`, pdSay(r)]);
   if (e) { const T = toMin(e.time), q = e.date === isoToday() ? "" : " demain"; L.push(["warn", `${e.title} à ${e.time}${q}`, `Pas de nouvelle entrée dès ${fromMin(T - 30)}. Trade ouvert : breakeven ou fermé avant. Laisse passer le spike, puis attends une clôture après ${fromMin(T + 30)}.`]); }
   if (w && w.v) {
     const ok = w.v === r.dir, mv = `${par.le} ${w.d.pc > 0 ? "monte" : "baisse"}`;
