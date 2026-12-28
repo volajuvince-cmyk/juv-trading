@@ -199,12 +199,12 @@ const withCur = (opts, cur) => (cur && !opts.includes(cur) ? [...opts, cur] : op
 const SYN_AIDE = "1 lot = 1 $ par point en général ; vérifie dans MT5 : clic droit sur l'indice, puis Spécification";
 const MK = [
   { id: "DXY", nom: "Dollar", days: [], cur: ["USD"], tv: "CAPITALCOM:DXY", auto: "calc:DXY", h4: 16, ref: true },
-  { id: "XAUUSD", prio: true, nom: "Or", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:XAUUSD", auto: "hl:xyz:GOLD", h4: 17, dxy: -1, lot: 100, aide: "1 lot = 100 onces : 0,01 lot = 1 $ par dollar de mouvement" },
+  { id: "XAUUSD", prio: true, nom: "Or", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:XAUUSD", auto: "deriv:frxXAUUSD", alt: "hl:xyz:GOLD", h4: 17, dxy: -1, lot: 100, aide: "1 lot = 100 onces : 0,01 lot = 1 $ par dollar de mouvement" },
   { id: "BTC", prio: true, nom: "Bitcoin", days: [2, 3, 4], cur: ["USD"], tv: "DERIV:BTCUSD", auto: "deriv:cryBTCUSD", h4: 17, lot: 1, aide: "1 lot = 1 BTC chez la plupart des courtiers" },
   { id: "NASDAQ", prio: true, nom: "Nasdaq 100", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:NAS100USD", auto: "hl:xyz:XYZ100", h4: 17, lot: 1, aide: "dépend du courtier (souvent 1 $ ou 20 $ par point pour 1 lot)" },
-  { id: "EURUSD", nom: "Euro / Dollar", days: [2, 3, 4], cur: ["EUR", "USD"], tv: "OANDA:EURUSD", auto: "kraken:EURUSD", h4: 17, dxy: -1, lot: 100000, aide: "1 lot = 100 000 € : 0,01 lot = 0,10 $ par pip", pip: 0.0001 },
-  { id: "GBPUSD", nom: "Livre / Dollar", days: [2, 3, 4], cur: ["GBP", "USD"], tv: "OANDA:GBPUSD", auto: "kraken:GBPUSD", h4: 17, dxy: -1, lot: 100000, aide: "1 lot = 100 000 £ : 0,01 lot = 0,10 $ par pip", pip: 0.0001 },
-  { id: "AUDCAD", nom: "Dollar australien / canadien", days: [2, 3, 4], cur: ["AUD", "CAD"], tv: "OANDA:AUDCAD", auto: "calc:AUDCAD", h4: 17, lot: 100000, aide: "1 lot = 100 000 AUD : 0,01 lot = 0,10 $ CAD par pip", pip: 0.0001, u: "CAD" },
+  { id: "EURUSD", nom: "Euro / Dollar", days: [2, 3, 4], cur: ["EUR", "USD"], tv: "OANDA:EURUSD", auto: "deriv:frxEURUSD", alt: "kraken:EURUSD", h4: 17, dxy: -1, lot: 100000, aide: "1 lot = 100 000 € : 0,01 lot = 0,10 $ par pip", pip: 0.0001 },
+  { id: "GBPUSD", nom: "Livre / Dollar", days: [2, 3, 4], cur: ["GBP", "USD"], tv: "OANDA:GBPUSD", auto: "deriv:frxGBPUSD", alt: "kraken:GBPUSD", h4: 17, dxy: -1, lot: 100000, aide: "1 lot = 100 000 £ : 0,01 lot = 0,10 $ par pip", pip: 0.0001 },
+  { id: "AUDCAD", nom: "Dollar australien / canadien", days: [2, 3, 4], cur: ["AUD", "CAD"], tv: "OANDA:AUDCAD", auto: "deriv:frxAUDCAD", alt: "calc:AUDCAD", h4: 17, lot: 100000, aide: "1 lot = 100 000 AUD : 0,01 lot = 0,10 $ CAD par pip", pip: 0.0001, u: "CAD" },
   { id: "US30", nom: "Dow Jones", days: [2, 3, 4], cur: ["USD"], tv: "OANDA:US30USD", lot: 1, aide: "dépend du courtier (souvent 1 $ ou 10 $ par point pour 1 lot)" },
   // indices synthétiques Deriv : ouverts 24 h sur 24, prix publics de Deriv ; dec = décimales
   { id: "V10 (2s)", nom: "Volatility 10", days: [6], cur: [], tv: "DERIV:VOLATILITY_10_INDEX", auto: "deriv:R_10", h4: 17, dec: 3, lot: 1, aide: SYN_AIDE, synth: true },

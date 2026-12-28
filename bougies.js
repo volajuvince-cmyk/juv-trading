@@ -1,7 +1,8 @@
 /* (fichier renommé : les bloqueurs de publicité bloquent tout fichier appelé « analyse.js »)
    Module G — Analyse de marché (phase 5) : lecture mécanique de la séquence de Juvince, à comparer avec sa préparation.
-   BTC et or : Binance. EURUSD et GBPUSD : Kraken. AUDCAD et DXY : calculés à partir des paires de Kraken.
-   NASDAQ : contrat qui suit l'indice (Hyperliquid). Indices synthétiques : Deriv. US30 : import des bougies (CSV).
+   BTC, or, forex et indices synthétiques : Deriv (le forex et l'or y suivent OANDA à une fraction de pip). DXY : calculé avec ces mêmes paires.
+   En secours, et pour les heures du week-end qui manquent chez Deriv : Kraken (forex) et Hyperliquid (or).
+   NASDAQ : contrat qui suit l'indice (Hyperliquid). US30 : import des bougies (CSV).
    Stratégie 3.0 : biais journalier (Daily), puis FVG H4 (sinon H1) dans le même sens et dans la bonne zone Fibonacci, puis confirmation M30 / M15 (exec.js). Aucun signal. */
 "use strict";
 
@@ -38,7 +39,7 @@ async function kraken(min, pair) {
 function cleanFx(B, wick = 1) {
   const open = (b) => { const d = new Date(b.t), w = d.getUTCDay(), h = d.getUTCHours(); return !(w === 6 || (w === 5 && h >= 22) || (w === 0 && h < 22)); };
   // une cotation folle (ex. USDCAD à 1,06 le 20/11/2026 sur Kraken) : la bougie est retirée
-  const mid = (l) => l.sort((x, y) => x - y)[l.length >> 1], rg = mid(B.map((b) => b.h - b.l));
+  const mid = (l) => l.sort((x, y) => x - y)[l.length >> 1], rg = mid(B.filter(open).map((b) => b.h - b.l)); // sans le week-end : ses bougies plates feraient passer un vrai mouvement pour une erreur
   const sane = (b, i, l) => { const m = mid(l.slice(Math.max(0, i - 5), i + 6).map((x) => x.c)); return Math.abs(b.c - m) < 8 * rg && Math.abs(b.o - m) < 8 * rg; };
   const O = B.filter(open).filter(sane), r = O.map((b) => b.h - b.l);
   return O.map((b, i) => {
@@ -46,11 +47,15 @@ function cleanFx(B, wick = 1) {
     return { ...b, h: Math.min(b.h, hi + lim), l: Math.max(b.l, lo - lim) };
   });
 }
-/* contrat perpétuel qui suit le Nasdaq 100 ; il cote aussi la nuit et le week-end, on garde les heures du marché */
+/* contrats qui suivent le Nasdaq 100 et l'or ; ils cotent aussi quand le vrai marché est fermé. On garde ses heures :
+   pause de 17 h à 18 h (New York), week-end, Noël et jour de l'An */
+const NY_F = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", month: "numeric", day: "numeric", hour: "2-digit", hourCycle: "h23" });
+const nyAt = (t) => { const o = {}; NY_F.formatToParts(t).forEach((p) => { o[p.type] = p.value; }); return { wd: o.weekday, md: `${o.month}-${o.day}`, h: +o.hour }; };
+const cfdShut = (t) => { const n = nyAt(t); return n.h === 17 || (n.wd === "Sun" && n.h < 18) || (n.md === "12-24" && n.h >= 14) || (n.md === "12-25" && n.h < 18) || (n.md === "1-1" && n.h < 18); };
 async function hyper(iv, n, coin) {
   const r = await fetch("https://api.hyperliquid.xyz/info", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "candleSnapshot", req: { coin, interval: iv, startTime: Date.now() - n * 1.5 * { "1d": 86400000, "4h": 14400000, "1h": 3600000, "15m": 900000, "5m": 300000 }[iv], endTime: Date.now() } }) });
   if (!r.ok) throw new Error("source des prix indisponible (HTTP " + r.status + ")");
-  return cleanFx((await r.json()).map((b) => ({ t: b.t, o: +b.o, h: +b.h, l: +b.l, c: +b.c })), /GOLD/.test(coin) ? 12 : 5); // l'or fait de vraies grandes mèches aux annonces
+  return cleanFx((await r.json()).map((b) => ({ t: b.t, o: +b.o, h: +b.h, l: +b.l, c: +b.c })).filter((b) => iv === "1d" || iv === "4h" || !cfdShut(b.t)), /GOLD/.test(coin) ? 12 : 5); // l'or fait de vraies grandes mèches aux annonces
 }
 /* indices synthétiques : prix publics de Deriv, sans compte ni clé. Une seule connexion, fermée après 40 s sans demande. */
 const DV = { p: null, ws: null, n: 0, wait: new Map(), tm: null };
@@ -79,11 +84,69 @@ const CALC = {
   DXY: { k: 50.14348112, w: { EURUSD: -0.576, USDJPY: 0.136, GBPUSD: -0.119, USDCAD: 0.091, USDCHF: 0.036 }, sek: 0.042 },
   AUDCAD: { k: 1, w: { AUDUSD: 1, USDCAD: 1 } },
 };
+/* forex et or : Deriv d'abord. Il manque chez lui le vendredi après 16 h et le début du dimanche soir (New York) : ces bougies viennent
+   de l'ancienne source, recalées sur le prix de Deriv. Si Deriv ne répond pas, l'ancienne source seule. */
+const FXS = {}; // par marché et par unité : vrai si c'est la source de secours
+const fxDown = (m) => Object.values(FXS[m] || {}).some(Boolean);
+/* sans date de début : avec une date, Deriv compte la demande comme lourde et bloque les rafales. Une demande ratée est refaite deux fois avant de passer au secours */
+async function derivTry(...a) { for (let k = 0; ; k++) { try { return await deriv(...a); } catch (e) { if (k === 2) throw e; await new Promise((ok) => setTimeout(ok, 700 * (k + 1))); } } }
+const isFx = (sym) => sym.startsWith("frx");
+function fxFill(B, X, ms) {
+  if (!B.length || !X.length) return B;
+  const has = new Map(B.map((b) => [b.t, b])), both = X.filter((x) => has.has(x.t)), add = [];
+  if (!both.length) return B;
+  const near = (t) => { const d = both.slice().sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t)).slice(0, 9).map((x) => has.get(x.t).c - x.c).sort((a, b) => a - b); return d[d.length >> 1]; };
+  for (const x of X) {
+    if (x.t < B[0].t || has.has(x.t)) continue;
+    const n = nyAt(x.t), ok = n.wd === "Sun" ? n.h >= 17 : n.wd === "Fri" && n.h >= 16 && n.h < 17 && has.has(x.t - ms); // un vendredi férié reste fermé
+    if (!ok) continue;
+    const k = near(x.t), b = { t: x.t, o: x.o + k, h: x.h + k, l: x.l + k, c: x.c + k, ap: true }; has.set(b.t, b); add.push(b);
+  }
+  return add.length ? B.concat(add).sort((a, b) => a.t - b.t) : B;
+}
+/* la séquence, ou ma FVG H1, s'appuie-t-elle sur ces bougies approchées ? Alors TradingView décide. */
+const fxGap = (t) => { const n = nyAt(t); return (n.wd === "Sun" && n.h >= 17 && n.h < 19) || (n.wd === "Fri" && n.h === 16); };
+function fxApprox(r) {
+  if (!r || !r.zone || !mkOf(r.m).alt || !r.live || fxDown(r.m)) return false;
+  const T = r.x.at.map((a) => a.t); if (r.zTf === "H1") for (let k = 1; k <= 3; k++) T.push(r.zone.tEnd - k * 3600000);
+  return T.some(fxGap);
+}
+/* jours coupés à 17 h (New York), comme sur TradingView ; t = la date du jour de bourse */
+function fxDays(H) {
+  const out = [];
+  H.forEach((b) => {
+    const off = (new Date(b.t).getUTCHours() - NY_H.format(b.t) + 24) % 24, t = Math.floor((b.t + (7 - off) * 3600000) / 86400000) * 86400000, w = out[out.length - 1];
+    if (w && w.t === t) { w.h = Math.max(w.h, b.h); w.l = Math.min(w.l, b.l); w.c = b.c; } else out.push({ ...b, t });
+  });
+  return out.slice(1); // le premier peut être incomplet
+}
+function fxBars(m, sym, tf, alt) {
+  const key = `f|${sym}|${tf}`, S = FXS[m] || (FXS[m] = {});
+  return once(key, async () => {
+    const old = () => alt(tf), ms = TF_MS[tf];
+    try {
+      if (tf === "D") {
+        const [H, N, X] = await Promise.all([fxBars(m, sym, "H1", alt), derivTry(86400, 500, sym), old().catch(() => [])]);
+        if (S.H1) throw new Error("secours");
+        const R = fxDays(H.filter((b) => !b.ap)), a = R[0].t, // sans les bougies approchées : leurs mèches changeraient mon biais
+          A = N.filter((b) => b.t < a), z = A.length ? A[0].t : a;
+        S.D = false;
+        return [...X.filter((b) => b.t < z), ...A, ...R];
+      }
+      const [B, X] = await Promise.all([derivTry(ms / 1000, { H1: 2000, M15: 1100, M5: 1600 }[tf], sym), old().catch(() => [])]);
+      const F = fxFill(B.filter((b) => b.h > b.l), X, ms); // une bougie plate = marché fermé
+      if (F.length < 60) throw new Error("trop peu de bougies");
+      S[tf] = false;
+      return F;
+    } catch (e) { S[tf] = true; console.warn(m, tf, e.message); setTimeout(() => { delete ONCE[key]; }, 20000); return old(); } // le secours ne reste pas en mémoire
+  });
+}
 async function calcBars(id, min) {
   const C = CALC[id], ps = Object.keys(C.w), maps = [];
   // le yen est trop peu échangé sur Kraken sous le Daily : on le lit ailleurs
-  const ivH = { 240: "4h", 60: "1h", 15: "15m", 5: "5m" }[min];
-  for (const p of ps) maps.push(new Map((await (p === "USDJPY" && ivH ? once(`h|JPY|${min}`, () => hyper(ivH, 700, "xyz:JPY")) : once(`k|${p}|${min}`, () => kraken(min, p)))).map((b) => [b.t, b])));
+  const ivH = { 240: "4h", 60: "1h", 15: "15m", 5: "5m" }, minOf = { D: 1440, H4: 240, H1: 60, M15: 15, M5: 5 }, tf = Object.keys(minOf).find((k) => minOf[k] === min);
+  const raw = (p, mn) => (p === "USDJPY" && ivH[mn] ? once(`h|JPY|${mn}`, () => hyper(ivH[mn], 700, "xyz:JPY")) : once(`k|${p}|${mn}`, () => kraken(mn, p)));
+  for (const p of ps) maps.push(new Map((await (id === "DXY" && tf !== "H4" ? fxBars(p === "EURUSD" || p === "GBPUSD" ? p : "DXY " + p, "frx" + p, tf, (f) => raw(p, minOf[f])) : raw(p, min))).map((b) => [b.t, b])));
   let sek = null, days = [];
   if (C.sek) {
     sek = await once("sek", async () => { const r = await fetch(`https://api.frankfurter.dev/v1/${new Date(Date.now() - 1100 * 86400000).toISOString().slice(0, 10)}..?base=USD&symbols=SEK`); if (!r.ok) throw new Error("taux de la couronne suédoise indisponible"); return (await r.json()).rates; });
@@ -110,7 +173,7 @@ function once(key, get) {
   return p;
 }
 /* d'où viennent les bougies, en une phrase */
-const liveNote = (m) => ({ XAUUSD: "Or lu sur un contrat qui suit le prix de l'or : environ 1 à 2 $ d'écart avec OANDA.", BTC: "Bougies de Deriv, comme ton graphique TradingView.", DXY: "DXY calculé avec sa formule officielle : jusqu'à 0,5 point d'écart avec TradingView.", AUDCAD: "AUDCAD calculé avec AUDUSD et USDCAD : une vingtaine de pips d'écart possibles.", NASDAQ: "NASDAQ lu sur un contrat qui suit l'indice : les niveaux peuvent différer de ton courtier." }[m] || (mkOf(m).synth ? "Prix officiels de Deriv, ouverts 24 h sur 24." : "") || "Bougies de Kraken : quelques pips d'écart possibles avec ton courtier.");
+const liveNote = (m) => (mkOf(m).alt ? (fxDown(m) ? "Attention : Deriv ne répond pas. Prix de secours, avec un écart possible : fie-toi à TradingView." : "Bougies de Deriv, presque identiques à ton graphique OANDA. Du dimanche 17 h à 19 h, elles sont approchées.") : 0) || ({ BTC: "Bougies de Deriv, comme ton graphique TradingView.", DXY: "DXY calculé avec sa formule officielle : jusqu'à 0,5 point d'écart avec TradingView.", NASDAQ: "NASDAQ lu sur un contrat qui suit l'indice : les niveaux peuvent différer de ton courtier." }[m] || (mkOf(m).synth ? "Prix officiels de Deriv, ouverts 24 h sur 24." : "") || "Bougies de Kraken : quelques pips d'écart possibles avec ton courtier.");
 /* semaines du lundi au vendredi, à partir du Daily */
 function weeksFrom(D) {
   const out = [];
@@ -148,14 +211,25 @@ async function liveTick(market) {
 /* bougies en direct d'un marché à lecture automatique ; la dernière peut être en cours */
 function liveBars(market, tf) {
   const [src, ...rest] = (mkOf(market).auto || "").split(":"), sym = rest.join(":"), iv = LIVE_IV[tf];
-  const h1All = () => (src === "hl" ? once(`h|${sym}|H1`, () => hyper("1h", 1500, sym)) : src === "deriv" ? once(`d|${sym}|H1`, () => deriv(3600, 2000, sym)) : liveBars(market, "H1"));
+  let fx = null;
+  if (src === "deriv" && isFx(sym)) {
+    const [s2, ...r2] = mkOf(market).alt.split(":"), y2 = r2.join(":");
+    const alt = (f) => { const v = LIVE_IV[f]; return s2 === "kraken" ? once(`k|${y2}|${v[1]}`, () => kraken(v[1], y2)) : s2 === "calc" ? calcBars(y2, v[1]) : once(`h|${y2}|${f}`, () => hyper(v[0], f === "D" ? 700 : f === "H1" ? 1500 : v[2], y2)); };
+    fx = (f) => fxBars(market, sym, f, alt);
+    if (tf !== "W" && tf !== "H4") return fx(tf).then((B) => B.slice(-500));
+  }
+  const h1All = () => (fx ? fx("H1") : src === "hl" ? once(`h|${sym}|H1`, () => hyper("1h", 1500, sym)) : src === "deriv" ? once(`d|${sym}|H1`, () => deriv(3600, 2000, sym)) : liveBars(market, "H1"));
   if (src === "binance") return once(`b|${sym}|${tf}`, () => binance(iv[0], iv[2], sym));
   if (src && tf === "H4" && mkOf(market).h4 != null) return h1All().then((B) => h4From(B, mkOf(market).h4));
   if (src === "deriv" && tf === "H1") return h1All().then((B) => B.slice(-500));
+  // jours coupés à 17 h (New York) sur les 12 dernières semaines, comme sur TradingView ; avant, les jours de Deriv
+  if (src === "deriv" && tf === "D") return Promise.all([h1All(), once(`d|${sym}|D`, () => deriv(86400, iv[2], sym))]).then(([H, N]) => { const R = fxDays(H); return R.length ? [...N.filter((x) => x.t < R[0].t), ...R] : N; });
   if (src === "deriv" && tf !== "W") return once(`d|${sym}|${tf}`, () => deriv(iv[1] * 60, iv[2], sym));
   if (src === "hl" && tf === "H1") return h1All().then((B) => B.slice(-500));
   if (src && tf === "W") return liveBars(market, "D").then(weeksFrom);
   if (src === "kraken") return once(`k|${sym}|${iv[1]}`, () => kraken(iv[1], sym));
+  // DXY : hauts et bas du jour lus sur ses bougies H1 (plus précis que l'estimation sur la journée entière)
+  if (src === "calc" && tf === "D") return Promise.all([calcBars(sym, 60), calcBars(sym, iv[1])]).then(([H, N]) => { const R = fxDays(H); return R.length ? [...N.filter((x) => x.t < R[0].t), ...R] : N; });
   if (src === "calc") return calcBars(sym, iv[1]);
   if (src === "hl") return once(`h|${sym}|${tf}`, () => hyper(iv[0], tf === "D" ? 700 : iv[2], sym));
   return Promise.reject(new Error("pas de source automatique pour " + market));
@@ -168,7 +242,7 @@ async function loadBars(market) {
     const all = [];
     for (const t of ["D", "H4", "H1", "M15"]) all.push(await liveBars(market, t)); // l'une après l'autre : Kraken limite les rafales
     const [D, H4, H1, M15] = all;
-    return { D: closed(D, "D"), H4: closed(H4, "H4"), H1: closed(H1, "H1"), M15: closed(M15, "M15"), px: M15[M15.length - 1].c, live: true, proxy: market === "XAUUSD" };
+    return { D: closed(D, "D"), H4: closed(H4, "H4"), H1: closed(H1, "H1"), M15: closed(M15, "M15"), px: M15[M15.length - 1].c, live: true, proxy: fxDown(market) };
   }
   const c = (DB.get("csv", {})[market]) || {};
   const miss = TFS.filter(([k]) => !(c[k] && c[k].length >= 30)).map(([, n]) => n);

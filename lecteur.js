@@ -160,7 +160,7 @@ function anLayer({ boxes, lines, dots, prices, fc }) {
 }
 /* les heures à venir, sans le week-end quand le marché est fermé */
 function anNext(m, t, tf, n) {
-  const always = mkOf(m).synth || /^(binance|deriv)/.test(mkOf(m).auto || ""), out = [];
+  const always = mkOf(m).synth || m === "BTC", out = [];
   const shut = (x) => { const d = new Date(x), w = d.getUTCDay(), h = d.getUTCHours(); return w === 6 || (w === 5 && h >= 22) || (w === 0 && h < 22); };
   while (out.length < n) { t += TF_MS[tf]; if (always || !shut(t)) out.push(t); }
   return out;
@@ -271,6 +271,7 @@ function anCard(m) {
       ${tv ? tvChart(m, "240", 460) : `<div id="anChart" class="an-chart"></div>`}
       ${r ? anFibHere(r) : ""}
       ${AN.err[m] && !here ? `<p class="note k-bad">Lecture impossible : ${esc(AN.err[m])} <button type="button" class="btn ghost" data-retry>Réessayer</button></p>` : ""}
+      ${fxApprox(r) ? `<p class="note k-warn">Lecture approchée : elle s'appuie sur des bougies du week-end (dimanche 17 h à 19 h, ou vendredi après 16 h) que Deriv ne donne pas. Si TradingView montre autre chose, c'est TradingView qui a raison.</p>` : ""}
       <p class="note an-src">${r ? `Dernière bougie M15 clôturée : ${anHr(r.lastBar)}. ` : busy ? "Lecture des bougies… " : ""}${isLive(m) ? esc(liveNote(m)) : can ? "Bougies importées par toi : pense à les mettre à jour." : `Pas de lecture automatique pour ${esc(m)}. Lis-le sur ce graphique, ou importe tes bougies ${here ? "plus bas" : "dans l'Analyse"}.`}</p>
     </section>`;
 }
