@@ -34,7 +34,7 @@ function saText(m, r, say, was) {
   if (say === -1) return [`${m} : la zone que tu surveilles a changé`, `${hiWhy(was, r)} `.trimStart() + (z ? `Nouvelle FVG ${z.tf} : ${f(z.bot)} – ${f(z.top)}. J'attends que le prix y arrive.` : "Il n'y a plus de FVG valable. Tu passes.")];
   return {
     3: () => r.cont ? [`${m} · continuation, étape 3 : le prix est dans ta FVG M15`, `${f(r.cont.bot)} – ${f(r.cont.top)}, et elle tient. Attends la prise de liquidité.${off}`] : [`${m} · étape 3 : le prix est dans ta zone`, `FVG ${z.tf} ${f(z.bot)} – ${f(z.top)}. Passe en M30 et M15, et attends la prise de liquidité.${off}`],
-    4: () => [`${m} · ${r.cont ? "continuation, " : ""}étape 4 : liquidité prise`, `À ${f(x.at[1].lvl)}. Trace la FVG contraire, sinon le breaker. Pas encore d'entrée.${off}`],
+    4: () => [`${m} · ${r.cont ? "continuation, " : ""}étape 4 : liquidité prise`, `À ${f(x.at[1].lvl)}. ${pdzSay(r)}Trace la FVG contraire, sinon le breaker. Pas encore d'entrée.${off}`],
     5: () => [`${m} · ${r.cont ? "continuation, " : ""}étape 5 : ${x.at[2].conf === "Breaker" ? "breaker tracé" : "FVG contraire tracée"}`, `Attends une clôture ${x.tf} ${buy ? "au-dessus de" : "sous"} ${f(buy ? x.at[2].z.top : x.at[2].z.bot)}. Une mèche ne compte pas.${off}`],
     6: () => [`${m} · ${r.cont ? "continuation, " : ""}étape 6 : clôture au-delà`, `${s.t}. ${s.s}${P && r.k === "aplus" ? ` Entrée ${f(P.en)}, stop ${f(P.sl)}, TP1 ${f(P.tp1)}, objectif ${f(P.tp2)}.${P.liq ? ` Prochaine liquidité ${f(P.liq.p)}.` : ""}` : ""}`],
   }[say]();

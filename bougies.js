@@ -429,7 +429,19 @@ function dayLiq(D, M15, px, now) {
   const b = D[D.length - 1], p = D[D.length - 2], t0 = barEnd(b, "D"); if (now - t0 > 5 * TF_MS.D) return null;
   const up = b.h > p.h, dn = b.l < p.l, pris = b.c > p.h || b.c < p.l ? 3 : up && dn ? 2 : up ? 1 : dn ? -1 : 0, d = pris === 1 ? -1 : pris === -1 ? 1 : 0;
   const S = M15.filter((q) => q.t >= t0), hT = px >= b.h || S.some((q) => q.h >= b.h), lT = px <= b.l || S.some((q) => q.l <= b.l);
-  return { d, pris, hi: b.h, lo: b.l, ph: p.h, pl: p.l, t: b.t, t0, hT, lT, tgt: d === 1 ? b.h : d === -1 ? b.l : null, hit: d === 1 ? hT : d === -1 ? lT : false };
+  return { d, pris, hi: b.h, lo: b.l, ph: p.h, pl: p.l, t: b.t, t0, p0: barEnd(p, "D"), hT, lT, tgt: d === 1 ? b.h : d === -1 ? b.l : null, hit: d === 1 ? hT : d === -1 ? lT : false };
+}
+/* le PDH (vente) ou le PDL (achat) pris dans ma zone, pendant la séquence x : la première bougie M15 de la journée à toucher le niveau
+   touche aussi ma zone, entre l'arrivée du prix et la cassure. Un niveau situé avant ma zone ne compte pas. Je regarde la journée en cours, puis celle d'avant.
+   C'est une information : elle ne change ni la séquence ni l'entrée. */
+function dayTaken(M15, q, z, dir, x) {
+  if (!q || !z || x.n < 2) return null;
+  const a = x.at[0].t, e = x.n === 4 ? x.at[3].t + TF_MS[x.tf] : Infinity;
+  for (const [t0, t1, hi, lo] of [[q.t0, Infinity, q.hi, q.lo], [q.p0, q.t0, q.ph, q.pl]]) {
+    const p = dir === -1 ? hi : lo, b = M15.find((k) => k.t >= t0 && k.t < t1 && (dir === -1 ? k.h >= p : k.l <= p));
+    if (b && b.t >= a && b.t < e && b.h >= z.bot && b.l <= z.top && (dir === -1 ? p >= z.bot : p <= z.top)) return { p, t: b.t };
+  }
+  return null;
 }
 /* bougies importées sans Daily : je le reconstruis avec le H4, s'il y a au moins 40 jours */
 function dayFrom(H4) {
@@ -506,7 +518,7 @@ function analyse(data, market, now = Date.now(), pick = zPick(market)) {
   // le PDH ou le PDL à viser est de l'autre côté : j'attends qu'il soit pris, ou que la journée finisse
   const pd = dayLiq(D, M15, px, now), hold = !!(zone && !against && !mkOf(market).ref && pd && pd.d && pd.d !== dir && !pd.hit);
   const k = dq.k === "bad" || !zone || against ? "none" : x.n === 4 && !late && !hold && day && ses && dq.k !== "warn" ? "aplus" : "form";
-  return { ltf: x.tf, bias, bLvl: day0.lvl, bT: day0.t, bKnown: day0.known, pd, hold, against, con: a.con || b.con, dir, zone, leg, legT, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, k, x, cont: x.n ? x.cont || null : null, past, held, mine, others, a, b, late, day, ses, dq, liq, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(now), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t, data: { D, H4, H1, M15 }, m: market, px0: px };
+  return { ltf: x.tf, bias, bLvl: day0.lvl, bT: day0.t, bKnown: day0.known, pd, pdz: dayTaken(M15, pd, x.cont || zone, dir, x), hold, against, con: a.con || b.con, dir, zone, leg, legT, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, k, x, cont: x.n ? x.cont || null : null, past, held, mine, others, a, b, late, day, ses, dq, liq, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(now), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t, data: { D, H4, H1, M15 }, m: market, px0: px };
 }
 
 /* ═════════ affichage ═════════ */

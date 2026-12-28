@@ -24,6 +24,9 @@ function pdSay(r) {
   if (q.d) return `La dernière bougie Daily a pris le ${q.d === 1 ? "bas" : "haut"} d'avant (${f(q.d === 1 ? q.pl : q.ph)}) en mèche, puis a clôturé à l'intérieur. ${q.hit ? `Le ${pdN(q.d)} à ${f(q.tgt)} a été touché : liquidité du jour déjà prise, je ne cours pas après.` : `Liquidité à viser : le ${pdN(q.d)} à ${f(q.tgt)}.`}`;
   return ({ 0: "La dernière bougie Daily n'a pris ni le haut ni le bas d'avant.", 2: "La dernière bougie Daily a pris les deux côtés : pas clair.", 3: `La dernière bougie Daily a clôturé ${q.lo < q.pl && !(q.hi > q.ph) ? "sous le bas" : q.hi > q.ph && !(q.lo < q.pl) ? "au-dessus du haut" : "au-delà"} d'avant : ce n'est pas un rejet.` })[q.pris] + " Je garde la tendance.";
 }
+/* le PDH ou le PDL pris dans ma zone : la prise de liquidité est aussi celle de la veille */
+const pdzN = (r) => `${pdN(-r.dir)} ${anF(r)(r.pdz.p)} pris dans ma ${r.cont ? "FVG M15" : "zone"}`;
+const pdzSay = (r) => (r.pdz ? `${pdzN(r)}. ` : "");
 function anPd(r) {
   const q = r.pd, f = anF(r); if (!q) return "";
   const one = (d) => { const v = d === 1 ? q.hi : q.lo, t = d === 1 ? q.hT : q.lT; return `<span class="${q.d === d ? "on" : ""}"><small>${pdN(d)} · ${d === 1 ? "haut" : "bas"} de la veille</small><b>${f(v)}</b><small>${t ? "✓ déjà pris" : q.d === d ? "à viser" : "pas encore pris"}</small></span>`; };
@@ -50,9 +53,9 @@ function anNow(r, m) {
   const c = r.cont, ct = c ? `Continuation, vers ${buy ? "la buy-side" : "la sell-side"} à ${f(c.tgt)}. ` : "";
   if (x.n === 1 && c) return { k: "wait", t: "Continuation : j'attends la liquidité", s: `Le prix est revenu dans la FVG M15 ${f(c.bot)} – ${f(c.top)}, et elle tient. Il doit prendre le dernier petit ${buy ? "creux" : "sommet"}. Je ne rentre pas encore.` };
   if (x.n === 1) return { k: "wait", t: "J'attends la prise de liquidité", s: x.need != null ? `Le prix doit ${buy ? "passer sous" : "dépasser"} ${f(x.need)}, le ${buy ? "creux" : "sommet"} laissé dans ma zone. Je ne rentre pas encore.` : `Le prix a touché ma zone ${zt}. Je ne rentre pas encore.` };
-  if (x.n === 2) return { k: "wait", t: "Je trace la FVG contraire", s: `${ct}La liquidité est prise. Il manque la FVG contraire, ou le breaker.` };
+  if (x.n === 2) return { k: "wait", t: "Je trace la FVG contraire", s: `${ct}La liquidité est prise. ${pdzSay(r)}Il manque la FVG contraire, ou le breaker.` };
   if (x.n === 3 && (buy ? r.px > x.at[2].z.top : r.px < x.at[2].z.bot)) return { k: "live", t: "Ça casse, j'attends la clôture", s: `Le prix est au-delà. La bougie ${x.tf} clôture à ${anHm(Math.ceil(Date.now() / TF_MS[x.tf]) * TF_MS[x.tf])}. Pas d'entrée avant.` };
-  if (x.n === 3) return { k: "wait", t: "J'attends la clôture", s: `${ct}Une bougie ${x.tf} doit clôturer ${buy ? "au-dessus de" : "sous"} ${f(buy ? x.at[2].z.top : x.at[2].z.bot)}. Une mèche ne compte pas.` };
+  if (x.n === 3) return { k: "wait", t: "J'attends la clôture", s: `${ct}${pdzSay(r)}Une bougie ${x.tf} doit clôturer ${buy ? "au-dessus de" : "sous"} ${f(buy ? x.at[2].z.top : x.at[2].z.bot)}. Une mèche ne compte pas.` };
   if (mkOf(m).ref) return { k: "wait", t: "Séquence complète", s: "Le DXY est ma boussole : je ne le trade pas." };
   if (r.late) return { k: "stop", t: "Trop tard, je ne cours pas après", s: `La cassure ${x.tf}${c ? " de la continuation" : ""} a clôturé ${anHr(anClose(r))}. ${anRes(r)}J'attends une nouvelle séquence.` };
   if (r.k === "aplus") return { k: "go", t: "Ma confirmation est là", s: `${c ? "Continuation. " : ""}${x.conf} cassé en clôture ${x.tf}. Je passe par ma checklist avant tout.` };
@@ -93,7 +96,7 @@ function anPath(r) {
     z ? `${z.tf} ${buy ? "haussière → achats" : "baissière → ventes"}<br>${f(z.bot)} – ${f(z.top)}${r.mine ? "<br>Zone choisie par moi" : z.tf === "H1" ? "<br>Rien de valable en H4" : ""}${r.against ? "<br><b class=\"bj-x\">Contre le Daily</b>" : ""}` : bad ? `${bad.tf} ${f(bad.bot)} – ${f(bad.top)}` : r.con ? `${r.con.tf} ${r.con.dir === 1 ? "haussière" : "baissière"} ${f(r.con.bot)} – ${f(r.con.top)}<br>Contre le Daily : pas pour moi` : "Aucune en H4 ni H1",
     z ? `${r.leg.n === "dernier swing" ? "Dernier swing" : "Grand mouvement"} ${r.leg.dir === -1 ? `${f(r.leg.hi)} → ${f(r.leg.lo)}` : `${f(r.leg.lo)} → ${f(r.leg.hi)}`}<br>En ${z.side.toLowerCase()} : valable${z.bot < r.leg.eq && z.top > r.leg.eq ? "<br>Elle touche le 50 % : vérifie ton tracé" : ""}` : bad ? `En ${bad.side.toLowerCase()} : pas valable` : "",
     x.n >= 1 ? `${r.cont ? `FVG M15 laissée ${buy ? "par la hausse" : "par la baisse"}<br>${f(r.cont.bot)} – ${f(r.cont.top)}<br>` : ""}${anHr(x.at[0].t)}` : z ? (r.where === "En cours" ? "Pas encore" : r.where) : "",
-    x.n >= 2 ? `${f(x.at[1].lvl)}<br>${anHr(x.at[1].t)}` : "En M30 ou M15",
+    x.n >= 2 ? `${f(x.at[1].lvl)}<br>${anHr(x.at[1].t)}${r.pdz ? `<br><b>${pdzN(r)}</b>` : ""}` : "En M30 ou M15",
     x.n >= 3 ? `${x.at[2].conf === "Breaker" ? "Breaker" : "FVG"} ${x.tf}<br>${f(x.at[2].z.bot)} – ${f(x.at[2].z.top)}` : "",
     x.n >= 4 ? `${x.tf} · ${anHr(anClose(r))}` : "Une mèche ne compte pas",
   ];
@@ -144,7 +147,7 @@ function anShapes(r, tf, B) {
   if (r.pd) [[1, r.pd.hi, r.pd.hT], [-1, r.pd.lo, r.pd.lT]].forEach(([d, p, k]) => { lines.push({ i: idx(r.pd.t0), p, n: `${pdN(d)}${k ? " pris" : r.pd.d === d ? " · à viser" : ""}`, c: TR_COL.liq, d: r.pd.d !== d }); if (big) prices.push(p); });
   if (z && big) { const i = idx(r.legT); [[r.leg.eq, `50 % · ${f(r.leg.eq)}`, "#e4e4e7"], [r.leg.lo, "Bas du mouvement", TR_COL.liq], [r.leg.hi, "Haut du mouvement", TR_COL.liq]].forEach(([p, n, c]) => { lines.push({ i, p, n, c, d: p !== r.leg.eq }); prices.push(p); }); }
   if (!big && r.cont) { boxes.push({ i: idx(r.cont.t) - 2, top: r.cont.top, bot: r.cont.bot, c: buy ? TR_COL.up : TR_COL.dn, n: "FVG M15 · continuation" }); prices.push(r.cont.top, r.cont.bot); }
-  if (!big && x.n >= 2) { lines.push({ i: Math.max(0, idx(x.at[1].t) - 14), e: idx(x.at[1].t), p: x.at[1].lvl, n: "Liquidité prise", c: "#ffffff" }); prices.push(x.at[1].lvl); }
+  if (!big && x.n >= 2) { lines.push({ i: Math.max(0, idx(x.at[1].t) - 14), e: idx(x.at[1].t), p: x.at[1].lvl, n: `Liquidité prise${r.pdz ? ` · ${pdN(-r.dir)}` : ""}`, c: "#ffffff" }); prices.push(x.at[1].lvl); }
   if (!big && x.n >= 3) {
     const q = x.at[2]; boxes.push({ i: idx(q.t) - 2, e: x.n === 4 ? idx(x.at[3].t) : null, top: q.z.top, bot: q.z.bot, c: TR_COL.b, n: q.conf === "Breaker" ? "Breaker" : "FVG contraire" }); prices.push(q.z.top, q.z.bot);
     if (x.n === 3) lines.push({ i: idx(q.t), p: buy ? q.z.top : q.z.bot, n: "Clôture attendue au-delà", c: TR_COL.b, d: true });

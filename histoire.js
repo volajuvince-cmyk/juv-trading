@@ -28,7 +28,7 @@ async function hiRun(m) {
         if (k !== was.k) say(z ? "" : "bad", z ? `Je suis ${z.dir === 1 ? "les achats" : "les ventes"} ${z.tf} ${f(z.bot)} – ${f(z.top)}` : "Plus de zone valable : je passe", hiWhy(was.k, q));
         const same = k === was.k, up = same ? n > was.n : n > 2, next = same && was.n === 6 && n < 6;
         if (n === 6 && !q.held && (up || q.x.at[3].t !== was.brk)) say("ok", `6/6 · clôture ${q.x.tf} au-delà (${q.x.conf})`, "Ma confirmation. Deux bougies plus tard, il est trop tard pour entrer.");
-        else if (n < 6 && (up || (next && n > 3))) say("", `${n}/6 · ${AN_STEPS[n - 1]}`);
+        else if (n < 6 && (up || (next && n > 3))) say("", `${n}/6 · ${AN_STEPS[n - 1]}`, n > 3 ? pdzSay(q).trim() : "");
         else if (same && n < was.n && was.n < 6) say("", `Retour à ${n}/6`, q.x.restart ? "La cassure précédente a échoué : nouvelle séquence." : "La FVG contraire ou le contact lu avant ne compte plus.");
         if (q.held && !was.held && same) say("", "Trop tard pour entrer", `La cassure date de ${anHm(q.past.t)}. Je garde la séquence à l'écran et j'attends la suivante.`);
         if (q.past && q.past.res && q.past.res !== "open" && same && (was.past !== q.past.t || was.res !== q.past.res)) say(q.past.res === "sl" ? "bad" : "ok", { tp1: "TP1 (1R) touché", tp2: "Objectif 1,5R touché", be: "Retour à l'entrée : BE", sl: "Stop touché" }[q.past.res], `Pour la cassure de ${anHm(q.past.t)}.`);
