@@ -1011,3 +1011,16 @@ input[type=text].et-ti { font: 700 22px/1.3 Inter, sans-serif; background: trans
 .bj-x { display: inline !important; color: var(--red2) !important; font-weight: 700 !important; line-height: inherit !important; font-size: inherit !important; }
 .bj-l { margin: 0 0 14px; font-size: 14px; color: var(--txt2); } .bj-l.ok::before { content: "✓ "; color: var(--ok); font-weight: 800; } .bj-l.ko { color: var(--txt); } .bj-l.ko b { color: var(--red2); }
 @media (max-width: 680px) { .sg-nums > div:first-child { grid-column: 1 / -1; } }
+
+/* « J'ai pris la position » */
+.pr { --v: #fff; margin-bottom: 16px; } .pr.on { --v: var(--ok); border-color: #1f5a36; } .pr .note { margin: 14px 0 0; }
+.pr-q { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; } .pr-q > div:first-child { flex: 1 1 340px; } .pr-q small { color: var(--txt2); font-size: 13px; } .pr-q p { margin: 0; }
+.pr-q strong { display: block; font: 700 24px/1.2 "Space Grotesk", Inter, sans-serif; margin: 2px 0 4px; text-wrap: balance; }
+.pr.sm { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; padding-block: 12px; } .pr.sm p { margin: 0; }
+.pr-f .field { flex: 1 1 150px; }
+.pr-c, .pr-j { margin-bottom: 16px; } .pr-c h2, .pr-j h2 { margin: 0 0 4px; } .pr-c .note, .pr-j .note { margin: 0 0 8px; } .pr-c > .actions { margin-top: 12px; }
+.pr-a { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--line); } .pr-a > :first-child { flex: 1 1 150px; } .pr-a small { display: block; color: var(--txt2); } .js > .pr-a { margin-top: 16px; }
+.pr-a > strong { font-variant-numeric: tabular-nums; } .pr-a .seg button { min-height: 44px; min-width: 72px; }
+.pr-j button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 0; font: inherit; color: inherit; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); cursor: pointer; } .pr-j button small { color: var(--txt2); flex: 1; } .pr-j button strong { font-variant-numeric: tabular-nums; }
+.pr-j button:focus-visible { outline: 2px solid var(--red2); outline-offset: 2px; }
+@media (max-width: 760px) { .pr-q .btn { flex: 1 1 100%; } .pr-q strong { font-size: 21px; } }

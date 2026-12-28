@@ -22,11 +22,19 @@ const accChip = (t) => (t.compte === "Réel" ? '<span class="chip gold">RÉEL</s
 function accBar() {
   const v = accView(), all = getTrades(), none = accNone().length, n = (k) => (k === "Tous" ? all.length : all.filter((t) => t.compte === k).length);
   return `<div class="toolbar" style="margin-bottom:16px"><div class="seg" role="group" aria-label="Compte affiché">${[...COMPTES, "Tous"].map((k) => `<button data-acc="${k}" aria-pressed="${v === k}" class="${v === k ? "on" : ""}">${k === "Tous" ? "Tous" : "Compte " + k.toLowerCase()} · ${n(k)}</button>`).join("")}</div></div>
-  ${none ? `<div class="rule noprint" style="margin-bottom:16px">${svg("warn", "ic")}<div><b>${none} trade${none > 1 ? "s" : ""} sans compte.</b> ${none > 1 ? "Ils ont été notés" : "Il a été noté"} avant cette option et ${none > 1 ? "n'apparaissent" : "n'apparaît"} que dans « Tous ». C'était sur quel compte ?
-    <div class="actions" style="margin-top:8px">${COMPTES.map((c) => `<button class="btn ghost" data-accset="${c}">${c}</button>`).join("")}</div>${none > 1 ? `<span class="note">Pour en classer un seul, ouvre-le et choisis son compte.</span>` : ""}</div></div>` : ""}`;
+  ${none ? `<section class="card pr-c noprint"><h2>Démo ou réel ?</h2><p class="note">${none > 1 ? `Ces ${none} trades comptent` : "Ce trade compte"} déjà dans « Tous ». Choisis le compte pour ${none > 1 ? "les" : "le"} ranger.</p>
+    ${accNone().sort(jSort).slice(0, 5).map((t) => `<div class="pr-a"><span><b>${esc(t.marche)}${t.sens ? ` · ${esc(t.sens)}` : ""}</b><small>${dateFr(t.date)}${t.hEntree ? ` · ${esc(t.hEntree)}` : ""}</small></span><strong class="${jCol(t.r) === "g" ? "pos" : jCol(t.r) === "l" ? "neg" : ""}">${jR(t.r)}</strong>${accPick(t.id)}</div>`).join("")}
+    ${none > 1 ? `<div class="actions">${COMPTES.map((c) => `<button class="btn ghost" data-accset="${c}">Tout en ${c.toLowerCase()}</button>`).join("")}</div>` : ""}</section>` : ""}`;
 }
+/* démo ou réel en un geste, pour un seul trade */
+const accPick = (id) => `<div class="seg" role="group" aria-label="Compte de ce trade">${["Démo", "Réel"].map((c) => `<button type="button" data-accone="${c}" data-id="${esc(id)}">${c}</button>`).join("")}</div>`;
 function bindAcc(view) {
   view.querySelectorAll("[data-acc]").forEach((b) => b.addEventListener("click", () => { DB.set("compte", b.dataset.acc); render(); }));
+  view.querySelectorAll("[data-accone]").forEach((b) => b.addEventListener("click", () => {
+    const c = b.dataset.accone, y = window.scrollY;
+    setTrades(getTrades().map((t) => (t.id === b.dataset.id ? { ...t, compte: c, _t: Date.now() } : t)));
+    toast(`Rangé en ${c.toLowerCase()}.`); render(); window.scrollTo(0, y);
+  }));
   view.querySelectorAll("[data-accset]").forEach((b) => b.addEventListener("click", () => {
     const c = b.dataset.accset, n = accNone().length;
     if (n > 1 && !confirm(`Classer ces ${n} trades dans le compte ${c.toLowerCase()} ?`)) return;
@@ -40,14 +48,14 @@ function bindAcc(view) {
 const ruleAcc = () => (accView() === "Démo" ? "Démo" : "Réel");
 function dayRule(date = isoToday(), acc = ruleAcc()) {
   const t = getTrades().filter((x) => x.date === date && (x.compte === acc || !COMPTES.includes(x.compte)));
-  const losses = t.filter((x) => x.r < 0).length;
+  const losses = t.filter((x) => x.r < 0).length, open = prOpen().filter((p) => prDay(p.t0) === date).length, n = t.length + open; // une position prise compte dès l'entrée
   let k = "ok", msg;
   if (losses >= 2) { k = "stop"; msg = "2 pertes aujourd'hui : journée fermée. On revient demain."; }
-  else if (t.length >= 2) { k = "stop"; msg = "2 trades pris aujourd'hui : c'est ton maximum."; }
-  else if (losses === 1) { k = "warn"; msg = "1 perte aujourd'hui : il te reste 1 trade, pas de revanche."; }
-  else if (t.length === 1) { k = "warn"; msg = "1 trade pris aujourd'hui : il t'en reste 1 au maximum."; }
+  else if (n >= 2) { k = "stop"; msg = "2 trades pris aujourd'hui : c'est ton maximum."; }
+  else if (losses === 1 && !open) { k = "warn"; msg = "1 perte aujourd'hui : il te reste 1 trade, pas de revanche."; }
+  else if (n === 1) { k = "warn"; msg = "1 trade pris aujourd'hui : il t'en reste 1 au maximum."; }
   else msg = "Aucun trade aujourd'hui : 2 trades maximum.";
-  return { k, msg: `Compte ${acc.toLowerCase()} · ${msg}`, n: t.length, losses, acc };
+  return { k, msg: `Compte ${acc.toLowerCase()} · ${msg}`, n, losses, acc };
 }
 /* étapes cochées d'office quand la journée de ce compte est fermée, ou quand le jour est à éviter */
 function forcedFor(acc) {
@@ -118,7 +126,7 @@ function pageJournal() {
   if (J.filter !== "tous" && !mks.includes(J.filter)) J.filter = "tous";
   const L = base.filter((t) => (!J.day || J.scope === "all" || t.date === J.day) && (J.filter === "tous" || t.marche === J.filter)).filter(J_RES.find((r) => r[0] === J.res)[2]), show = L.slice(0, J.more), last = all[0];
   const chip = (attr, k, l, on) => `<button type="button" data-${attr}="${esc(k)}" class="${on ? "on" : ""}" aria-pressed="${on}">${esc(l)}</button>`;
-  return head + seg + `
+  return head + seg + prJournal() + `
   <section class="card jm"><div>${monthNav()}${monthCal(all)}</div>
     <div class="jm-s"><small>Résultat du mois</small><strong class="${s.n ? jCol(s.totR) : ""}">${s.totR ? fmtR(s.totR) : "0R"}</strong>
       <dl><div><dt>Trades</dt><dd>${s.n}</dd></div><div><dt>Gagnants</dt><dd>${s.n ? Math.round(s.wr * 100) + " %" : "–"}</dd></div><div><dt>Plan respecté</dt><dd>${s.n ? Math.round(s.disc * 100) + " %" : "–"}</dd></div>${s.hasUSD && accView() !== "Tous" ? `<div><dt>Montant</dt><dd>${fmtUSD(s.totUSD)}</dd></div>` : ""}</dl>
@@ -142,7 +150,7 @@ function pageTrade(t) {
   return `<div class="et-top"><button class="btn ghost" data-act="back">← Mon journal</button><div class="actions" style="margin:0"><button class="btn ghost" data-show="${esc(prev || "")}" ${prev ? "" : "disabled"} aria-label="Trade précédent">←</button><button class="btn ghost" data-show="${esc(next || "")}" ${next ? "" : "disabled"} aria-label="Trade suivant">→</button><button class="btn" data-edit="${esc(t.id)}">Modifier</button></div></div>
   <section class="card js"><div class="js-h"><div><small>${dateFr(t.date)}${t.hEntree ? ` · ${esc(t.hEntree)}${t.hSortie ? " à " + esc(t.hSortie) : ""}` : ""}</small><h1>${esc(t.marche)}${t.sens ? ` · ${esc(t.sens)}` : ""}</h1><p>${t.compte ? `Compte ${esc(t.compte.toLowerCase())}` : "Compte à préciser"}${t.favori ? " · ★ trade modèle" : ""}</p></div>
       <div class="js-r ${jCol(t.r)}"><strong>${jR(t.r)}</strong>${t.usd != null && t.usd !== "" ? `<span>${fmtUSD(+t.usd)}</span>` : ""}</div></div>
-    ${t.imgAvant || t.imgApres ? `<div class="js-g ${t.imgAvant && t.imgApres ? "" : "one"}">${shot(t.imgAvant, "Avant")}${shot(t.imgApres, "Après")}</div>` : `<div class="js-n"><p>Pas de capture. Sans image, c'est dur de se relire plus tard.</p><button class="btn" data-edit="${esc(t.id)}">Ajouter une capture</button></div>`}</section>
+    ${t.imgAvant || t.imgApres ? `<div class="js-g ${t.imgAvant && t.imgApres ? "" : "one"}">${shot(t.imgAvant, "Avant")}${shot(t.imgApres, "Après")}</div>` : `<div class="js-n"><p>Pas de capture. Sans image, c'est dur de se relire plus tard.</p><button class="btn" data-edit="${esc(t.id)}">Ajouter une capture</button></div>`}${prNote(t)}</section>
   <div class="et-w"><div class="et-l">
     <section class="card"><h2>Ce que j'ai noté</h2><p class="js-x">${t.note ? esc(t.note) : "Aucune note."}</p>${t.favori && t.modele ? `<h3>Pourquoi c'est un modèle</h3><p class="js-x">${esc(t.modele)}</p>` : ""}</section>
   </div><div class="et-l">
@@ -469,7 +477,7 @@ BINDS.journal = (view) => {
     if (!v.marche) return miss("Choisis le marché.", '[name="marche"]');
     if (v.r == null) return miss("Indique le résultat en R.", '[name="r"]');
     if (form.usd.value.trim() && v.usd == null) return miss("Le montant en $ n'est pas un nombre.", '[name="usd"]');
-    const rec = Object.assign({}, t || { id: uid(), createdAt: new Date().toISOString() }, v, { _t: Date.now() }), respect = v.respect;
+    const rec = Object.assign({}, t || { id: uid(), createdAt: new Date().toISOString() }, v, { _t: Date.now() }, t && t.auto ? { auto: false } : {}), respect = v.respect;
     if (!respect && !rec.manque.length) return miss("Hors plan : coche ce qui a manqué.", ".motifs");
     const sub = form.querySelector('[type="submit"]'); sub.disabled = true; // un double clic ne crée pas deux trades
     // la checklist en cours est rattachée au nouveau trade, puis remise à zéro pour le suivant

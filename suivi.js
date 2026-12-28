@@ -29,6 +29,11 @@ function svPos(r) {
     if (l.out || m.sl || (e && e.off.far)) return null;
     return { live: l, d, en: l.en - off, sl: l.sl - off, stop: tcStop(l) - off, be: tcBe(l), r: Math.abs(l.en - l.sl), t: l.t0, off, hit: m.r15 ? "tp2" : m.r1 ? "tp1" : "open", cz: cz && r.dir === d && Math.abs(cz.t - l.t0) < 3 * 3600000 ? cz.z : null };
   }
+  const z = prOpen(r.m)[0]; // une position que j'ai prise : ses vrais prix, jusqu'à ma sortie
+  if (z) {
+    const e = PR.ev[z.id], off = (e && e.off) || 0, be = !!(e && e.r1), en = z.en - off;
+    return { mine: z.id, d: z.d, en, sl: z.sl - off, stop: be ? en : z.sl - off, be, r: prR(z), t: z.t0, off, hit: be ? "tp1" : "open", cz: cz && r.dir === z.d && Math.abs(cz.t - z.t) < 60000 ? cz.z : null };
+  }
   let P = posOf(r);
   if (!P && now && now.en != null && r.dir) P = { d: r.dir, en: now.en, sl: now.sl, r: (now.en - now.sl) * r.dir, t: now.t, st: now.res };
   if (!P || !(P.r > 0) || !["open", "tp1"].includes(P.st)) return null;
@@ -134,7 +139,7 @@ function svHtml(r) {
   const P = svPos(r); if (!P) return "";
   const S = svRead(r, P), t = svText(r, P, S), f = anF(r), ev = S.ev && minutesUntil(S.ev) > 0 ? S.ev : null;
   const film = S.L.map((x, i) => `<li><time>${anHr(x.t)}</time><div><b>Essai ${i + 1} · ${f(x.p)}</b><small>Puis il ${P.d === -1 ? "remonte" : "redescend"} jusqu'à ${f(x.back)}.</small></div></li>`).join("");
-  return `<section class="card sv n-${t.h[0]}" data-k="${svKey(P, S, t.k)}"><div class="sv-h"><div><small>${P.live ? "Mon trade" : "Position lue par l'application"} · ${P.d === 1 ? "achat" : "vente"} à ${f(P.en)}</small><strong>${t.h[1]}</strong><p>${t.h[2]}</p></div>${svPx(r, P)}</div>
+  return `<section class="card sv n-${t.h[0]}" data-k="${svKey(P, S, t.k)}"><div class="sv-h"><div><small>${P.live || P.mine ? "Mon trade" : "Position lue par l'application"} · ${P.d === 1 ? "achat" : "vente"} à ${f(P.en)}</small><strong>${t.h[1]}</strong><p>${t.h[2]}</p></div>${svPx(r, P)}</div>
     ${ev ? `<p class="je-w">Annonce dans ${fmtDur(minutesUntil(ev))} : ${esc(ev.title)}. Le prix peut bouger d'un coup, dans les deux sens, quel que soit le graphique.</p>` : ""}
     ${r.bias ? `<p class="bj-l ${P.d === r.bias ? "ok" : "ko"}">${P.d === r.bias ? `Dans le sens du Daily, qui est ${anBT(r.bias)}.` : `<b>Contre le Daily, qui est ${anBT(r.bias)}.</b> Ta règle demande des ${anGo(r.bias)}. Garde ton stop où il est, et ne vise pas plus loin que ton objectif.`}</p>` : ""}
     <div class="pm-g">
@@ -145,10 +150,9 @@ function svHtml(r) {
     </div>
     ${film ? anDet("svf", "Le film du trade, essai par essai", `<ol class="hi">${film}</ol>`).replace('class="card"', 'class="sv-d"') : ""}
     ${anDet("svw", "D'où viennent ces chiffres ?", `<p class="note">J'ai relu 2 ans de bougies M15 (BTC, ETH, or) avec tes règles, avant frais et spread. ${mkOf(r.m).id === "BTC" || r.m === "XAUUSD" ? "" : `${esc(r.m)} n'était pas dans ce test : prends ces chiffres comme un ordre de grandeur. `}J'ai comparé rester et sortir au moment de chaque signe. Aucun signe ne montre que couper rapporte plus. Le passé ne garantit rien pour ce trade, et je ne vois ni ton courtier ni les nouvelles imprévues.</p>`).replace('class="card"', 'class="sv-d"')}
-    <div class="actions">${P.live ? `<button type="button" class="btn" data-tc="open">Ouvrir mon trade</button>` : tcGet() ? "" : `<button type="button" class="btn" data-sv="${esc(r.m)}">Je suis dans ce trade, le suivre</button>`}</div>
-    ${P.live || tcGet() ? "" : `<p class="note">Note ta vraie entrée : je calcule alors avec tes prix, et l'explication reste jusqu'à ta sortie, même si une nouvelle séquence commence.</p>`}</section>`;
+    ${P.live ? `<div class="actions"><button type="button" class="btn" data-tc="open">Ouvrir mon trade</button></div>` : ""}</section>`;
 }
-const svKey = (P, S, k) => [k, S.L.length, P.stop, P.live ? P.live.id : ""].join("|");
+const svKey = (P, S, k) => [k, S.L.length, P.stop, P.live ? P.live.id : P.mine || ""].join("|");
 const svLive = (r) => { const l = tcGet(); return !!(l && !l.out && l.marche === r.m); };
 /* toutes les 10 s : seul le résultat en R bouge ; la carte est refaite si la situation a changé */
 function svTick(r) {
@@ -167,7 +171,3 @@ function svShapes(r, tf, B, S0) {
   S.N.forEach((x, k) => S0.dots.push({ i: i(x.t), p: x.p, n: k === S.n - 1 ? "Ça bloque ici" : "", c: "#60a5fa" }));
   S0.prices.push(S.lo, S.hi);
 }
-document.addEventListener("click", (e) => {
-  const b = e.target.closest && e.target.closest("[data-sv]"), r = b && AN.res[b.dataset.sv], P = r && svPos(r); if (!P) return;
-  tcOpen({ marche: r.m, sens: P.d === 1 ? "Achat" : "Vente", en: P.en.toFixed(r.dec), sl: P.sl.toFixed(r.dec) });
-});

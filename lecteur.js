@@ -313,7 +313,7 @@ function pageAnalyse() {
   ${anRows()}
   ${AN.err[m] ? `<div class="rule" style="margin-bottom:16px">${svg("warn", "ic")}<div><b>Lecture impossible.</b> ${esc(AN.err[m])}</div></div>` : ""}
   ${r ? `${anDay(r, m)}
-  ${svLive(r) ? svHtml(r) + anNowHtml(r, m) : anNowHtml(r, m) + svHtml(r)}` : ""}
+  ${svLive(r) || prOpen(m).length ? prHtml(r) + svHtml(r) + anNowHtml(r, m) : anNowHtml(r, m) + prHtml(r) + svHtml(r)}` : ""}
   <div class="${r ? "anw" : ""}">
     ${anCard(m)}
     ${r ? `<section class="card an-s"><h2>Ma séquence</h2>${posHtml(r)}${anPath(r)}${anMarks(r)}${anZones(r)}

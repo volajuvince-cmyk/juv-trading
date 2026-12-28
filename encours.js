@@ -246,6 +246,7 @@ async function tcStart(f) {
     const forced = forcedFor(v.compte);
     if (forced && !confirm(`${forced.join(", ")} : ce trade est hors de ton plan.\n\nS'il est déjà ouvert, suis-le honnêtement : il sera noté hors plan. Continuer ?`)) return;
     if (tcGet()) { toast("Un trade est déjà suivi."); tcDraw(); return; }
+    if (prOpen(v.marche).length && !confirm(`Tu as déjà dit que tu as pris une position sur ${v.marche} : elle ira toute seule dans ton journal. Suivre un deuxième trade à part ?`)) return;
     const p = jFromPrep(v.marche, date), id = uid();
     Object.assign(TC, { panel: "", pre: {}, last: 0, ev: null, key: "" });
     DB.set("live", { id, ...v, date, t0, stops: [{ t: t0, p: v.sl }], forced, manque: [], zoneTf: p.zoneTf || "", conf: CONFS.includes(CL.modele) ? CL.modele : p.conf || "", _t: Date.now() });
