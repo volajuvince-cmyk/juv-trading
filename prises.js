@@ -28,7 +28,7 @@ function prAnswer(m, P) {
 }
 function prAnswerSet(m, yes) {
   const r = AN.res[m], P = prPos(r); if (!P || prAnswer(m, P)) return;
-  const lot = tcNum(RK.lot || lotT()), p = { id: prId(m, P.t), m, d: P.d, en: P.en, sl: P.sl, t: P.t, t0: P.t, lot: lot > 0 ? lot : PLAN.lot, dec: r.dec, zoneTf: r.zTf || "", conf: CONFS.includes(P.conf) ? P.conf : "", ltf: P.tf || "", against: !!r.against, cont: !!P.cont, st: yes ? "open" : "no" };
+  const lot = PLAN.risk && rkAuto(m, P.en, P.sl) || tcNum(RK.lot || lotT()), p = { id: prId(m, P.t), m, d: P.d, en: P.en, sl: P.sl, t: P.t, t0: P.t, lot: lot > 0 ? lot : PLAN.lot, dec: r.dec, zoneTf: r.zTf || "", conf: CONFS.includes(P.conf) ? P.conf : "", ltf: P.tf || "", against: !!r.against, cont: !!P.cont, st: yes ? "open" : "no" };
   prPut(p); PR.panel = null; anPaint();
   if (!yes) { toast("Noté : pas prise. Rien ne va dans ton journal."); return; }
   if (!["sl", "be", "tp2"].includes(P.st)) toast("C'est noté. À la clôture, ce trade ira tout seul dans ton journal.", 5000);

@@ -1139,3 +1139,6 @@ h1 { background: none; color: var(--txt); letter-spacing: -.025em; } h2 { font-s
 @media (max-width: 560px) { .ac-cv { grid-template-columns: minmax(0, 1fr); } }
 .et-pi .btn { margin-left: 0; } .et-pi label.btn { margin-left: auto; }
 .et-pi .et-cv { flex: 0 0 112px; width: 112px; border-radius: 8px; border: 1px solid var(--line2); } .et-pi .et-cv + label.btn { margin-left: 0; }
+/* calculatrice de lot */
+.rtile.big { grid-column: 1 / -1; padding: 14px 16px; } .rtile.big b { font-size: 34px; line-height: 1.1; } .rg-o > span:not(.chip):not(.rg-h) { color: var(--txt2); font-weight: 600; } .rule .lnk { color: inherit; text-decoration: underline; }
+#rkCard { scroll-margin-top: 84px; } .risk .row2 { align-items: end; }

@@ -4,13 +4,15 @@
    Une mèche ou un rejet dans la FVG n'est pas une cassure. */
 "use strict";
 
-const PLAN = { tp1: 1, tp: 1.5, max: 2, trades: 2, losses: 2, lot: 0.01 }; // en R : BE à tp1, objectif tp, jamais plus loin que max ; puis mes limites du jour
+const PLAN = { tp1: 1, tp: 1.5, max: 2, trades: 2, losses: 2, lot: 0.01, risk: 0 }; // en R : BE à tp1, objectif tp, jamais plus loin que max ; puis mes limites du jour
 /* ce que l'application lit. Ces valeurs sont celles de la 3.0 ; regles.js les remplace par les réglages de la personne */
 const RULE = { day: true, pd: true, h4: true, h1: true, fib: true, confs: ["IFVG", "Breaker"], ltf: ["M30", "M15"], cont: true };
 const CONFS = ["IFVG", "Breaker"];
 /* mes réglages, en mots */
 const rT = (v) => `${String(v).replace(".", ",")}R`;
 const lotT = () => String(PLAN.lot).replace(".", ",");
+/* mon lot dans mes règles : fixe, ou calculé selon un risque en % de mon capital */
+const lotP = () => (PLAN.risk ? `risque ${String(PLAN.risk).replace(".", ",")} %` : `lot ${lotT()}`);
 const ltfT = (w = "ou") => RULE.ltf.join(` ${w} `);
 const zNo = () => [RULE.h4 && "en H4", RULE.h1 && "en H1"].filter(Boolean).join(" ni ");
 const suT = () => (RULE.confs.length === 2 ? "la FVG contraire, ou le breaker" : RULE.confs[0] === "IFVG" ? "la FVG contraire" : "le breaker");

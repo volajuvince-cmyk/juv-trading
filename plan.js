@@ -90,7 +90,7 @@ function pageStrategie() {
   <section class="card sg" id="sgHero">${sgHero()}</section>
   ${rgBase() ? "" : `<p class="note sg-dif">Ce dessin montre la séquence complète de la Juv Stratégie 3.0. Tes règles à toi sont juste en dessous, et ce sont elles que l'Analyse suit.</p>`}
 
-  <section class="card sg-nums">${[v.day ? ["Daily", "mon biais, d'abord"] : ["—", "pas de biais demandé"], v.h4 ? ["H4", v.h1 ? "ma zone, sinon H1" : "ma zone"] : ["H1", "ma zone"], [v.ltf.join(" · "), v.confs.length === 2 ? "ma confirmation" : `ma confirmation, ${v.confs[0]}`], [rT(v.tp), "objectif, BE à 1R"], [v.trades, `trade${v.trades > 1 ? "s" : ""} par jour, lot ${lotT()}`]].map(([a, b]) => `<div><b>${a}</b><small>${b}</small></div>`).join("")}</section>
+  <section class="card sg-nums">${[v.day ? ["Daily", "mon biais, d'abord"] : ["—", "pas de biais demandé"], v.h4 ? ["H4", v.h1 ? "ma zone, sinon H1" : "ma zone"] : ["H1", "ma zone"], [v.ltf.join(" · "), v.confs.length === 2 ? "ma confirmation" : `ma confirmation, ${v.confs[0]}`], [rT(v.tp), "objectif, BE à 1R"], [v.trades, `trade${v.trades > 1 ? "s" : ""} par jour, ${lotP()}`]].map(([a, b]) => `<div><b>${a}</b><small>${b}</small></div>`).join("")}</section>
 
   <div class="grid g2" style="margin-bottom:16px">
     <section class="card"><h2>La clôture décide</h2><div class="sg-w">

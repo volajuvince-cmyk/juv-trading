@@ -31,7 +31,7 @@ function sessionHtml() {
           <h3>Annonces du jour</h3>
           ${evs.length ? evs.map((e) => { const m = minutesUntil(e); return `<div class="ses-ev"><b>${esc(e.time)}</b><span>${esc(e.title)}</span><em>${m > 0 ? "dans " + fmtDur(m) : m > -60 ? "en cours" : "passée"}</em></div>`; }).join("") + (nextEv && minutesUntil(nextEv) <= 30 && minutesUntil(nextEv) > 0 ? `<p class="note" style="color:var(--red2);margin-top:8px"><b>Moins de 30 min : plus aucune nouvelle entrée.</b></p>` : "") + `<a href="#calendrier" class="lnk" data-sesgo>Voir le plan de l'annonce</a>` : `<p class="note">Aucune annonce premium aujourd'hui.</p>`}
         </section>
-        <section class="card"><h3>Calculateur de risque</h3>${riskCalc("rkSes")}</section>
+        <section class="card"><h3>Calculatrice de lot et de risque</h3>${riskCalc("rkSes")}</section>
       </div>
       <section class="card">
         <div class="sec-head"><h3 style="margin:0">Checklist · trade n° ${CL.trade}</h3><span class="sec-count ${v.k === "go" ? "full" : ""}">${n}/${TOTAL}</span></div>

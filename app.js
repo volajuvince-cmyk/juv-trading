@@ -169,7 +169,7 @@ function verdict() {
   const n = nChecked();
   if (CL.modele === "none") return { k: "stop", t: "Pas de confirmation, pas de trade", s: `${RULE.confs.length === 2 ? "Aucune FVG contraire ni breaker n'a" : RULE.confs[0] === "IFVG" ? "Aucune FVG contraire n'a" : "Aucun breaker n'a"} cassé en clôture. J'attends : le prix peut encore aller prendre de la liquidité.` };
   if (CL.blocked) return { k: "stop", t: "Pas de trade, on attend le prochain scénario", s: "Une case ne peut pas être cochée honnêtement. Si un seul élément manque, je me méfie du trade." };
-  if (n === TOTAL && CL.modele) return { k: "go", t: "Checklist complète : ta séquence est respectée", s: `Toutes les cases sont cochées honnêtement. La décision reste la tienne : lot ${lotT()}, stop derrière le dernier swing, BE à 1R, objectif ${rT(PLAN.tp)}.` };
+  if (n === TOTAL && CL.modele) return { k: "go", t: "Checklist complète : ta séquence est respectée", s: `Toutes les cases sont cochées honnêtement. La décision reste la tienne : ${lotP()}, stop derrière le dernier swing, BE à 1R, objectif ${rT(PLAN.tp)}.` };
   const reste = TOTAL - n + (CL.modele ? 0 : 1);
   return { k: "wait", t: "Pas encore : pas de trade tant qu'une case manque", s: `Il reste ${reste} élément${reste > 1 ? "s" : ""} à valider${CL.modele ? "" : `, dont ta confirmation (${RULE.confs.length === 2 ? "IFVG ou breaker" : RULE.confs[0]})`}.` };
 }
@@ -215,7 +215,7 @@ function pageChecklist() {
   }).join("");
 
   return `
-  ${pageHead("Trade n° " + CL.trade, "Checklist avant le trade", "Je coche seulement ce qui est vrai. Elle se remet à zéro à chaque nouveau trade, pas à chaque session.")}
+  ${pageHead("Trade n° " + CL.trade, "Checklist avant le trade", "Je coche seulement ce qui est vrai. Elle se remet à zéro à chaque nouveau trade, pas à chaque session.", `<button type="button" class="btn" id="btnLot">Calculer mon lot</button>`)}
   ${typeof dayBanner === "function" ? dayBanner(isoToday()) : ""}
   <div class="check-top" style="margin-bottom:16px">
     <div class="card gauge ${v.k === "go" ? "done" : ""}">
@@ -242,7 +242,7 @@ function pageChecklist() {
   <div class="grid g2">${secs}</div>
   ${ficheSaveHtml()}
   ${fichesHtml()}
-  <section class="card" style="margin-top:16px"><div class="card-title"><h2>Calculateur de risque</h2></div>${typeof riskCalc === "function" ? riskCalc("rkCheck") : ""}</section>`;
+  <section class="card" id="rkCard" style="margin-top:16px"><div class="card-title"><h2>Calculatrice de lot et de risque</h2></div>${typeof riskCalc === "function" ? riskCalc("rkCheck") : ""}</section>`;
 }
 
 const PAGES = { checklist: pageChecklist };
@@ -318,6 +318,7 @@ function bindChecklist() {
   document.querySelectorAll("[data-modele]").forEach((b) => b.addEventListener("click", () => { CL.modele = CL.modele === b.dataset.modele ? null : b.dataset.modele; saveCL(); render(); }));
   document.getElementById("btnBlock").addEventListener("click", () => { CL.blocked = !CL.blocked; saveCL(); render(); });
   if (typeof bindRisk === "function") bindRisk(document.getElementById("rkCheck"));
+  document.getElementById("btnLot").addEventListener("click", () => { if (!rkCap()) document.querySelector('#rkCheck [data-rkb="mode"][data-v="cap"]').click(); document.getElementById("rkCard").scrollIntoView({ block: "start" }); const i = document.querySelector('#rkCheck [data-rk="cap"]'); if (i && !i.value) i.focus({ preventScroll: true }); });
   bindFiches(document.getElementById("view"));
   document.getElementById("btnNew").addEventListener("click", () => {
     if (nChecked() > 0 && !confirm(ficheSame() ? "Commencer une nouvelle checklist ? Celle-ci reste dans tes checklists enregistrées." : "Cette checklist n'est pas enregistrée. La remettre à zéro quand même ?")) return;

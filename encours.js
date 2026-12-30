@@ -221,7 +221,7 @@ const tcRead = (f) => { const g = (k) => (new FormData(f).get(k) || "").trim(); 
 const tcBad = (v) => (!v.sens ? "Choisis achat ou vente." : !(v.en > 0) ? "Écris ton prix d'entrée." : !(v.sl > 0) ? "Écris ton stop." : (v.en - v.sl) * tcDir(v) <= 0 ? `Pour ${v.sens === "Achat" ? "un achat, le stop doit être sous" : "une vente, le stop doit être au-dessus de"} l'entrée.` : "");
 function tcPreview(f) {
   const v = tcRead(f), p = f.querySelector("#tcPrev"), n = (r) => `<b>${fmtNum(tcAt(v, r), tcDec(v.en))}</b>`;
-  p.innerHTML = tcBad(v) ? "" : `Stop à BE quand le prix touche ${n(1)}. Objectif ${rT(PLAN.tp)} à ${n(PLAN.tp)}, maximum ${rT(PLAN.max)} à ${n(PLAN.max)}.${tcMoney(v, -1) ? ` Tu risques <b>${tcMoney(v, 1)}</b>.` : ""}${v.lot > PLAN.lot && !mkOf(v.marche).synth ? ` Ton plan dit lot ${lotT()} pour le moment.` : ""}`;
+  p.innerHTML = tcBad(v) ? "" : `Stop à BE quand le prix touche ${n(1)}. Objectif ${rT(PLAN.tp)} à ${n(PLAN.tp)}, maximum ${rT(PLAN.max)} à ${n(PLAN.max)}.${tcMoney(v, -1) ? ` Tu risques <b>${tcMoney(v, 1)}</b>.` : ""}${!PLAN.risk && v.lot > PLAN.lot && !mkOf(v.marche).synth ? ` Ton plan dit lot ${lotT()} pour le moment.` : ""}`;
 }
 async function tcLock(on) { // sur téléphone : l'écran ne s'éteint pas tant que cette page est ouverte
   try { if (on && !TC.lock && "wakeLock" in navigator && !document.hidden) { TC.lock = await navigator.wakeLock.request("screen"); TC.lock.addEventListener("release", () => { TC.lock = null; }); if (!TC.open) TC.lock.release(); } else if (!on && TC.lock) TC.lock.release(); } catch (e) { TC.lock = null; }
@@ -276,7 +276,7 @@ function tcSheet() {
 function tcOpen(pre) { TC.open = true; TC.panel = ""; TC.pre = pre || {}; tcDraw(); document.getElementById("tcOv").scrollTop = 0; tcTick(); const x = document.querySelector("#tcOv .ses-x"); x && x.focus({ preventScroll: true }); }
 const tcPanel = (p) => { TC.panel = p; tcDraw(); const c = document.getElementById("tcPanel"); c && p && c.scrollIntoView({ block: "nearest" }); };
 const TC_DO = {
-  open: () => tcOpen(), risk: () => tcOpen(tcGet() ? {} : { marche: RK.m, sens: RK.sens, en: RK.en, sl: RK.sl, lot: RK.lot }),
+  open: () => tcOpen(), risk: () => tcOpen(tcGet() ? {} : { marche: RK.m, sens: RK.sens, en: RK.en, sl: RK.sl, lot: rkLotNow() }),
   close: () => { TC.open = false; tcDraw(); }, keep: () => tcPanel(""), stop: () => tcPanel("stop"), align: () => tcPanel("align"), exit: () => tcPanel("exit"), sheet: tcSheet,
   leave: () => { const e = TC.ev; tcPanel(e && (e.m.sl || e.m.r15) ? "exit" : "early"); },
   be: () => { const l = tcGet(); TC.panel = ""; tcSet({ stops: [...l.stops, { t: Date.now(), p: l.en }] }); toast("Noté : stop à l'entrée."); },
