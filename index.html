@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#070708">
 <meta name="description" content="Plateforme personnelle de préparation et de journal de trading.">
 <meta name="robots" content="noindex">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://volajuvince-cmyk.github.io https://api.github.com https://api.kraken.com https://data-api.binance.vision https://api.binance.com https://api.hyperliquid.xyz https://api.frankfurter.dev wss://api.derivws.com; frame-src https://s.tradingview.com https://www.tradingview.com https://www.tradingview-widget.com; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://volajuvince-cmyk.github.io https://api.github.com https://api.kraken.com https://data-api.binance.vision https://api.binance.com https://api.hyperliquid.xyz https://api.frankfurter.dev wss://api.derivws.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; frame-src https://www.youtube-nocookie.com https://s.tradingview.com https://www.tradingview.com https://www.tradingview-widget.com; object-src 'none'; base-uri 'none'; form-action 'self'">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -49,8 +49,9 @@
 
 <main id="view"></main>
 
-<nav class="tabs" aria-label="Modules"><span class="tab-ind" id="tabInd"></span><div class="tabs-row" id="tabs"></div></nav>
+<nav class="tabs" aria-label="Modules"><div class="side-b"><span class="logo" aria-hidden="true"></span><b>JUV <i>TRADING</i></b></div><span class="tab-ind" id="tabInd"></span><div class="tabs-row" id="tabs"></div><div class="side-u" id="sideU" hidden></div></nav>
 
+<script src="comptes.js"></script>
 <script src="store.js"></script>
 <script src="exec.js"></script>
 <script src="app.js"></script>

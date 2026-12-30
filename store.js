@@ -11,16 +11,16 @@ function pushKey(k) {
   clearTimeout(SYNC.timers[k]); SYNC.n[k] = (SYNC.n[k] || 0) + 1;
   const tm = (SYNC.timers[k] = setTimeout(async () => {
     try {
-      const r = await fetch("/api/store/" + encodeURIComponent(k), { method: "PUT", headers: { "Content-Type": "application/json" }, body: localStorage.getItem("juv." + k) || "null" });
+      const r = await fetch("/api/store/" + encodeURIComponent(k), { method: "PUT", headers: { "Content-Type": "application/json" }, body: localStorage.getItem(NS + k) || "null" });
       SYNC.ok = r.ok;
     } catch (e) { SYNC.ok = false; }
     if (SYNC.ok && SYNC.timers[k] === tm) delete SYNC.timers[k]; // tant qu'il est là, le dossier n'a pas ma dernière version
   }, 600));
 }
 const DB = {
-  get(k, def) { try { const v = JSON.parse(localStorage.getItem("juv." + k)); return v == null ? def : v; } catch (e) { return def; } },
+  get(k, def) { try { const v = JSON.parse(localStorage.getItem(NS + k)); return v == null ? def : v; } catch (e) { return def; } },
   set(k, v) {
-    try { localStorage.setItem("juv." + k, JSON.stringify(v)); }
+    try { localStorage.setItem(NS + k, JSON.stringify(v)); }
     catch (e) { if (!SERVED) { toast("Sauvegarde impossible : stockage du navigateur plein ou bloqué."); return false; } }
     if (SERVED) pushKey(k);
     if (typeof syncTouch === "function") syncTouch(k);
@@ -37,7 +37,7 @@ const DB = {
       SYNC.ok = true;
       // modifié depuis un autre navigateur (téléphone en Wi-Fi) : la synchronisation doit le savoir
       Object.entries(srv).forEach(([k, v]) => { const l = DB.get(k, null); if (l != null && JSON.stringify(l) !== JSON.stringify(v) && typeof syncTouch === "function") syncTouch(k); });
-      Object.entries(srv).forEach(([k, v]) => { try { localStorage.setItem("juv." + k, JSON.stringify(v)); } catch (e) { /* copie locale impossible */ } });
+      Object.entries(srv).forEach(([k, v]) => { try { localStorage.setItem(NS + k, JSON.stringify(v)); } catch (e) { /* copie locale impossible */ } });
       for (let i = 0; i < localStorage.length; i++) {
         const full = localStorage.key(i);
         if (full && full.startsWith("juv.") && !(full.slice(4) in srv)) pushKey(full.slice(4));
@@ -53,8 +53,8 @@ const DB = {
       const srv = await r.json();
       for (const k of keys) {
         if (!(k in srv) || SYNC.timers[k] || SYNC.n[k] !== n[k]) continue; // modifié ici entre-temps : ma version part d'abord
-        const v = JSON.stringify(srv[k]); if (srv[k] == null || v === localStorage.getItem("juv." + k)) continue;
-        localStorage.setItem("juv." + k, v); out.push(k);
+        const v = JSON.stringify(srv[k]); if (srv[k] == null || v === localStorage.getItem(NS + k)) continue;
+        localStorage.setItem(NS + k, v); out.push(k);
       }
     } catch (e) { /* serveur fermé ou stockage plein : on garde ce qu'on a */ }
     return out;
@@ -65,7 +65,7 @@ const DB = {
 const IMG = (() => {
   let dbp = null;
   const open = () => dbp || (dbp = new Promise((res, rej) => {
-    const r = indexedDB.open("juvTrading", 1);
+    const r = indexedDB.open("juvTrading" + NSDB, 1);
     r.onupgradeneeded = () => r.result.createObjectStore("images");
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -99,7 +99,7 @@ const IMG = (() => {
       if (g) { local.put(id, g).catch(() => {}); if (SERVED) fetch("/api/img/" + id, { method: "PUT", body: g }).catch(() => {}); } // capture d'un autre appareil : rangée aussi dans le dossier
       return g;
     },
-    del: async (id) => { await local.del(id).catch(() => {}); if (SERVED) await fetch("/api/img/" + id, { method: "DELETE" }).catch(() => {}); },
+    del: async (id) => { await local.del(id).catch(() => {}); if (mbIs()) mbDel("donnees", MB.s.uid, "images", id).catch(() => {}); if (SERVED) await fetch("/api/img/" + id, { method: "DELETE" }).catch(() => {}); },
     all: async () => {
       if (SERVED) { try { const r = await fetch("/api/img-all"); if (r.ok) return await r.json(); } catch (e) { /* on retombe sur le navigateur */ } }
       const db = await open();

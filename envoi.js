@@ -118,6 +118,7 @@ async function vsFarDel(id) {
 function vsState(v, here) {
   if (VS.down && VS.down.id === v.id) return `Téléchargement : ${Math.round(VS.down.p * 100)} %`;
   if (!syncOn() && here && SERVED) return DB.get("vidFar", []).includes(v.id) ? "Disponible sur tous tes appareils" : `Pas encore sur ton téléphone. ${syncable() ? "La synchronisation n'est pas activée dans ce navigateur : active-la dans l'onglet Journal, ou ouvre aussi l'application dans le navigateur où elle l'est." : "Elle partira depuis l'ordinateur."}`;
+  if (mbIs()) return here ? "Cette vidéo reste sur cet appareil" : "Cette vidéo est sur l'appareil où tu l'as enregistrée.";
   if (!syncOn()) return here ? "" : "Cette vidéo est sur l'appareil où tu l'as enregistrée. Active la synchronisation dans l'onglet Journal, sur tes deux appareils, pour la voir ici.";
   if (VS.up && VS.up.id === v.id) return `Envoi vers tes autres appareils : ${Math.round(VS.up.p * 100)} %. Garde l'application ouverte.`;
   if (VS.far && VS.far.has(v.id)) return here ? "Disponible sur tous tes appareils" : "";

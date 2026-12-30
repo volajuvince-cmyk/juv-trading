@@ -342,8 +342,8 @@ async function saveInfo(el) {
   const box = document.getElementById("phoneCard");
   if (!SERVED) {
     const le = DB.get("lastExport", 0), d = le ? Math.floor((Date.now() - le) / 86400000) : null, on = typeof syncOn === "function" && syncOn();
-    el.innerHTML = on ? `Synchronisation : ${syncLabel()}.` : `Tes données restent dans ce navigateur. ${d == null ? "<b style='color:var(--warn)'>Aucune sauvegarde exportée pour l'instant.</b>" : d > 7 ? `<b style='color:var(--warn)'>Dernière sauvegarde il y a ${d} jours.</b>` : `Dernière sauvegarde il y a ${d} jour${d > 1 ? "s" : ""}.`}`;
-    if (box && typeof syncCard === "function") { box.innerHTML = syncCard(); bindSync(box); }
+    el.innerHTML = mbIs() ? `Enregistré dans mon compte : <span id="mbState">${mbLabel()}</span>.` : on ? `Synchronisation : ${syncLabel()}.` : `Tes données restent dans ce navigateur. ${d == null ? "<b style='color:var(--warn)'>Aucune sauvegarde exportée pour l'instant.</b>" : d > 7 ? `<b style='color:var(--warn)'>Dernière sauvegarde il y a ${d} jours.</b>` : `Dernière sauvegarde il y a ${d} jour${d > 1 ? "s" : ""}.`}`;
+    if (box && mbIs()) { box.innerHTML = mbCard(); mbBind(box.firstElementChild); } else if (box && typeof syncCard === "function") { box.innerHTML = syncCard(); bindSync(box); }
     return;
   }
   try {

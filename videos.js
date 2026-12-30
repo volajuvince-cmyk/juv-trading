@@ -10,7 +10,7 @@ const vSize = (b) => (b > 1e9 ? `${fmtNum(b / 1e9, 1)} Go` : `${Math.max(1, Math
 /* ── navigateur ── */
 const VDB = (() => {
   let p = null;
-  const open = () => p || (p = new Promise((res, rej) => { const r = indexedDB.open("juvVideos", 1); r.onupgradeneeded = () => r.result.createObjectStore("v"); r.onsuccess = () => res(r.result); r.onerror = () => { p = null; rej(r.error); }; }));
+  const open = () => p || (p = new Promise((res, rej) => { const r = indexedDB.open("juvVideos" + NSDB, 1); r.onupgradeneeded = () => r.result.createObjectStore("v"); r.onsuccess = () => res(r.result); r.onerror = () => { p = null; rej(r.error); }; }));
   const tx = async (mode, fn) => { const db = await open(); return new Promise((res, rej) => { const t = db.transaction("v", mode), r = fn(t.objectStore("v")); t.oncomplete = () => res(r.result); t.onerror = t.onabort = () => rej(t.error); }); };
   return { put: (id, b) => tx("readwrite", (s) => s.put(b, id)), get: (id) => tx("readonly", (s) => s.get(id)), del: (id) => tx("readwrite", (s) => s.delete(id)) };
 })();

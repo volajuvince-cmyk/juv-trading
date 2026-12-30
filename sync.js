@@ -2,11 +2,11 @@
    La clé d'accès reste dans ce navigateur : elle n'est ni exportée, ni copiée dans les données, ni publiée. */
 "use strict";
 
-const SY = { key: "juvsync.cfg", metaKey: "juvsync.meta", busy: false, again: false, tm: null, last: 0, err: "", applying: false };
+const SY = { key: "juvsync.cfg", metaKey: NS === "juv." ? "juvsync.meta" : NS + "#dates", busy: false, again: false, tm: null, last: 0, err: "", applying: false };
 const SYNC_KEYS = ["trades", "tradesDel", "reviews", "monthReviews", "weeks", "prep", "events", "riskDays", "contracts", "valid", "checklist.v1", "checklists", "checklistsDel", "etudes", "etudesDel", "acad", "acadDel", "live", "zonePick", "prises", "regles", "train"];
 const syncCfg = () => { try { return JSON.parse(localStorage.getItem(SY.key)) || null; } catch (e) { return null; } };
 /* possible en ligne, et dans la version ordinateur ouverte sur ce PC. Pas par le Wi-Fi (adresse http sans protection) : la clé n'y serait pas à l'abri. */
-const syncable = () => !SERVED || ["localhost", "127.0.0.1"].includes(location.hostname);
+const syncable = () => !mbIs() && (!SERVED || ["localhost", "127.0.0.1"].includes(location.hostname));
 const syncOn = () => syncable() && !!syncCfg();
 const syncMeta = () => { try { return JSON.parse(localStorage.getItem(SY.metaKey)) || {}; } catch (e) { return {}; } };
 const syncLabel = () => (SY.err ? `<b style="color:var(--red2)">${esc(SY.err)}</b>` : SY.last ? `à jour, ${new Date(SY.last).toLocaleTimeString("fr-CA", { hour: "2-digit", minute: "2-digit" })}` : "en cours");
@@ -16,7 +16,7 @@ function syncTouch(k) {
   if (SY.applying || !SYNC_KEYS.includes(k)) return;
   const m = syncMeta(); m[k] = Date.now();
   try { localStorage.setItem(SY.metaKey, JSON.stringify(m)); } catch (e) { /* stockage plein */ }
-  if (syncOn()) { clearTimeout(SY.tm); SY.tm = setTimeout(syncNow, 4000); }
+  if (mbIs()) mbSoon(); else if (syncOn()) { clearTimeout(SY.tm); SY.tm = setTimeout(syncNow, 4000); }
 }
 /* Chrome et Edge ouverts sur le même ordinateur partagent le dossier du projet : chacun reprend ce que l'autre a noté.
    « valid » reste à chacun : l'Analyse le réécrit sans arrêt. */
@@ -112,6 +112,7 @@ function syncApplied() {
 /* captures du journal : un fichier chacune, dans le même dépôt privé */
 const imgOk = (id) => syncOn() && /^[\w-]{1,64}$/.test(id);
 async function syncImgPut(id, data) {
+  if (mbIs()) return mbImgPut(id, data);
   if (!imgOk(id)) return;
   const warn = () => toast("Capture gardée sur cet appareil, mais pas encore synchronisée.");
   try {
@@ -121,6 +122,7 @@ async function syncImgPut(id, data) {
   } catch (e) { warn(); }
 }
 async function syncImgGet(id) {
+  if (NS !== "juv.") return mbImgGet(id);
   if (!imgOk(id)) return null;
   try {
     const r = await gh(`/contents/captures/${id}.jpg`, { headers: { Accept: "application/vnd.github.raw+json" } });
@@ -173,9 +175,9 @@ document.addEventListener("juv:ready", () => {
     const pull = async () => { if ((await syncPull()) && syncOn()) { clearTimeout(SY.tm); SY.tm = setTimeout(syncNow, 1500); } };
     setInterval(pull, 20000); window.addEventListener("focus", pull); document.addEventListener("visibilitychange", () => { if (!document.hidden) pull(); });
   }
+  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
   if (!syncable()) return;
   syncNow();
   setInterval(() => { if (SERVED || !document.hidden) syncNow(); }, 5 * 60000);
   document.addEventListener("visibilitychange", () => { clearTimeout(SY.tm); syncNow(); });
-  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 });

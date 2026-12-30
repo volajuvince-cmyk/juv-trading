@@ -279,6 +279,7 @@ function render(pop) {
   }
 }
 function draw(pop) {
+  if (mbGate()) { mbDraw(document.getElementById("view")); return; }
   const id = current();
   const entering = id !== lastPage;
   lastPage = id;
@@ -286,6 +287,7 @@ function draw(pop) {
   const view = document.getElementById("view");
   view.classList.toggle("enter", entering);
   view.innerHTML = PAGES[id]();
+  { const k = view.querySelector(".page-head .kicker"); if (k && k.textContent.trim().toLowerCase() === TABS.find((t) => t.id === id).nom.toLowerCase()) k.remove(); } // le menu dit déjà où je suis
   // entrée en cascade : chaque carte arrive un peu après la précédente (seulement quand on change d'onglet)
   if (entering) view.querySelectorAll(".page-head, .card, .verdict").forEach((el, i) => el.style.setProperty("--i", Math.min(i, 14)));
   document.title = `${TABS.find((t) => t.id === id).nom} · Juv Trading`;
@@ -295,6 +297,7 @@ function draw(pop) {
   placeInd();
   if (id === "checklist") bindChecklist();
   if (BINDS[id]) BINDS[id](view);
+  mbSide(); mbWelcome(view, id);
   if (pop) { const el = view.querySelector(`.cl-item[data-id="${pop}"]`); if (el) { el.classList.add("pop"); el.focus({ preventScroll: true }); } }
 }
 // lueur rouge qui suit la souris sur les cartes
@@ -331,5 +334,6 @@ window.addEventListener("DOMContentLoaded", async () => {
   tickClock();
   setInterval(tickClock, 15000);
   render();
+  if (mbGate()) return; // rien d'autre ne démarre sans compte
   document.dispatchEvent(new Event("juv:ready"));
 });
