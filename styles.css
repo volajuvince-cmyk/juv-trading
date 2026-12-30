@@ -1144,3 +1144,4 @@ h1 { background: none; color: var(--txt); letter-spacing: -.025em; } h2 { font-s
 #rkCard { scroll-margin-top: 84px; } .risk .row2 { align-items: end; }
 /* attente de confirmation */
 #mb .mb-ad { margin: 8px 0; padding: 12px 14px; border: 1px solid var(--line2); border-radius: 12px; background: var(--bg2); color: #fff; font-weight: 700; overflow-wrap: anywhere; } #mb .mb-ol { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 8px; color: var(--txt2); font-size: 14px; line-height: 1.5; } #mb .mb-ol b { color: var(--txt); overflow-wrap: anywhere; }
+#mb .mb-ol .mb-k { display: inline; padding: 4px 0; min-height: 0; }
