@@ -45,6 +45,15 @@ service cloud.firestore {
       allow get: if chef() || membre();
       allow write: if chef();
     }
+    // qui est en ligne : chacun écrit sa propre fiche, seul le responsable voit celles des autres
+    match /presence/{u} {
+      allow get, delete: if chef() || moi(u);
+      allow list: if chef();
+      allow create, update: if ok() && moi(u) && request.resource.data.keys().hasOnly(['nom', 'mail', 'p', 'on', 'd', 'm', 'n', 's']) && request.resource.data.keys().hasAll(['nom', 'mail', 'p', 'on', 'd', 'm', 'n', 's'])
+        && request.resource.data.mail == request.auth.token.email && request.resource.data.nom is string && request.resource.data.nom.size() <= 80
+        && request.resource.data.p is string && request.resource.data.p.size() <= 120 && request.resource.data.d is string && request.resource.data.d.size() <= 20
+        && request.resource.data.m is string && request.resource.data.m.size() <= 600 && request.resource.data.on in [0, 1] && request.resource.data.n is int && request.resource.data.s == request.time;
+    }
     // le journal de chacun : personne d'autre, pas même le responsable depuis l'application
     match /donnees/{u}/{tiroir}/{cle} {
       allow read, delete: if moi(u) && tiroir in ['cles', 'images'];
@@ -115,6 +124,7 @@ async function mbOut() {
   if (NS !== "juv." && mbIs()) {
     await mbSync(); if ((MB.serr || mbPend().length) && !confirm("Tes dernières modifications ne sont pas encore dans ton compte. Te déconnecter quand même ? Elles seront perdues.")) return;
   }
+  if (PZ.on) await pzSend(false);
   mbForget(); MB.s = null; mbSave(); location.reload();
 }
 /* l'appareil peut être partagé : le journal du membre n'y reste pas. Ses vidéos y restent, car elles ne sont nulle part ailleurs. */
@@ -130,7 +140,7 @@ async function mbErase(pw) {
   Object.assign(MB.s, { id: j.idToken, ref: j.refreshToken, exp: Date.now() + 3500000 }); MB.off = true; clearTimeout(MB.tm);
   while (MB.sync) await new Promise((r) => setTimeout(r, 100));
   for (const t of ["cles", "images"]) for (const d of await mbAll("donnees", MB.s.uid, t)) await mbDel("donnees", MB.s.uid, t, d.name.split("/").pop());
-  await mbDel("demandes", MB.s.email).catch(() => {});
+  await mbDel("demandes", MB.s.email).catch(() => {}); await mbDel("presence", MB.s.uid).catch(() => {});
   await mbAuth("delete", { idToken: MB.s.id });
   mbForget(); indexedDB.deleteDatabase("juvVideos" + NSDB); MB.s = null; mbSave(); location.reload();
 }
@@ -236,7 +246,7 @@ function mbForm(chef) {
     <p class="mb-e" role="alert">${esc(MB.err)}</p>${MB.msg ? `<p class="mb-m" role="status">${esc(MB.msg)}</p>` : ""}
     <button class="btn red" type="submit" ${MB.busy ? "disabled" : ""}>${MB.busy ? "Un instant…" : up ? "Créer mon compte" : fg ? "Recevoir le lien" : "Me connecter"}</button>
     ${fg ? `<button type="button" class="mb-k" data-mbv="in">← Revenir à la connexion</button>` : ""}</form>
-    ${up && !chef ? `<details><summary>Où vont mes données ?</summary><p>Mon journal, mes règles et mes exercices sont enregistrés dans mon compte, chez Google (Firebase). Les autres personnes ne les voient pas. La personne responsable de l'application ne les voit pas dans l'application, mais elle peut techniquement y accéder. Je peux tout supprimer quand je veux.</p></details>` : ""}`;
+    ${up && !chef ? `<details><summary>Où vont mes données ?</summary><p>Mon journal, mes règles et mes exercices sont enregistrés dans mon compte, chez Google (Firebase). Les autres personnes ne les voient pas. La personne responsable de l'application ne les voit pas dans l'application, mais elle peut techniquement y accéder. Elle voit quand je suis en ligne, combien de temps je reste et la partie de l'application que j'utilise. Je peux tout supprimer quand je veux.</p></details>` : ""}`;
 }
 const mbWait = () => `<h2>Confirme ton adresse</h2><p>Un e-mail a été envoyé à <b>${esc(MB.s.email)}</b>. Ouvre-le et touche le lien, puis reviens ici. Regarde aussi dans les indésirables.</p><p class="mb-e" role="alert">${esc(MB.err)}</p>${MB.msg ? `<p class="mb-m" role="status">${esc(MB.msg)}</p>` : ""}
   <div class="actions"><button type="button" class="btn red" data-mba="again" ${MB.busy ? "disabled" : ""}>C'est fait</button><button type="button" class="btn" data-mba="mail">Renvoyer l'e-mail</button><button type="button" class="btn ghost" data-mba="out">Changer de compte</button></div>`;
@@ -262,7 +272,8 @@ function mbGateHtml() {
 function mbSide() {
   const el = document.getElementById("sideU"); if (!el) return;
   const s = MB.s && MB.s.role ? MB.s : null, n = s ? s.nom || s.email : ""; el.hidden = !s;
-  if (s) el.innerHTML = `<a href="#${s.role === "a" ? "etudes" : "journal"}"><i aria-hidden="true">${esc(n[0].toUpperCase())}</i><span><b>${esc(n)}</b><small>${s.role === "a" ? "Responsable" : s.ac ? "Académie ouverte" : "Membre"}</small></span></a>`;
+  if (s) el.innerHTML = `<a href="#${s.role === "a" ? "etudes" : "journal"}"><i aria-hidden="true">${esc(n[0].toUpperCase())}</i><span><b>${esc(n)}</b><small>${s.role === "a" ? (tbLive() ? `<em>${tbLive()} en ligne</em>` : "Responsable") : s.ac ? "Académie ouverte" : "Membre"}</small></span></a>`;
+  const a = el.querySelector("a"); if (a && s.role === "a") a.addEventListener("click", () => { AC.tab = "mb"; AC.id = ET.id = null; if (location.hash === "#etudes") render(); });
 }
 /* premiers pas d'une personne qui vient de s'inscrire : disparaît quand tout est fait, ou quand elle le masque */
 function mbWelcome(view, id) {
@@ -286,7 +297,7 @@ const mbLock = () => `<section class="card mb-q" id="mb"><h2>${MB.s.dem ? "Deman
 const mbEraseHtml = () => `<form class="fields mb-x" data-mbx><label class="field"><span>Supprimer mon compte : mon mot de passe</span><input type="password" name="pw" autocomplete="current-password" required></label><p class="mb-e" role="alert"></p><button class="btn danger" type="submit">Tout supprimer</button></form>`;
 /* carte du membre, dans le Journal */
 const mbCard = () => `<section class="card" id="mb" style="margin-bottom:16px"><div class="sec-head"><h2 style="margin:0">Mon compte</h2><span class="chip ${MB.s.ac ? "ok" : "dim"}">${MB.s.ac ? "Académie ouverte" : "Académie fermée"}</span></div>
-  <p>${MB.s.nom ? esc(MB.s.nom) + " · " : ""}${esc(MB.s.email)}</p><p class="note">Mon journal et mes captures me suivent sur mes appareils. Mes vidéos restent sur l'appareil où je les ai enregistrées.</p>
+  <p>${MB.s.nom ? esc(MB.s.nom) + " · " : ""}${esc(MB.s.email)}</p><p class="note">Mon journal et mes captures me suivent sur mes appareils. Mes vidéos restent sur l'appareil où je les ai enregistrées. La personne responsable voit quand je suis en ligne et la partie que j'utilise, pas ce que je note.</p>
   <div class="actions"><button type="button" class="btn" data-mba="sync">Enregistrer maintenant</button><button type="button" class="btn ghost" data-mba="out">Me déconnecter</button></div><details><summary>Supprimer mon compte et mes données</summary>${mbEraseHtml()}</details></section>`;
 /* carte du responsable, dans l'Académie */
 function mbBox() {
@@ -296,18 +307,16 @@ function mbBox() {
   if (!MB.s.ver) return `<section class="card mb-c" id="mb">${mbWait()}</section>`;
   if (!mbChef()) return `<section class="card mb-c" id="mb"><h2>Je suis responsable de l'application</h2><p>Copie ces règles de sécurité et colle-les dans Firebase (Firestore, onglet Règles), puis publie-les. Elles disent à Google que ce compte est le mien.</p><p class="mb-e" role="alert">${esc(MB.err)}</p>
     <div class="actions"><button type="button" class="btn red" data-mba="rules">Copier les règles</button><button type="button" class="btn" data-mba="again">C'est publié</button><button type="button" class="btn ghost" data-mba="out">Changer de compte</button></div></section>`;
-  const d = MB.far == null ? null : mbDiff(), c = d ? d.add.length + d.mod.length + d.del.length : 0, no = getAcad().filter((x) => acOn(x) && !acShare(x)), pl = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`, L = MB.list, Q = MB.dem || [];
-  return `<section class="card mb-c" id="mb"><div class="sec-head"><h2>Membres</h2><div class="actions"><button type="button" class="btn" data-mba="link">Copier le lien d'inscription</button><button type="button" class="btn ghost" data-mba="out">Me déconnecter</button></div></div>
+  const d = MB.far == null ? null : mbDiff(), c = d ? d.add.length + d.mod.length + d.del.length : 0, no = getAcad().filter((x) => acOn(x) && !acShare(x)), pl = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
+  return `<section class="card mb-c" id="mb"><h2>Ce que voient les membres</h2>
     <div class="mb-s"><p>${!d ? "Je regarde ce que les membres voient…" : c ? `<b>${pl(c, "changement")} pas encore envoyé${c > 1 ? "s" : ""}.</b> ${[d.add.length && `${d.add.length} à ajouter`, d.mod.length && `${d.mod.length} à corriger`, d.del.length && `${d.del.length} à retirer`].filter(Boolean).join(", ")}.` : d.n ? `Les membres voient la dernière version : ${pl(d.n, "élément")}.` : "<b>Les membres ne voient rien pour l'instant.</b>"}</p>${c ? `<button type="button" class="btn red" data-mba="send">Envoyer aux membres</button>` : ""}</div>
     ${no.length ? `<p class="mb-no"><b>Il manque un lien :</b> ${no.map((x) => `« ${esc(acName(x))} »`).join(", ")}. La vidéo est sur mon ordinateur, les membres ne peuvent pas la lire. J'ouvre l'élément pour voir quoi faire.</p>` : ""}<p class="mb-e" role="alert">${esc(MB.err)}</p>
     ${MB.old ? `<div class="mb-r"><p><b>Les règles de sécurité ont changé.</b> Copie-les, colle-les dans Firebase (Firestore, onglet Règles) à la place des anciennes, puis publie.</p><div class="actions"><button type="button" class="btn red" data-mba="rules">Copier les règles</button><button type="button" class="btn" data-mba="again">C'est publié</button></div></div>` : ""}
-    ${Q.length ? `<h3>Demandes</h3><ul class="mb-l">${Q.map((m) => `<li><span><b>${esc(m.nom || m.mail)}</b><small>${esc(m.mail)}</small></span><button type="button" class="btn red" data-mby="${esc(m.mail)}">Accepter</button><button type="button" class="btn ghost" data-mbz="${esc(m.mail)}">Refuser</button></li>`).join("")}</ul><h3>Membres de l'Académie</h3>` : ""}
-    ${!L ? `<p class="note">Je charge la liste…</p>` : L.length ? `<ul class="mb-l">${L.map((m) => `<li><span><b>${esc(m.nom || m.mail)}</b><small>${esc(m.mail)}</small></span><button type="button" class="btn" data-mbi="${esc(m.mail)}">Copier l'invitation</button><button type="button" class="btn ghost danger" data-mbr="${esc(m.mail)}">Retirer</button></li>`).join("")}</ul>` : `<p class="note">Personne n'a encore accès à l'Académie. J'accepte une demande, ou j'ajoute une adresse ici.</p>`}
-    <form class="mb-n" data-mbn novalidate><label class="field"><span>Prénom</span><input type="text" name="nom" maxlength="60" autocomplete="off"></label><label class="field"><span>Adresse e-mail</span><input type="email" name="mail" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="btn" type="submit">Ajouter</button></form></section>`;
+  </section>`;
 }
 function mbPaint() {
   const b = document.getElementById("mb"); if (!b) return;
-  const t = document.createElement("template"); t.innerHTML = mbGate() ? mbGateHtml() : mbIs() ? (location.hash === "#etudes" ? mbLock() : mbCard()) : mbBox(); const n = t.content.firstElementChild; if (!n) return; const p = b.querySelector("#mbPw"), q = n.querySelector("#mbPw"); if (p && q) q.value = p.value; b.replaceWith(n); mbBind(n);
+  const t = document.createElement("template"); t.innerHTML = mbGate() ? mbGateHtml() : mbIs() ? (location.hash === "#etudes" ? mbLock() : mbCard()) : AC.tab === "mb" && mbChef() ? tbBox() : mbBox(); const n = t.content.firstElementChild; if (!n) return; const p = b.querySelector("#mbPw"), q = n.querySelector("#mbPw"); if (p && q) q.value = p.value; b.replaceWith(n); mbBind(n);
 }
 async function mbCopy(txt, ok) { try { await navigator.clipboard.writeText(txt); toast(ok); } catch (e) { const d = document.createElement("dialog"); d.className = "et-z et-hp"; d.innerHTML = `<h2>Copie ce texte</h2><textarea rows="10" readonly></textarea><div class="actions"><button class="btn">Fermer</button></div>`; d.querySelector("textarea").value = txt; d.querySelector("button").addEventListener("click", () => d.close()); d.addEventListener("close", () => d.remove()); document.body.append(d); d.showModal(); d.querySelector("textarea").select(); } }
 const mbInvite = (m) => `Salut${m.nom ? " " + m.nom : ""}, ton accès à l'Académie de JUV TRADING est ouvert :\n${MB_APP}\n\nConnecte-toi avec cette adresse : ${m.mail}\nSi tu n'as pas encore de compte, touche « Inscription » avec la même adresse, puis confirme-la avec l'e-mail reçu.\n\nL'Académie est dans l'onglet Études.`;
@@ -315,7 +324,7 @@ const MB_LINK = `Voici JUV TRADING, pour tenir ton journal et t'entraîner avec 
 async function mbList() {
   const get = async (c) => (await mbAll(c)).map((d) => ({ mail: decodeURIComponent(d.name.split("/").pop()), ...mbRead(d) })).sort((a, b) => (a.at || 0) - (b.at || 0));
   try { MB.list = await get("membres"); MB.old = false; MB.dem = (await get("demandes").catch((e) => { if (e.code !== 403) throw e; MB.old = true; return []; })).filter((x) => !MB.list.some((m) => m.mail === x.mail)); MB.err = ""; } catch (e) { MB.list = MB.list || []; MB.err = e.message + "."; }
-  const t = document.querySelector('[data-act="ac"] em'); if (t) { t.textContent = (MB.dem || []).length || ""; t.hidden = !(MB.dem || []).length; }
+  const t = document.querySelector('[data-act="mb"] em'); if (t) { t.textContent = (MB.dem || []).length || ""; t.hidden = !(MB.dem || []).length; }
 }
 async function mbRun(fn) { if (MB.busy) return; MB.busy = true; MB.err = ""; MB.msg = ""; try { await fn(); } catch (e) { MB.err = e.message + "."; } MB.busy = false; mbPaint(); }
 const mbVerify = async () => { await mbAuth("sendOobCode", { requestType: "VERIFY_EMAIL", idToken: await mbTok() }); };
@@ -327,6 +336,7 @@ function mbBind(box) {
     ask: () => mbRun(async () => { await mbPut(["demandes", MB.s.email], { nom: (MB.s.nom || "").slice(0, 60), at: Date.now() }); MB.s.dem = true; mbSave(); }),
     ask2: () => mbRun(async () => { await mbCheck(); if (!MB.s.ac) throw new Error(MB.s.dem ? "Pas encore acceptée" : "Demande refusée. Tu peux en parler à la personne responsable"); }),
     sync: async () => { await mbSync(); toast(MB.serr ? MB.serr + "." : "Enregistré dans ton compte."); },
+    tb: () => mbRun(async () => { TB.old = false; await Promise.all([tbLoad(true), mbList()]); if (TB.old || MB.old) throw new Error("Google n'a pas encore les nouvelles règles. Attends une minute, puis réessaie"); }),
     rules: () => mbCopy(MB_RULES.replace("MON_UID", MB.s.uid), "Règles copiées."), send: () => mbRun(mbSend),
   };
   box.addEventListener("click", (ev) => {
@@ -336,6 +346,7 @@ function mbBind(box) {
     else if (d.mbv) { const i = box.querySelector('[name="email"]'); if (i) MB.mail = i.value; MB.view = d.mbv; MB.err = MB.msg = ""; mbPaint(); }
     else if (d.mbi) mbCopy(mbInvite(MB.list.find((m) => m.mail === d.mbi)), "Invitation copiée. Colle-la dans Telegram.");
     else if (d.mby || d.mbz) mbRun(async () => { const m = MB.dem.find((x) => x.mail === (d.mby || d.mbz)); if (d.mby) await mbPut(["membres", m.mail], { nom: m.nom || "", at: Date.now() }); await mbDel("demandes", m.mail); await mbList(); toast(d.mby ? "Accès ouvert. L'Académie s'affichera chez cette personne." : "Demande refusée."); });
+    else if (d.tbo) mbRun(async () => { const m = tbAll().find((x) => x.mail === d.tbo); await mbPut(["membres", m.mail], { nom: (m.nom || "").slice(0, 60), at: Date.now() }); await mbList(); toast("L'Académie est ouverte pour cette personne."); });
     else if (d.mbr) { const m = MB.list.find((x) => x.mail === d.mbr); if (confirm(`Retirer ${m.nom || m.mail} ? Cette personne ne verra plus l'Académie. Elle garde son compte et son journal.`)) mbRun(async () => { await mbDel("membres", m.mail); await mbList(); }); }
   });
   box.addEventListener("submit", (ev) => {
