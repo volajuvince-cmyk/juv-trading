@@ -201,13 +201,19 @@ const mbImgGet = async (id) => { try { const d = await mbGet("donnees", MB.s.uid
 /* ── l'Académie ── */
 /* ce que les membres reçoivent : jamais la référence à une vidéo de mes études, ni d'où vient l'exercice */
 const acShare = (x) => acOn(x) && (x.k === "exo" || !!acUrl(x.link) || (x.k === "live" && !!acUrl(x.rep)));
-const mbPack = () => JSON.stringify(getAcad().filter(acShare).sort((a, b) => a.at - b.at).map((x) => ({ id: x.id, at: x.at, k: x.k, th: x.th, titre: x.titre.trim(), txt: x.txt.trim(), link: acUrl(x.link), rep: acUrl(x.rep), date: x.date, h: x.h, min: x.min, sol: x.sol.trim(), but: x.but })));
+const mbPack0 = (no) => JSON.stringify(getAcad().filter(acShare).sort((a, b) => a.at - b.at).map((x) => ({ id: x.id, at: x.at, k: x.k, th: x.th, titre: x.titre.trim(), txt: x.txt.trim(), link: acUrl(x.link), rep: acUrl(x.rep), date: x.date, h: x.h, min: x.min, sol: x.sol.trim(), but: x.but, ...(acOkCov(x.cov) && !no.has(x.id) ? { cov: x.cov } : {}) })));
+/* la liste a une taille limite : si mes photos la dépassent, les plus anciennes qui ont déjà une affiche YouTube restent chez moi */
+function mbPack() {
+  const no = new Set(), L = getAcad().filter((x) => x.cov && acYtOf(x)).sort((a, b) => a.at - b.at); let v = mbPack0(no);
+  while (v.length > 850000 && L.length) { no.add(L.shift().id); v = mbPack0(no); }
+  return v;
+}
 async function mbAcad() {
   if (mbIs() && !MB.s.ac) { if (DB.get("acadM", []).length) DB.set("acadM", []); return; }
   const d = await mbGet("academie", "liste"), v = d ? mbRead(d).v : "[]";
   if (mbChef()) { MB.far = v; return; }
   let L = []; try { L = JSON.parse(v); } catch (e) { return; }
-  L = L.filter((x) => x && AC_K[x.k]).map((x) => ({ ...acNew(x.k), ...x, vid: "", on: true }));
+  L = L.filter((x) => x && AC_K[x.k]).map((x) => ({ ...acNew(x.k), ...x, vid: "", cov: acOkCov(x.cov), on: true }));
   if (JSON.stringify(L) !== JSON.stringify(DB.get("acadM", []))) { DB.set("acadM", L); if (location.hash === "#etudes" && AC.tab === "ac" && !ET.id && !TN.on) etRefresh(); }
 }
 /* différence entre ce que j'ai préparé et ce que les membres voient */
@@ -219,7 +225,7 @@ function mbDiff() {
 async function mbSend() {
   await mbAcad(); const d = mbDiff(), v = mbPack();
   if (d.del.length && !confirm(`Ces éléments vont disparaître chez les membres : ${d.del.map((x) => x.titre).join(", ")}. Continuer ?`)) return;
-  if (v.length > 900000) throw new Error("L'Académie contient trop de texte");
+  if (v.length > 900000) throw new Error("L'Académie est trop lourde. Retire quelques photos de couverture");
   await mbPut(["academie", "liste"], { v }); MB.far = v; toast(d.n ? "Envoyé aux membres." : "L'Académie des membres est vide.");
 }
 

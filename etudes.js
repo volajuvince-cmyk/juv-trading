@@ -89,9 +89,9 @@ async function etImport(file, etId) {
 
 /* ── liste ── */
 function etCard(e) {
-  const v = e.vids.find((x) => x.img), im = v ? v.img : e.imgs[0], s = summarize(etTr([e])), d = e.vids.reduce((a, x) => a + (x.dur || 0), 0), n = e.ok + e.ko;
+  const cv = e.vids.find((x) => x.cov), v = cv || e.vids.find((x) => x.img), im = cv ? cv.cov : v ? v.img : e.imgs[0], s = summarize(etTr([e])), d = e.vids.reduce((a, x) => a + (x.dur || 0), 0), n = e.ok + e.ko;
   const res = s.n ? `${etPl(s.n, "trade")} · ${etR0(s.totR)}` : n ? `${e.ok} sur ${n} réussis` : e.cat === "Amélioration" ? e.statut : e.note ? "Notes" : "À remplir";
-  return `<button type="button" class="card et-c" data-open="${esc(e.id)}"><span class="et-i" ${im ? `data-thumb="${esc(im)}"` : ""}>${e.vids.length ? `${svg("play")}<em>${d ? vTime(d) : "vidéo"}</em>` : im ? "" : `<i>${svg({ Backtest: "stats", Exercice: "check", Recherche: "analyse" }[e.cat] || "strat")}</i>`}</span>
+  return `<button type="button" class="card et-c" data-open="${esc(e.id)}"><span class="et-i" ${im ? `data-thumb="${esc(im)}"` : ""}>${e.vids.length ? `${cv ? "" : svg("play")}<em>${d ? vTime(d) : "vidéo"}</em>` : im ? "" : `<i>${svg({ Backtest: "stats", Exercice: "check", Recherche: "analyse" }[e.cat] || "strat")}</i>`}</span>
     <span class="et-x"><small>${esc(e.cat)}${e.marche ? " · " + esc(e.marche) : ""}</small><b>${esc(etName(e))}</b><span>${dateFr(e.date)} · ${esc(res)}</span></span></button>`;
 }
 function etIdees() {
@@ -184,9 +184,10 @@ async function etPlayers(box, only) {
   for (const p of box.querySelectorAll(only ? `[data-vid="${CSS.escape(only)}"]` : "[data-vid]")) {
     const id = p.dataset.vid, e = etGet(ET.id), v = e && e.vids.find((x) => x.id === id), url = await vidUrl(id);
     if (!p.isConnected || !v) return;
-    const inf = `<div class="et-pi"><span class="et-pt">${[v.dur && vTime(v.dur), v.size && vSize(v.size)].filter(Boolean).join(" · ")}</span>${url ? `<span data-vs="${esc(id)}" data-here="1"></span>` : ""}${url ? `<a class="lnk" href="${esc(url)}" download="${esc(etName(e).replace(/[\\/:*?"<>|]/g, " "))}.${esc(v.ext)}">Télécharger</a>` : ""}<button type="button" class="btn ghost" data-vdel="${esc(id)}">Retirer la vidéo</button></div>`;
-    if (!url) { p.innerHTML = `<p>${SERVED && !VX.list ? "Vidéo introuvable ici. Relance l'application sur ton ordinateur, puis réessaie." : ""}</p>${inf}`; const w = p.querySelector("p"); if (!w.textContent) { w.dataset.vs = id; w.dataset.here = "0"; vsShow(); } continue; }
-    p.innerHTML = `<video controls playsinline preload="metadata" src="${esc(url)}"></video>${inf}`; vsShow();
+    const inf = `<div class="et-pi"><span class="et-pt">${[v.dur && vTime(v.dur), v.size && vSize(v.size)].filter(Boolean).join(" · ")}</span>${url ? `<span data-vs="${esc(id)}" data-here="1"></span>` : ""}${url ? `<a class="lnk" href="${esc(url)}" download="${esc(etName(e).replace(/[\\/:*?"<>|]/g, " "))}.${esc(v.ext)}">Télécharger</a>` : ""}${v.cov ? `<span class="et-i et-cv" data-cv="${esc(v.cov)}" role="img" aria-label="Photo de couverture"></span>` : ""}<label class="btn">${v.cov ? "Changer la couverture" : "Mettre une photo de couverture"}<input type="file" accept="image/*" data-cfile="${esc(id)}" hidden></label>${v.cov ? `<button type="button" class="btn ghost" data-cdel="${esc(id)}">Retirer la couverture</button>` : ""}<button type="button" class="btn ghost" data-vdel="${esc(id)}">Retirer la vidéo</button></div>`;
+    const cv = () => { const c = p.querySelector("[data-cv]"); if (c) showThumb(c, c.dataset.cv); };
+    if (!url) { p.innerHTML = `<p>${SERVED && !VX.list ? "Vidéo introuvable ici. Relance l'application sur ton ordinateur, puis réessaie." : ""}</p>${inf}`; const w = p.querySelector("p"); if (!w.textContent) { w.dataset.vs = id; w.dataset.here = "0"; vsShow(); } cv(); continue; }
+    p.innerHTML = `<video controls playsinline preload="metadata" src="${esc(url)}"></video>${inf}`; cv(); vsShow();
     const el = p.querySelector("video");
     el.addEventListener("loadedmetadata", () => vidFix(el), { once: true });
     el.addEventListener("error", () => { if (el.isConnected) el.outerHTML = `<p>Ce navigateur ne sait pas lire cette vidéo. Télécharge-la pour la regarder.</p>`; });
@@ -197,10 +198,19 @@ function etSeek(m) {
   if (!v) { toast("Ouvre d'abord la vidéo sur cet appareil."); return; }
   v.currentTime = m.t; v.play().catch(() => {}); v.scrollIntoView({ block: "center", behavior: "smooth" });
 }
+/* photo de couverture d'une vidéo : à la place de l'image tirée de la vidéo. L'Académie la reprend si elle cite cette vidéo. */
+async function etCover(eid, vid, file) {
+  let id = null, data = null;
+  try { if (file) { data = await fileToImage(file, 1280, 0.85); id = uid(); await IMG.put(id, data); } } catch (e) { toast("Image non ajoutée. Choisis une photo JPG ou PNG."); return; }
+  let old = null; etUpd(eid, (e) => { const v = e.vids.find((q) => q.id === vid); if (v) { old = v.cov; if (id) v.cov = id; else delete v.cov; } });
+  if (old) await IMG.del(old).catch(() => {});
+  for (const x of acUses(vid)) if (!x.cov || x.covE) { const c = data ? await acSmall(data) : ""; acUpd(x.id, (y) => { y.cov = c; y.covE = !!c; }); }
+  toast(id ? "Couverture ajoutée." : "Couverture retirée."); etRefresh();
+}
 async function etDelete() {
   const e = etGet(ET.id); if (!e || !confirm(`Supprimer « ${etName(e)} »${e.vids.length ? " et sa vidéo" : ""} ?${e.vids.some((v) => acUses(v.id).length) ? " Cette vidéo est aussi dans l'Académie : elle n'y sera plus visible." : ""} Ce n'est pas réversible.`)) return;
   document.querySelectorAll("#et video").forEach((v) => { v.pause(); v.removeAttribute("src"); v.load(); });
-  let ok = true; for (const v of e.vids) { ok = (await vidDel(v.id)) && ok; if (v.img) await IMG.del(v.img).catch(() => {}); }
+  let ok = true; for (const v of e.vids) { ok = (await vidDel(v.id)) && ok; if (v.img) await IMG.del(v.img).catch(() => {}); if (v.cov) await IMG.del(v.cov).catch(() => {}); }
   for (const i of e.imgs) await IMG.del(i).catch(() => {});
   DB.set("etudesDel", [...DB.get("etudesDel", []), e.id].slice(-300)); DB.set("etudes", getEtudes().filter((x) => x.id !== e.id));
   ET.id = null; render(); window.scrollTo(0, 0); toast(ok ? "Étude supprimée." : "Étude supprimée, mais un fichier vidéo est resté dans donnees/etudes.", ok ? 2600 : 6000);
@@ -247,11 +257,12 @@ BINDS.etudes = (view) => {
     else if (d.mdel) { up((e) => { e.marks = e.marks.filter((m) => m.id !== d.mdel); }); etPaint("k"); }
     else if (d.big) { const s = await IMG.get(d.big); if (s) etZoom(s); }
     else if (d.idel) { if (!confirm("Retirer cette capture ?")) return; await IMG.del(d.idel).catch(() => {}); up((e) => { e.imgs = e.imgs.filter((i) => i !== d.idel); }); etRefresh(); }
+    else if (d.cdel) { if (confirm("Retirer cette photo de couverture ?")) await etCover(ET.id, d.cdel, null); }
     else if (d.vdel) {
       if (!confirm(`Retirer cette vidéo ? ${syncOn() ? "Elle disparaît de cette étude sur tous tes appareils." : "Le fichier sera effacé."}${acUses(d.vdel).length ? " Elle est aussi dans l'Académie : elle n'y sera plus visible." : ""} Ce n'est pas réversible.`)) return;
       const v = b.closest("[data-vid]").querySelector("video"); if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
       if (!(await vidDel(d.vdel))) { toast("Vidéo non effacée. Réessaie dans un instant."); etRefresh(); return; }
-      const x = etGet(ET.id).vids.find((q) => q.id === d.vdel); if (x && x.img) await IMG.del(x.img).catch(() => {});
+      const x = etGet(ET.id).vids.find((q) => q.id === d.vdel); if (x && x.img) await IMG.del(x.img).catch(() => {}); if (x && x.cov) await IMG.del(x.cov).catch(() => {});
       up((e) => { e.vids = e.vids.filter((q) => q.id !== d.vdel); e.marks = e.marks.filter((m) => m.v !== d.vdel); }); etRefresh();
     }
   });
@@ -263,6 +274,7 @@ BINDS.etudes = (view) => {
     else if (d.tf) ET.f[d.tf] = el.value;
     else if (d.e === "but") etPaint("t");
     else if ("vfile" in d) { if (el.files[0]) etImport(el.files[0], ET.id); el.value = ""; }
+    else if ("cfile" in d) { if (el.files[0]) await etCover(ET.id, d.cfile, el.files[0]); }
     else if ("ifile" in d) { const eid = ET.id; for (const f of [...el.files]) { try { const id = uid(); await IMG.put(id, await fileToImage(f)); etUpd(eid, (e) => e.imgs.push(id)); } catch (e) { toast("Image non ajoutée."); } } etRefresh(); }
   });
   // la dictée écrit dans la case sans prévenir : on enregistre dès que la case perd la main ou que la dictée avance

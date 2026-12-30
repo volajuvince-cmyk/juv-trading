@@ -21,6 +21,38 @@ function acUrl(s) {
   s = String(s || "").trim(); if (!s) return "";
   try { const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(s) ? s : "https://" + s); return u.protocol === "https:" && u.hostname.includes(".") && !u.username && !u.password ? u.href : ""; } catch (e) { return ""; }
 }
+/* ── photo de couverture ── la mienne d'abord, sinon l'affiche YouTube, sinon l'image de la vidéo. Petite : elle part avec la liste chez les membres. */
+const acOkCov = (s) => (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s || "") && s.length < 90000 ? s : "");
+function acSmall(src) {
+  return new Promise((res, rej) => {
+    const im = new Image(); im.onerror = () => rej(new Error("image illisible"));
+    im.onload = () => {
+      const c = document.createElement("canvas"), W = 640, H = 360, k = Math.max(W / im.width, H / im.height), w = im.width * k, h = im.height * k; c.width = W; c.height = H;
+      const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.fillStyle = "#08080a"; g.fillRect(0, 0, W, H); g.drawImage(im, (W - w) / 2, (H - h) / 2, w, h);
+      let q = 0.84, d = c.toDataURL("image/jpeg", q); while (d.length > 60000 && q > 0.3) d = c.toDataURL("image/jpeg", (q -= 0.08)); res(d);
+    };
+    im.src = src;
+  });
+}
+const acYtOf = (x) => acYt(acUrl(x.k === "live" ? x.rep || x.link : x.link));
+/* ce qu'il faut mettre sur la vignette : [attributs, y a-t-il une affiche ?] */
+function acPic(x) {
+  const c = acOkCov(x.cov), y = acYtOf(x), q = acVid(x.vid), im = q && (q.v.cov || q.v.img);
+  return c ? [`style="background-image:url('${c}')"`, true] : y ? [`data-yt="${esc(y)}"`, true] : im ? [`data-thumb="${esc(im)}"`, !!q.v.cov] : ["", false];
+}
+/* l'affiche en grand n'existe pas toujours chez YouTube : la petite existe toujours */
+function acPics(box) {
+  box.querySelectorAll("[data-thumb]").forEach((el) => showThumb(el, el.dataset.thumb));
+  box.querySelectorAll("[data-yt]").forEach((el) => {
+    const go = (L) => { if (!L.length) return; const u = `https://i.ytimg.com/vi/${el.dataset.yt}/${L[0]}.jpg`, im = new Image(); im.onload = () => (im.naturalWidth > 120 ? (el.style.backgroundImage = `url("${u}")`) : go(L.slice(1))); im.onerror = () => go(L.slice(1)); im.src = u; };
+    go(["maxresdefault", "mqdefault"]);
+  });
+}
+function acCovHtml(x) {
+  const [p, on] = acPic(x), mine = !!acOkCov(x.cov);
+  return `<span>Photo de couverture</span><div class="ac-cv"><div class="et-i" ${p}>${p ? "" : `<i>${svg(AC_K[x.k][2])}</i>`}</div><div><p>${mine ? (x.covE ? "La couverture de ma vidéo." : "Ma photo.") : acYtOf(x) ? "L'affiche YouTube, prise toute seule." : on ? "La couverture de ma vidéo." : x.k === "video" ? "Sans photo, je prends l'affiche YouTube dès qu'il y a un lien." : "Facultatif."} Format conseillé : 1280 × 720.</p>
+    <div class="actions"><label class="btn">${mine ? "Changer la photo" : "Choisir une photo"}<input type="file" accept="image/*" data-accov hidden></label>${mine && !x.covE ? `<button type="button" class="btn ghost" data-aca="cov0">Retirer</button>` : ""}</div></div></div>`;
+}
 /* la vidéo citée, avec l'étude d'où elle vient (je n'en montre que l'image et la durée) */
 const acVid = (id) => { if (!id) return null; for (const e of getEtudes()) { const v = (e.vids || []).find((x) => x.id === id); if (v) return { v, e }; } return null; };
 const acUses = (id) => getAcad().filter((x) => x.vid === id);
@@ -62,9 +94,9 @@ function acYt(u) {
 const acFrame = (u) => { const id = acYt(u); return id ? `<div class="ac-y"><iframe src="https://www.youtube-nocookie.com/embed/${id}?rel=0" title="Vidéo" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>` : ""; };
 const acTabs = () => `<div class="seg ac-t" role="group" aria-label="Partie">${[["me", "Mes études"], ["ac", "Académie"], ...(mbChef() ? [["mb", "Membres"]] : [])].map(([k, n]) => `<button type="button" data-act="${k}" class="${AC.tab === k ? "on" : ""}" aria-pressed="${AC.tab === k}">${n}${k === "mb" ? `<em ${(MB.dem || []).length ? "" : "hidden"}>${(MB.dem || []).length || ""}</em>` : ""}</button>`).join("")}</div>`;
 function acCard(x) {
-  const q = acVid(x.vid), im = q && q.v.img, s = x.k === "live" ? acLive(x) : "", mine = x.k === "exo" ? acMine(x) : null;
+  const q = acVid(x.vid), [im, cov] = acPic(x), s = x.k === "live" ? acLive(x) : "", mine = x.k === "exo" ? acMine(x) : null;
   const d = x.k === "live" ? (s === "on" ? "En direct maintenant" : s === "fin" ? (acUrl(x.rep) || q ? "Terminé · à revoir" : "Terminé") : acWhen(x)) : x.k === "video" ? (q ? (q.v.dur ? vTime(q.v.dur) : "Vidéo") : acUrl(x.link) ? "Lien" : "") : acScore(mine) || (mine ? "Commencé" : x.but ? `Objectif ${x.but}` : "");
-  return `<button type="button" class="card et-c" data-aco="${esc(x.id)}"><span class="et-i ac-i" ${im ? `data-thumb="${esc(im)}"` : ""}>${im ? svg("play") : `<i>${svg(AC_K[x.k][2])}</i>`}</span>
+  return `<button type="button" class="card et-c" data-aco="${esc(x.id)}"><span class="et-i ac-i" ${im}>${cov ? "" : im ? svg("play") : `<i>${svg(AC_K[x.k][2])}</i>`}</span>
     <span class="et-x"><small>${esc(x.th || "Thème à choisir")}</small><b>${esc(acName(x))}</b><span>${esc(d)}</span>${AC.mem ? "" : `<span class="chip ${acNoLink(x) ? "gold" : acOn(x) ? "ok" : "dim"}">${acNoLink(x) ? "Lien manquant" : acOn(x) ? "Prêt" : "Brouillon"}</span>`}</span></button>`;
 }
 function acList() {
@@ -117,7 +149,7 @@ function acEdit(x) {
   return `<div class="et-w"><div class="et-l"><section class="card"><div class="fields">
       ${F("Titre", t("titre", { video: "ex. Lire le Daily avant tout", live: "ex. Live du mardi, session de Londres", exo: "ex. Clôture ou mèche ?" }[x.k], 100))}
       <div class="field"><span>Thème</span><div class="seg wrap" role="group" aria-label="Thème">${AC_TH.map((h) => `<button type="button" data-acs="${esc(h)}" class="${x.th === h ? "on" : ""}" aria-pressed="${x.th === h}">${esc(h)}</button>`).join("")}</div></div>
-      ${body}${F(x.k === "exo" ? "Consigne" : "Description (facultatif)", a("txt", x.k === "exo" ? "Ce que le membre doit faire, étape par étape" : "Ce qu'on apprend ici", x.k === "exo" ? 6 : 4))}
+      ${body}<div class="field" id="acCov">${acCovHtml(x)}</div>${F(x.k === "exo" ? "Consigne" : "Description (facultatif)", a("txt", x.k === "exo" ? "Ce que le membre doit faire, étape par étape" : "Ce qu'on apprend ici", x.k === "exo" ? 6 : 4))}
       ${x.k === "exo" ? `${F("Correction (facultatif)", a("sol", "Le membre l'ouvre quand il a fini", 4))}<div class="ac-2">${F("Objectif (nombre)", `<input type="number" min="0" max="500" inputmode="numeric" data-ace="but" value="${x.but || ""}" placeholder="ex. 20">`)}</div>${F("Lien utile (facultatif)", u("link", "https://"))}` : ""}</div></section></div>
     <div class="et-l"><section class="card" id="acState" aria-live="polite">${acState(x)}</section>
       ${x.k !== "exo" ? `<section class="card" id="acPrev" ${acVid(x.vid) ? "" : "hidden"}>${acPrev(x)}</section>` : ""}</div></div>`;
@@ -143,11 +175,13 @@ async function acPlay(only) {
 }
 
 function acBind(box) {
-  const top = () => { render(); window.scrollTo(0, 0); }, empty = (x) => x && !["titre", "txt", "link", "vid", "rep", "date", "h", "sol", "th"].some((k) => String(x[k]).trim());
-  box.querySelectorAll("[data-thumb]").forEach((el) => showThumb(el, el.dataset.thumb)); acPlay(); mbOpen(box);
+  const top = () => { render(); window.scrollTo(0, 0); }, empty = (x) => x && !["titre", "txt", "link", "vid", "rep", "date", "h", "sol", "th", "cov"].some((k) => String(x[k]).trim());
+  const cov = (x) => { const c = box.querySelector("#acCov"); if (c && x) { c.innerHTML = acCovHtml(x); acPics(c); } };
+  acPics(box); acPlay(); mbOpen(box);
   const paint = (x) => { const s = box.querySelector("#acState"), v = box.querySelector("#acSee"); if (s) s.innerHTML = acState(x); if (v) v.hidden = !acOn(x) || acNoLink(x); };
   const A = {
     mem: () => { AC.mem = !AC.mem; AC.th = "Tout"; top(); },
+    cov0: () => { const y = acUpd(AC.id, (x) => { x.cov = ""; x.covE = false; }); cov(y); fromVid(y); const i = box.querySelector("[data-aca=back]"); if (i) i.focus({ preventScroll: true }); toast("Photo retirée."); },
     back: () => { if (empty(acGet(AC.id))) acDel(AC.id); AC.id = null; top(); },
     del: () => { const x = acGet(AC.id); if (!x || (!empty(x) && !confirm(`Retirer « ${acName(x)} » de l'Académie ?${x.vid ? " La vidéo reste dans tes études." : ""}`))) return; acDel(x.id); AC.id = null; top(); toast("Retiré de l'Académie."); },
     on: () => { paint(acUpd(AC.id, (x) => { x.on = !acOn(x); })); const b = box.querySelector('[data-aca="on"]'); if (b) b.focus({ preventScroll: true }); },
@@ -162,12 +196,19 @@ function acBind(box) {
     else if (d.acth) { AC.th = d.acth; etRefresh(); }
     else if (d.acs) { const x = acUpd(AC.id, (y) => { y.th = d.acs; }); b.parentElement.querySelectorAll("button").forEach((q) => { const on = q === b; q.classList.toggle("on", on); q.setAttribute("aria-pressed", on); }); paint(x); }
   });
+  /* la couverture de l'étude suit la vidéo choisie, sauf si j'ai mis une photo à moi */
+  const fromVid = async (x) => { if (x.cov && !x.covE) return; const q = acVid(x.vid), s = q && q.v.cov ? await IMG.get(q.v.cov).catch(() => null) : null, c = s ? await acSmall(s).catch(() => "") : ""; const y = acUpd(x.id, (z) => { z.cov = c; z.covE = !!c; }); if (AC.id === x.id) cov(y); };
+  box.addEventListener("change", async (ev) => {
+    if (!("accov" in ev.target.dataset) || !ev.target.files[0]) return; const id = AC.id;
+    try { const c = await acSmall(await fileToImage(ev.target.files[0], 1280, 0.92)), y = acUpd(id, (x) => { x.cov = c; x.covE = false; }); if (AC.id === id) cov(y); toast("Photo ajoutée."); } catch (e) { toast("Image non ajoutée. Choisis une photo JPG ou PNG."); }
+  });
   const save = (ev) => {
     const el = ev.target, k = el.dataset.ace; if (!k) return;
     const lim = { but: [0, 500, 0], min: [10, 600, 60] }[k];
     const x = acUpd(AC.id, (y) => { y[k] = lim ? Math.max(lim[0], Math.min(lim[1], Math.round(+el.value || lim[2]))) : el.value; }); if (!x) return;
     const w = box.querySelector(`[data-acu="${k}"]`); if (w) w.textContent = el.value.trim() && !acUrl(el.value) ? "Ce lien n'est pas valable. Il doit commencer par https://" : "";
-    if (k === "vid" && ev.type === "change") { const p = box.querySelector("#acPrev"); if (p) { p.innerHTML = acPrev(x); p.hidden = !acVid(x.vid); acPlay(); } }
+    if (k === "vid" && ev.type === "change") { const p = box.querySelector("#acPrev"); if (p) { p.innerHTML = acPrev(x); p.hidden = !acVid(x.vid); acPlay(); } fromVid(x); }
+    if ((k === "link" || k === "rep") && ev.type === "change") cov(x);
     paint(x);
   };
   box.addEventListener("input", save); box.addEventListener("change", save);
