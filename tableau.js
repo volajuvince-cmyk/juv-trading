@@ -4,7 +4,7 @@
 "use strict";
 
 const PZ = { t: 0, tm: null, on: false, day: {}, n: 1, ready: false, no: false, last: "", act: Date.now(), at: 0 };
-const PZ_BEAT = 120000, PZ_LIVE = 200000, PZ_IDLE = 15 * 60000, PZ_LONG = 120 * 60000; // un signe toutes les 2 min ; sans geste depuis 15 min, la personne n'est plus là
+const PZ_BEAT = 120000, PZ_LIVE = 200000, PZ_IDLE = 15 * 60000, PZ_LONG = 120 * 60000, PZ_RETRY = 5 * 60000; // un signe toutes les 2 min ; sans geste depuis 15 min, la personne n'est plus là
 /* ce que la personne fait, en quelques mots */
 function pzDoing() {
   if (typeof VX !== "undefined" && VX.rec) return "Filme son écran";
@@ -29,8 +29,10 @@ async function pzSend(on) {
   const keep = Object.keys(PZ.day).sort().slice(-14), m = JSON.stringify(Object.fromEntries(keep.map((k) => [k, Math.round(PZ.day[k] * 10) / 10])));
   const o = { nom: (MB.s.nom || "").slice(0, 80), mail: MB.s.email, p: PZ.last, on: on ? 1 : 0, d: matchMedia("(pointer: coarse)").matches ? "Téléphone" : "Ordinateur", m, n: PZ.n };
   try { await mbFs(`${mbRoot()}:commit`, { method: "POST", keepalive: true, body: JSON.stringify({ writes: [{ update: { name: mbName("presence", MB.s.uid), fields: mbFields(o) }, updateTransforms: [{ fieldPath: "s", setToServerValue: "REQUEST_TIME" }] }] }) }); }
-  catch (e) { if (e.code === 403) PZ.no = true; } // les règles ne le permettent pas encore : l'application marche sans
+  catch (e) { if (e.code === 403) pzWait(); }
 }
+/* les règles ne le permettent pas encore : l'application marche sans, et réessaie toute seule plus tard */
+function pzWait() { PZ.no = true; PZ.on = false; setTimeout(() => { PZ.no = false; if (!PZ.ready) pzStart(); else if (!document.hidden) pzSend(true); }, PZ_RETRY); }
 /* après un changement d'écran : un seul envoi, un peu plus tard */
 function pzSoon() {
   if (!mbIs() || !PZ.ready || PZ.no) return;
@@ -38,7 +40,7 @@ function pzSoon() {
 }
 async function pzStart() {
   if (!mbIs() || PZ.ready) return;
-  try { const d = await mbGet("presence", MB.s.uid), v = d && mbRead(d); if (v) { try { PZ.day = JSON.parse(v.m) || {}; } catch (e) { PZ.day = {}; } PZ.n = (v.n || 0) + 1; } } catch (e) { if (e.code === 403) { PZ.no = true; return; } }
+  try { const d = await mbGet("presence", MB.s.uid), v = d && mbRead(d); if (v) { try { PZ.day = JSON.parse(v.m) || {}; } catch (e) { PZ.day = {}; } PZ.n = (v.n || 0) + 1; } } catch (e) { if (e.code === 403) { pzWait(); return; } }
   PZ.ready = true; if (!document.hidden) pzSend(true);
   const act = () => { const n = Date.now(), back = n - PZ.act > PZ_IDLE; PZ.act = n; if (back && !PZ.on) pzSend(true); };
   ["pointerdown", "keydown", "wheel", "touchstart"].forEach((k) => document.addEventListener(k, act, { passive: true }));
@@ -90,7 +92,7 @@ function tbRow(x) {
   const on = tbOn(x), n = x.nom || x.mail, w = tbMin(x, 7), max = 60;
   const bars = x.ts ? `<span class="tb-w" role="img" aria-label="${w ? tbDur(w) : "Rien"} sur 7 jours">${[6, 5, 4, 3, 2, 1, 0].map((i) => { const v = +((x.m || {})[tbDay(i)] || 0); return `<i class="${v ? "on" : ""}" style="height:${v ? Math.round(5 + 19 * Math.min(1, v / max)) : 3}px" title="${dateFr(tbDay(i))} : ${v ? tbDur(v) : "rien"}"></i>`; }).join("")}</span><small>${w ? `${tbDur(w)} en 7 jours` : "Rien en 7 jours"}</small>` : "";
   return `<li class="${on ? "on" : ""}"><i class="tb-a" aria-hidden="true">${esc(n[0].toUpperCase())}</i>
-    <div class="tb-p"><b>${esc(n)}</b><span class="tb-d">${on ? `<em>En ligne</em> · ${esc(x.p || "")}` : x.ts ? `Dernière visite ${tbAgo(x.ts)}${x.p ? ` · ${esc(x.p)}` : ""}` : "Aucune visite notée pour l'instant"}</span><small>${esc(x.mail)}${x.d ? ` · ${esc(x.d)}` : ""}</small></div>
+    <div class="tb-p"><b>${esc(n)}</b><span class="tb-d">${on ? `<em>En ligne</em> · ${esc(x.p || "")}` : x.ts ? `Dernière visite ${tbAgo(x.ts)}${x.p ? ` · ${esc(x.p)}` : ""}` : TB.old ? "Présence inconnue : règles à publier dans Firebase" : "Pas encore de signal. Si cette personne est inscrite, elle doit fermer puis rouvrir l'application."}</span><small>${esc(x.mail)}${x.d ? ` · ${esc(x.d)}` : ""}</small></div>
     <div class="tb-t">${bars}</div>
     <div class="tb-b">${x.dem ? `<button type="button" class="btn red" data-mby="${esc(x.mail)}">Accepter</button><button type="button" class="btn ghost" data-mbz="${esc(x.mail)}">Refuser</button>` : x.ac ? `<span class="chip ok">Académie</span>${x.ts ? "" : `<button type="button" class="btn" data-mbi="${esc(x.mail)}">Copier l'invitation</button>`}<button type="button" class="btn ghost" data-mbr="${esc(x.mail)}">Retirer</button>` : `<button type="button" class="btn" data-tbo="${esc(x.mail)}">Ouvrir l'Académie</button>`}</div></li>`;
 }
