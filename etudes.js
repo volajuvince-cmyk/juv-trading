@@ -42,13 +42,33 @@ function etRecBegin(r) {
   ET.id = e.id; if (location.hash === "#etudes") render();
 }
 function etRecMark(r, t) { etUpd(r.etId, (e) => e.marks.push({ id: uid(), v: r.id, t, x: "" })); if (ET.id === r.etId) etPaint("k"); }
+const etVidIn = (r, o) => etUpd(r.etId, (x) => { const v = x.vids.find((q) => q.id === r.id) || (x.vids.push({ id: r.id, ext: r.ext, at: Date.now() }), x.vids[x.vids.length - 1]); Object.assign(v, o); });
 async function etRecDone(r, f) {
+  etVidIn(r, { dur: r.dur, size: f.size }); // tout de suite : la durée exacte et l'image demandent encore plusieurs secondes
   const m = await vidMeta(URL.createObjectURL(f.blob)), img = m.img ? uid() : null;
   if (img) await IMG.put(img, m.img).catch(() => {});
   let e = etGet(r.etId);
   if (!e) { e = etNew({ id: r.etId }); etPut(e); } // l'étude a disparu entre-temps : la vidéo ne se perd pas
-  etUpd(r.etId, (x) => { const v = x.vids.find((q) => q.id === r.id) || (x.vids.push({ id: r.id, ext: r.ext, at: Date.now() }), x.vids[x.vids.length - 1]); v.dur = m.dur || r.dur; v.size = f.size; v.img = img; });
+  etVidIn(r, { dur: m.dur || r.dur, size: f.size, img });
   toast(`Vidéo rangée : ${vTime(r.dur)}, ${vSize(f.size)}.`, 4000);
+}
+/* une vidéo entière dans le dossier, mais dont la fiche n'a ni taille ni durée (page fermée avant la fin du rangement) : je complète la fiche */
+async function etRepair() {
+  if (!SERVED || VX.rec || ET.fix || ET.imp) return;
+  const L = getEtudes().flatMap((e) => (e.vids || []).filter((v) => !v.size).map((v) => [e.id, v.id])); if (!L.length) return;
+  ET.fix = true; let n = 0;
+  try {
+    const a = await vidList(); if (!a || !L.some(([, id]) => a[id])) return;
+    await new Promise((s) => setTimeout(s, 9000)); // un fichier qui grossit encore est un enregistrement en cours ailleurs
+    const b = await vidList(); if (!b || VX.rec) return;
+    for (const [et, id] of L) {
+      if (!b[id] || a[id] !== b[id]) continue;
+      const m = await vidMeta(`/api/video/${id}`); if (VX.rec) return;
+      const img = m.img ? uid() : null; if (img) await IMG.put(img, m.img).catch(() => {});
+      etUpd(et, (e) => { const v = e.vids.find((q) => q.id === id); if (v && !v.size) { Object.assign(v, { size: b[id], dur: m.dur || 0, img }); n++; } });
+    }
+  } finally { ET.fix = false; }
+  if (n && !etBusy() && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "")) etRefresh();
 }
 async function etImport(file, etId) {
   if (ET.imp) return;
@@ -188,6 +208,7 @@ async function etDelete() {
 BINDS.etudes = (view) => {
   const box = view.querySelector("#et"), top = () => { render(); window.scrollTo(0, 0); }, up = (fn) => etUpd(ET.id, fn);
   tnBind(view); if (TN.on) return;
+  etRepair();
   box.addEventListener("click", (ev) => { const b = ev.target.closest("[data-act]"); if (b && b.dataset.act !== AC.tab) { AC.tab = b.dataset.act; AC.id = null; top(); } });
   if (AC.tab === "ac" && !ET.id) { acBind(box); return; }
   box.querySelectorAll("[data-thumb]").forEach((el) => showThumb(el, el.dataset.thumb));
