@@ -1,0 +1,162 @@
+/* Académie : vidéos, lives et exercices choisis un par un pour les membres, à part de « Mes études ».
+   Une vidéo de mes études est seulement citée ici : ses notes, ses captures, ses trades et ses moments marqués n'entrent jamais dans l'Académie. */
+"use strict";
+
+const AC = { tab: "me", id: null, th: "Tout", mem: false };
+const AC_TH = ["Biais journalier", "FVG", "Liquidité", "IFVG et breaker", "Gestion du risque", "Trade complet"];
+const AC_K = { video: ["Vidéo", "Vidéos", "play"], live: ["Live", "Lives", "mic"], exo: ["Exercice", "Exercices", "check"] };
+/* exercices déjà présents dans mes idées, proposés ici mais jamais ajoutés tout seuls : idée → thème */
+const AC_PRE = { i2: "FVG", i4: "FVG", i7: "IFVG et breaker", i9: "Gestion du risque" };
+
+const getAcad = () => DB.get("acad", []);
+const acGet = (id) => getAcad().find((x) => x.id === id) || null;
+function acPut(x) { x._t = Date.now(); return DB.set("acad", [...getAcad().filter((y) => y.id !== x.id), x]); }
+function acUpd(id, fn) { const x = acGet(id); if (!x) return null; fn(x); if (acMiss(x).length) x.on = false; acPut(x); return x; }
+function acDel(id) { DB.set("acadDel", [...DB.get("acadDel", []), id].slice(-300)); DB.set("acad", getAcad().filter((x) => x.id !== id)); }
+const acNew = (k, o = {}) => ({ id: uid(), at: Date.now(), k, th: "", titre: "", txt: "", link: "", vid: "", rep: "", date: "", h: "", min: 60, sol: "", but: 0, on: false, ...o });
+
+/* seulement une vraie adresse https, sans identifiant caché dedans */
+function acUrl(s) {
+  s = String(s || "").trim(); if (!s) return "";
+  try { const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(s) ? s : "https://" + s); return u.protocol === "https:" && u.hostname.includes(".") && !u.username && !u.password ? u.href : ""; } catch (e) { return ""; }
+}
+/* la vidéo citée, avec l'étude d'où elle vient (je n'en montre que l'image et la durée) */
+const acVid = (id) => { if (!id) return null; for (const e of getEtudes()) { const v = (e.vids || []).find((x) => x.id === id); if (v) return { v, e }; } return null; };
+const acUses = (id) => getAcad().filter((x) => x.vid === id);
+/* les heures d'un live s'écrivent à l'heure de Toronto */
+function acTime(x) {
+  if (!x.date || !x.h) return null;
+  const g = Date.parse(`${x.date}T${x.h}:00Z`); if (!isFinite(g)) return null;
+  const off = (t) => Date.parse(new Date(t).toLocaleString("sv-SE", { timeZone: TZ }).replace(" ", "T") + "Z") - t;
+  return g - off(g - off(g));
+}
+function acLive(x, now = Date.now()) { const t = acTime(x); return t == null ? "" : now < t ? "av" : now < t + (x.min || 60) * 60000 ? "on" : "fin"; }
+function acWhen(x) {
+  const t = acTime(x); if (t == null) return "Date à choisir";
+  const f = (tz) => new Date(t).toLocaleString("fr-CA", { ...(tz ? { timeZone: tz } : {}), weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).replace(/ 1 (?=\p{L})/u, " 1er "), a = f(TZ), b = f();
+  return a === b ? a : `${b}, heure d'ici (${new Date(t).toLocaleTimeString("fr-CA", { timeZone: TZ, hour: "2-digit", minute: "2-digit" })} à Toronto)`;
+}
+/* ce qui manque avant de pouvoir le montrer */
+function acMiss(x) {
+  const m = []; if (!x.titre.trim()) m.push("un titre"); if (!AC_TH.includes(x.th)) m.push("un thème");
+  if (x.k === "video" && !acVid(x.vid) && !acUrl(x.link)) m.push("une vidéo ou un lien");
+  if (x.k === "live") { if (acTime(x) == null) m.push("la date et l'heure"); if (!acUrl(x.link) && !acUrl(x.rep) && !acVid(x.vid)) m.push("le lien du live"); }
+  if (x.k === "exo" && !x.txt.trim()) m.push("la consigne");
+  return m;
+}
+const acOn = (x) => x.on && !acMiss(x).length;
+const acName = (x) => x.titre.trim() || `${AC_K[x.k][0]} sans titre`;
+const acSee = () => getAcad().filter((x) => !AC.mem || acOn(x));
+/* mon exercice à moi reste dans Mes études */
+const acMine = (x) => getEtudes().find((e) => e.idee === "a:" + x.id) || null;
+const acScore = (e) => { const n = e ? e.ok + e.ko : 0; return n ? `${e.ok} sur ${n} réussis` : ""; };
+
+/* ── liste ── */
+const acTabs = () => `<div class="seg ac-t" role="group" aria-label="Partie">${[["me", "Mes études"], ["ac", "Académie"]].map(([k, n]) => `<button type="button" data-act="${k}" class="${AC.tab === k ? "on" : ""}" aria-pressed="${AC.tab === k}">${n}</button>`).join("")}</div>`;
+function acCard(x) {
+  const q = acVid(x.vid), im = q && q.v.img, s = x.k === "live" ? acLive(x) : "", mine = x.k === "exo" ? acMine(x) : null;
+  const d = x.k === "live" ? (s === "on" ? "En direct maintenant" : s === "fin" ? (acUrl(x.rep) || q ? "Terminé · à revoir" : "Terminé") : acWhen(x)) : x.k === "video" ? (q ? (q.v.dur ? vTime(q.v.dur) : "Vidéo") : acUrl(x.link) ? "Lien" : "") : acScore(mine) || (mine ? "Commencé" : x.but ? `Objectif ${x.but}` : "");
+  return `<button type="button" class="card et-c" data-aco="${esc(x.id)}"><span class="et-i ac-i" ${im ? `data-thumb="${esc(im)}"` : ""}>${im ? svg("play") : `<i>${svg(AC_K[x.k][2])}</i>`}</span>
+    <span class="et-x"><small>${esc(x.th || "Thème à choisir")}</small><b>${esc(acName(x))}</b><span>${esc(d)}</span>${AC.mem ? "" : `<span class="chip ${acOn(x) ? "ok" : "dim"}">${acOn(x) ? "Prêt" : "Brouillon"}</span>`}</span></button>`;
+}
+function acList() {
+  const L = acSee(), F = L.filter((x) => AC.th === "Tout" || x.th === AC.th), i = (x) => { const n = AC_TH.indexOf(x.th); return n < 0 ? 99 : n; };
+  const by = { video: (a, b) => i(a) - i(b) || a.at - b.at, exo: (a, b) => i(a) - i(b) || a.at - b.at, live: (a, b) => { const A = acLive(a) === "fin", B = acLive(b) === "fin"; return A - B || (A ? -1 : 1) * ((acTime(a) || 0) - (acTime(b) || 0)); } };
+  const next = L.filter((x) => x.k === "live" && acOn(x) && ["av", "on"].includes(acLive(x))).sort((a, b) => acTime(a) - acTime(b))[0];
+  const have = new Set(getAcad().map((x) => x.src)), pre = AC.mem ? [] : ET_IDEES.filter((x) => AC_PRE[x[0]] && !have.has(x[0]));
+  const ths = AC_TH.filter((t) => L.some((x) => x.th === t));
+  return `${pageHead("Études", "Académie", "J'apprends avec les vidéos, les lives et les exercices.", `<button type="button" class="btn" data-aca="mem" aria-pressed="${AC.mem}">${AC.mem ? "Revenir à la gestion" : "Voir comme un membre"}</button>`)}${acTabs()}
+  ${AC.mem ? "" : `<section class="card ac-n"><div><h2>Ajouter à l'Académie</h2><p>Je choisis chaque élément moi-même. Rien ne vient tout seul de mes études, et tout commence en brouillon.</p></div>
+    <div class="actions">${Object.entries(AC_K).map(([k, n]) => `<button type="button" class="btn ${k === "video" ? "red" : ""}" data-acn="${k}">${n[0]}</button>`).join("")}</div><p class="note">Pour l'instant, cette page reste chez moi. Les membres la verront quand leurs accès existeront.</p></section>`}
+  ${next ? `<section class="card ac-v"><div><small>${acLive(next) === "on" ? "En direct maintenant" : "Prochain live"}</small><h2>${esc(acName(next))}</h2><p>${esc(acWhen(next))}</p></div><button type="button" class="btn ${acLive(next) === "on" ? "red" : ""}" data-aco="${esc(next.id)}">Voir le live</button></section>` : ""}
+  ${ths.length > 1 ? `<div class="st-by ac-f" role="group" aria-label="Thème">${["Tout", ...ths].map((t) => `<button type="button" data-acth="${esc(t)}" class="${AC.th === t ? "on" : ""}" aria-pressed="${AC.th === t}">${esc(t)}</button>`).join("")}</div>` : ""}
+  ${Object.entries(AC_K).map(([k, n]) => { const G = F.filter((x) => x.k === k).sort(by[k]); return G.length ? `<section class="et-s"><div class="sec-head"><h2>${n[1]}</h2></div><div class="et-g">${G.map(acCard).join("")}</div></section>` : ""; }).join("")}
+  ${F.length ? "" : `<section class="card empty ac-0"><h2>${AC.mem ? "Rien à montrer pour l'instant" : "L'Académie est vide"}</h2><p>${AC.mem ? "Un membre voit seulement ce qui est marqué « Prêt »." : "Commence par une vidéo de tes études, ou par un exercice proposé plus bas."}</p></section>`}
+  ${pre.length ? `<section class="et-s"><div class="sec-head"><h2>Exercices proposés</h2></div><div class="et-g">${pre.map((x) => `<article class="card et-d"><small>${esc(AC_PRE[x[0]])} · objectif ${x[4]}</small><h3>${esc(x[2])}</h3><p>${esc(x[3])}</p><button type="button" class="btn" data-acp="${x[0]}">Ajouter en brouillon</button></article>`).join("")}</div></section>` : ""}`;
+}
+
+/* ── un élément, comme un membre le voit ── */
+const acOut = (u, t, red) => `<a class="btn ${red ? "red" : ""}" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${t}</a>`;
+function acMedia(x) {
+  const q = acVid(x.vid), u = acUrl(x.link), r = acUrl(x.rep), s = x.k === "live" ? acLive(x) : "";
+  if (x.k === "live" && s !== "fin") return `<p class="ac-w">${esc(acWhen(x))}</p>${u ? `<div class="actions">${acOut(u, s === "on" ? "Rejoindre le live" : "Ouvrir le lien du live", s === "on")}</div>` : ""}`;
+  const v = q ? `<div class="et-p" data-acv="${esc(q.v.id)}"><p>Je cherche la vidéo…</p></div>` : "", l = x.k === "live" ? r : u;
+  return `${x.k === "live" ? `<p class="ac-w">Terminé, ${esc(acWhen(x))}</p>` : ""}${v}${l ? `<div class="actions">${acOut(l, x.k === "live" ? "Revoir le live" : x.k === "exo" ? "Ouvrir le lien" : "Regarder la vidéo", !q && x.k !== "exo")}</div>` : ""}${x.k === "live" && !q && !r ? `<p class="note">La rediffusion n'est pas disponible.</p>` : ""}`;
+}
+function acShow(x) {
+  const m = x.k === "exo" ? acMine(x) : null;
+  return `<section class="card ac-s"><small>${AC_K[x.k][0]} · ${esc(x.th)}</small><h1>${esc(acName(x))}</h1>${acMedia(x)}${x.txt.trim() ? `<p class="ac-x">${esc(x.txt.trim())}</p>` : ""}
+    ${x.k === "exo" ? `<div class="actions"><button type="button" class="btn red" data-aca="exo">${m ? "Reprendre mon exercice" : "Faire cet exercice"}</button></div><p class="note">${acScore(m) ? `Mon score : ${acScore(m)}. ` : ""}Mon travail reste dans « Mes études ».</p>${x.sol.trim() ? `<details><summary>Voir la correction</summary><p class="ac-x">${esc(x.sol.trim())}</p></details>` : ""}` : ""}</section>`;
+}
+
+/* ── le même, côté gestion ── */
+function acState(x) {
+  const m = acMiss(x), on = acOn(x);
+  return `<h2>${on ? "Prêt pour les membres" : "Brouillon"}</h2><p>${on ? "Il apparaît quand je regarde l'Académie comme un membre." : m.length ? `Il manque ${m.length > 1 ? m.slice(0, -1).join(", ") + " et " + m[m.length - 1] : m[0]}.` : "Tout est rempli. Je décide quand il est prêt."}</p>
+    <div class="actions"><button type="button" class="btn ${on ? "" : "red"}" data-aca="on" ${m.length ? "disabled" : ""}>${on ? "Remettre en brouillon" : "Marquer comme prêt"}</button></div>`;
+}
+function acEdit(x) {
+  const F = (n, h, c = "") => `<label class="field ${c}"><span>${n}</span>${h}</label>`, t = (k, ph, max) => `<input type="text" data-ace="${k}" maxlength="${max}" value="${esc(x[k])}" placeholder="${esc(ph)}">`, a = (k, ph, r) => `<textarea data-ace="${k}" rows="${r}" maxlength="4000" placeholder="${esc(ph)}">${esc(x[k])}</textarea>`;
+  const u = (k, ph) => `<input type="text" inputmode="url" autocapitalize="off" spellcheck="false" data-ace="${k}" maxlength="500" value="${esc(x[k])}" placeholder="${ph}"><em class="ac-e" data-acu="${k}">${x[k].trim() && !acUrl(x[k]) ? "Ce lien n'est pas valable. Il doit commencer par https://" : ""}</em>`;
+  const V = getEtudes().flatMap((e) => (e.vids || []).filter((v) => v.size).map((v, i) => [v.id, v.at || e.at, `${dateFr(e.date)} · ${etName(e)}${e.marche ? " · " + e.marche : ""}${v.dur ? " · " + vTime(v.dur) : ""}${i ? ` (${i + 1})` : ""}`])).sort((p, q) => q[1] - p[1]);
+  const pick = (n) => F(n, `<select data-ace="vid"><option value="">Aucune</option>${x.vid && !acVid(x.vid) ? `<option value="${esc(x.vid)}" selected>Vidéo supprimée de mes études</option>` : ""}${V.map((v) => `<option value="${esc(v[0])}" ${x.vid === v[0] ? "selected" : ""}>${esc(v[2])}</option>`).join("")}</select>`);
+  const body = x.k === "video" ? pick("Une vidéo de mes études") + F("Ou un lien (YouTube, Telegram…)", u("link", "https://"))
+    : x.k === "live" ? `<div class="ac-2">${F("Date", `<input type="date" data-ace="date" value="${esc(x.date)}">`)}${F("Heure de Toronto", `<input type="time" data-ace="h" value="${esc(x.h)}">`)}${F("Durée (minutes)", `<input type="number" min="10" max="600" inputmode="numeric" data-ace="min" value="${x.min || ""}">`)}</div>${F("Lien du live", u("link", "https://"))}${F("Lien de la rediffusion, après le live", u("rep", "https://"))}${pick("Ou une vidéo de mes études, pour revoir le live")}`
+    : "";
+  return `<div class="et-w"><div class="et-l"><section class="card"><div class="fields">
+      ${F("Titre", t("titre", { video: "ex. Lire le Daily avant tout", live: "ex. Live du mardi, session de Londres", exo: "ex. Clôture ou mèche ?" }[x.k], 100))}
+      <div class="field"><span>Thème</span><div class="seg wrap" role="group" aria-label="Thème">${AC_TH.map((h) => `<button type="button" data-acs="${esc(h)}" class="${x.th === h ? "on" : ""}" aria-pressed="${x.th === h}">${esc(h)}</button>`).join("")}</div></div>
+      ${body}${F(x.k === "exo" ? "Consigne" : "Description (facultatif)", a("txt", x.k === "exo" ? "Ce que le membre doit faire, étape par étape" : "Ce qu'on apprend ici", x.k === "exo" ? 6 : 4))}
+      ${x.k === "exo" ? `${F("Correction (facultatif)", a("sol", "Le membre l'ouvre quand il a fini", 4))}<div class="ac-2">${F("Objectif (nombre)", `<input type="number" min="0" max="500" inputmode="numeric" data-ace="but" value="${x.but || ""}" placeholder="ex. 20">`)}</div>${F("Lien utile (facultatif)", u("link", "https://"))}` : ""}</div></section></div>
+    <div class="et-l"><section class="card" id="acState" aria-live="polite">${acState(x)}</section>
+      ${x.k !== "exo" ? `<section class="card" id="acPrev" ${acVid(x.vid) ? "" : "hidden"}>${acPrev(x)}</section>` : ""}</div></div>`;
+}
+const acPrev = (x) => { const q = acVid(x.vid); return q ? `<h2>La vidéo choisie</h2><div class="et-p" data-acv="${esc(q.v.id)}"><p>Je cherche la vidéo…</p></div><p class="note">Seule la vidéo est montrée. Mes notes, captures et trades de cette étude restent privés. Regarde-la en entier avant de la marquer comme prête : ce que tu montres et dis à l'écran sera visible.</p>` : ""; };
+function acPage() {
+  const x = AC.id && acGet(AC.id); if (!x || (AC.mem && !acOn(x))) { AC.id = null; return acList(); }
+  return `<div class="et-top"><button type="button" class="btn ghost" data-aca="back">← Académie</button>${AC.mem ? `<button type="button" class="btn ghost" data-aca="mem">Modifier</button>` : `<div class="actions"><button type="button" class="btn" data-aca="mem" id="acSee" ${acOn(x) ? "" : "hidden"}>Aperçu</button><button type="button" class="btn ghost danger" data-aca="del">Retirer</button></div>`}</div>${AC.mem ? acShow(x) : acEdit(x)}`;
+}
+
+/* ── lecteur : la vidéo seule ── */
+async function acPlay(only) {
+  if (syncOn()) vsFar(60000).then(vsShow, () => vsShow());
+  for (const p of document.querySelectorAll(only ? `#et [data-acv="${CSS.escape(only)}"]` : "#et [data-acv]")) {
+    const id = p.dataset.acv, url = await vidUrl(id); if (!p.isConnected) return;
+    if (!url) { p.innerHTML = `<p data-vs="${esc(id)}" data-here="0">Vidéo introuvable sur cet appareil.</p>`; vsShow(); continue; }
+    p.innerHTML = `<video controls playsinline preload="metadata" src="${esc(url)}"></video>`;
+    const el = p.querySelector("video");
+    el.addEventListener("loadedmetadata", () => vidFix(el), { once: true });
+    el.addEventListener("error", () => { if (el.isConnected) el.outerHTML = `<p>Ce navigateur ne sait pas lire cette vidéo.</p>`; });
+  }
+}
+
+function acBind(box) {
+  const top = () => { render(); window.scrollTo(0, 0); }, empty = (x) => x && !["titre", "txt", "link", "vid", "rep", "date", "h", "sol", "th"].some((k) => String(x[k]).trim());
+  box.querySelectorAll("[data-thumb]").forEach((el) => showThumb(el, el.dataset.thumb)); acPlay();
+  const paint = (x) => { const s = box.querySelector("#acState"), v = box.querySelector("#acSee"); if (s) s.innerHTML = acState(x); if (v) v.hidden = !acOn(x); };
+  const A = {
+    mem: () => { AC.mem = !AC.mem; AC.th = "Tout"; top(); },
+    back: () => { if (empty(acGet(AC.id))) acDel(AC.id); AC.id = null; top(); },
+    del: () => { const x = acGet(AC.id); if (!x || (!empty(x) && !confirm(`Retirer « ${acName(x)} » de l'Académie ?${x.vid ? " La vidéo reste dans tes études." : ""}`))) return; acDel(x.id); AC.id = null; top(); toast("Retiré de l'Académie."); },
+    on: () => { paint(acUpd(AC.id, (x) => { x.on = !acOn(x); })); const b = box.querySelector('[data-aca="on"]'); if (b) b.focus({ preventScroll: true }); },
+    exo: () => { const x = acGet(AC.id); let e = acMine(x); if (!e) { e = etNew({ idee: "a:" + x.id, cat: "Exercice", titre: x.titre, note: x.txt.trim() + "\n\n", but: x.but }); etPut(e); } ET.id = e.id; AC.tab = "me"; top(); },
+  };
+  box.addEventListener("click", (ev) => {
+    const b = ev.target.closest("button"); if (!b || b.disabled) return; const d = b.dataset;
+    if (d.aca) A[d.aca]();
+    else if (d.aco) { AC.id = d.aco; top(); }
+    else if (d.acn) { const x = acNew(d.acn); acPut(x); AC.id = x.id; top(); }
+    else if (d.acp) { const i = ET_IDEES.find((x) => x[0] === d.acp), x = acNew("exo", { src: i[0], th: AC_PRE[i[0]], titre: i[2], txt: i[3], but: i[4] }); acPut(x); AC.id = x.id; top(); }
+    else if (d.acth) { AC.th = d.acth; etRefresh(); }
+    else if (d.acs) { const x = acUpd(AC.id, (y) => { y.th = d.acs; }); b.parentElement.querySelectorAll("button").forEach((q) => { const on = q === b; q.classList.toggle("on", on); q.setAttribute("aria-pressed", on); }); paint(x); }
+  });
+  const save = (ev) => {
+    const el = ev.target, k = el.dataset.ace; if (!k) return;
+    const lim = { but: [0, 500, 0], min: [10, 600, 60] }[k];
+    const x = acUpd(AC.id, (y) => { y[k] = lim ? Math.max(lim[0], Math.min(lim[1], Math.round(+el.value || lim[2]))) : el.value; }); if (!x) return;
+    const w = box.querySelector(`[data-acu="${k}"]`); if (w) w.textContent = el.value.trim() && !acUrl(el.value) ? "Ce lien n'est pas valable. Il doit commencer par https://" : "";
+    if (k === "vid" && ev.type === "change") { const p = box.querySelector("#acPrev"); if (p) { p.innerHTML = acPrev(x); p.hidden = !acVid(x.vid); acPlay(); } }
+    paint(x);
+  };
+  box.addEventListener("input", save); box.addEventListener("change", save);
+}

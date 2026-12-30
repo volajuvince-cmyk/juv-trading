@@ -107,7 +107,7 @@ async function vsDown(v) {
     VX.urls[v.id] = URL.createObjectURL(blob);
   } catch (e) { toast("Vidéo non téléchargée : " + (/fetch/i.test(e.message) ? "pas de connexion" : e.message) + ".", 6000); }
   VS.down = null;
-  const p = document.querySelector(`#et [data-vid="${CSS.escape(v.id)}"]`); if (p) etPlayers(document.getElementById("et"), v.id);
+  const p = document.querySelector(`#et [data-vid="${CSS.escape(v.id)}"]`); if (p) etPlayers(document.getElementById("et"), v.id); acPlay(v.id);
 }
 async function vsFarDel(id) {
   const q = new Set(vsLoc.get("del", [])); q.add(id); vsLoc.set("del", [...q]);

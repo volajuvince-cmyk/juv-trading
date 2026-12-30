@@ -87,7 +87,7 @@ function etGroups(tr) {
 function etList() {
   const L = getEtudes().sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at), tr = etTr(L), s = summarize(tr), wk = mondayOf(isoToday()), F = L.filter((e) => ET.cat === "Tout" || e.cat === ET.cat), show = ET.all ? F : F.slice(0, 12), I2 = etIdees(), ids = ET.more ? I2 : I2.slice(0, 3);
   const G = etGroups(tr), cur = G.find((g) => g[0] === ET.by) || G[0], dur = L.flatMap((e) => e.vids).reduce((a, v) => a + (v.dur || 0), 0), can = recCan();
-  return `${pageHead("Études", "Mon labo", "Je m'entraîne, je mesure, je m'améliore.", `<button class="btn" data-a="new">Nouvelle étude</button>`)}
+  return `${pageHead("Études", "Mon labo", "Je m'entraîne, je mesure, je m'améliore.", `<button class="btn" data-a="new">Nouvelle étude</button>`)}${acTabs()}
   ${tnCard()}
   <section class="card et-h"><div><h2>${can ? "Filmer mon écran" : "Ajouter une vidéo"}</h2><p>${can ? "Lance l'enregistrement, choisis la fenêtre TradingView, puis fais ton backtest en parlant. La vidéo se range ici toute seule." : "Ajoute une vidéo de backtest ou d'exercice. Pour filmer ton écran, ouvre l'application sur ton ordinateur avec Chrome ou Edge."}</p>
       <div class="actions">${can ? `<button class="btn red" data-a="rec" ${VX.rec ? "disabled" : ""}>${VX.rec ? "Enregistrement en cours" : "Enregistrer mon écran"}</button>` : ""}<label class="btn">Ajouter une vidéo<input type="file" accept="video/*,.mkv" data-vfile hidden></label></div>
@@ -155,7 +155,7 @@ function etOne(e) {
       <label class="field"><span>Objectif (nombre)</span><input type="number" min="0" max="500" inputmode="numeric" data-e="but" value="${e.but || ""}" placeholder="ex. 30"></label></div></section>
   </div></div>`;
 }
-PAGES.etudes = () => { if (TN.on) return `<div id="et">${tnPage()}</div>`; const e = ET.id && etGet(ET.id); if (!e) ET.id = null; return `<div id="et">${e ? etOne(e) : etList()}</div>`; };
+PAGES.etudes = () => { if (TN.on) return `<div id="et">${tnPage()}</div>`; const e = ET.id && etGet(ET.id); if (!e) ET.id = null; return `<div id="et">${e ? etOne(e) : AC.tab === "ac" ? acPage() : etList()}</div>`; };
 
 /* ── vidéos de l'étude ouverte ── */
 async function etPlayers(box, only) {
@@ -177,7 +177,7 @@ function etSeek(m) {
   v.currentTime = m.t; v.play().catch(() => {}); v.scrollIntoView({ block: "center", behavior: "smooth" });
 }
 async function etDelete() {
-  const e = etGet(ET.id); if (!e || !confirm(`Supprimer « ${etName(e)} »${e.vids.length ? " et sa vidéo" : ""} ? Ce n'est pas réversible.`)) return;
+  const e = etGet(ET.id); if (!e || !confirm(`Supprimer « ${etName(e)} »${e.vids.length ? " et sa vidéo" : ""} ?${e.vids.some((v) => acUses(v.id).length) ? " Cette vidéo est aussi dans l'Académie : elle n'y sera plus visible." : ""} Ce n'est pas réversible.`)) return;
   document.querySelectorAll("#et video").forEach((v) => { v.pause(); v.removeAttribute("src"); v.load(); });
   let ok = true; for (const v of e.vids) { ok = (await vidDel(v.id)) && ok; if (v.img) await IMG.del(v.img).catch(() => {}); }
   for (const i of e.imgs) await IMG.del(i).catch(() => {});
@@ -188,13 +188,15 @@ async function etDelete() {
 BINDS.etudes = (view) => {
   const box = view.querySelector("#et"), top = () => { render(); window.scrollTo(0, 0); }, up = (fn) => etUpd(ET.id, fn);
   tnBind(view); if (TN.on) return;
+  box.addEventListener("click", (ev) => { const b = ev.target.closest("[data-act]"); if (b && b.dataset.act !== AC.tab) { AC.tab = b.dataset.act; AC.id = null; top(); } });
+  if (AC.tab === "ac" && !ET.id) { acBind(box); return; }
   box.querySelectorAll("[data-thumb]").forEach((el) => showThumb(el, el.dataset.thumb));
   etPlayers(box);
   if (ET.imp) box.querySelectorAll("[data-imp]").forEach((b) => { b.hidden = false; b.textContent = `Ajout de la vidéo : ${Math.round(ET.imp.p * 100)} %`; });
   const A = {
     new: () => { const e = etNew({ cat: ET.cat === "Tout" ? "Backtest" : ET.cat }); etPut(e); ET.id = e.id; top(); },
     rec: () => recStart(ET.id, ET.voix), more: () => { ET.more = !ET.more; etRefresh(); }, all: () => { ET.all = true; etRefresh(); },
-    back: () => { if (REC) REC.stop(); ET.id = null; top(); }, del: etDelete,
+    back: () => { if (REC) REC.stop(); ET.id = null; AC.tab = "me"; top(); }, del: etDelete,
     dict: (b) => toggleDict(box.querySelector('[data-e="note"]'), box.querySelector("#etDict"), b),
     undo: () => { up((e) => { if (e.last === "ko" && e.ko) e.ko--; else if (e.ok) e.ok--; else if (e.ko) e.ko--; e.last = ""; }); etPaint("t"); },
     mark: () => {
@@ -223,7 +225,7 @@ BINDS.etudes = (view) => {
     else if (d.big) { const s = await IMG.get(d.big); if (s) etZoom(s); }
     else if (d.idel) { if (!confirm("Retirer cette capture ?")) return; await IMG.del(d.idel).catch(() => {}); up((e) => { e.imgs = e.imgs.filter((i) => i !== d.idel); }); etRefresh(); }
     else if (d.vdel) {
-      if (!confirm(`Retirer cette vidéo ? ${syncOn() ? "Elle disparaît de cette étude sur tous tes appareils." : "Le fichier sera effacé."} Ce n'est pas réversible.`)) return;
+      if (!confirm(`Retirer cette vidéo ? ${syncOn() ? "Elle disparaît de cette étude sur tous tes appareils." : "Le fichier sera effacé."}${acUses(d.vdel).length ? " Elle est aussi dans l'Académie : elle n'y sera plus visible." : ""} Ce n'est pas réversible.`)) return;
       const v = b.closest("[data-vid]").querySelector("video"); if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
       if (!(await vidDel(d.vdel))) { toast("Vidéo non effacée. Réessaie dans un instant."); etRefresh(); return; }
       const x = etGet(ET.id).vids.find((q) => q.id === d.vdel); if (x && x.img) await IMG.del(x.img).catch(() => {});
