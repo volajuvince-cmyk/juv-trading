@@ -88,6 +88,7 @@ function etList() {
   const L = getEtudes().sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at), tr = etTr(L), s = summarize(tr), wk = mondayOf(isoToday()), F = L.filter((e) => ET.cat === "Tout" || e.cat === ET.cat), show = ET.all ? F : F.slice(0, 12), I2 = etIdees(), ids = ET.more ? I2 : I2.slice(0, 3);
   const G = etGroups(tr), cur = G.find((g) => g[0] === ET.by) || G[0], dur = L.flatMap((e) => e.vids).reduce((a, v) => a + (v.dur || 0), 0), can = recCan();
   return `${pageHead("Études", "Mon labo", "Je m'entraîne, je mesure, je m'améliore.", `<button class="btn" data-a="new">Nouvelle étude</button>`)}
+  ${tnCard()}
   <section class="card et-h"><div><h2>${can ? "Filmer mon écran" : "Ajouter une vidéo"}</h2><p>${can ? "Lance l'enregistrement, choisis la fenêtre TradingView, puis fais ton backtest en parlant. La vidéo se range ici toute seule." : "Ajoute une vidéo de backtest ou d'exercice. Pour filmer ton écran, ouvre l'application sur ton ordinateur avec Chrome ou Edge."}</p>
       <div class="actions">${can ? `<button class="btn red" data-a="rec" ${VX.rec ? "disabled" : ""}>${VX.rec ? "Enregistrement en cours" : "Enregistrer mon écran"}</button>` : ""}<label class="btn">Ajouter une vidéo<input type="file" accept="video/*,.mkv" data-vfile hidden></label></div>
       ${can ? `<label class="et-v"><input type="checkbox" data-voix ${ET.voix ? "checked" : ""}> Enregistrer aussi ma voix</label>` : ""}<p class="note" data-imp hidden></p></div>
@@ -154,7 +155,7 @@ function etOne(e) {
       <label class="field"><span>Objectif (nombre)</span><input type="number" min="0" max="500" inputmode="numeric" data-e="but" value="${e.but || ""}" placeholder="ex. 30"></label></div></section>
   </div></div>`;
 }
-PAGES.etudes = () => { const e = ET.id && etGet(ET.id); if (!e) ET.id = null; return `<div id="et">${e ? etOne(e) : etList()}</div>`; };
+PAGES.etudes = () => { if (TN.on) return `<div id="et">${tnPage()}</div>`; const e = ET.id && etGet(ET.id); if (!e) ET.id = null; return `<div id="et">${e ? etOne(e) : etList()}</div>`; };
 
 /* ── vidéos de l'étude ouverte ── */
 async function etPlayers(box, only) {
@@ -186,6 +187,7 @@ async function etDelete() {
 
 BINDS.etudes = (view) => {
   const box = view.querySelector("#et"), top = () => { render(); window.scrollTo(0, 0); }, up = (fn) => etUpd(ET.id, fn);
+  tnBind(view); if (TN.on) return;
   box.querySelectorAll("[data-thumb]").forEach((el) => showThumb(el, el.dataset.thumb));
   etPlayers(box);
   if (ET.imp) box.querySelectorAll("[data-imp]").forEach((b) => { b.hidden = false; b.textContent = `Ajout de la vidéo : ${Math.round(ET.imp.p * 100)} %`; });

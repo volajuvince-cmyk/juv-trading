@@ -54,7 +54,7 @@ function rgApply() {
   }
   CHECK.splice(0, CHECK.length, ...rgCheck(v)); ALL_IDS.splice(0, ALL_IDS.length, ...CHECK.flatMap((s) => s.items.map((i) => i.id))); TOTAL = ALL_IDS.length;
   Object.keys(CONF_BTN).forEach((k) => delete CONF_BTN[k]); v.confs.forEach((c) => { CONF_BTN[c] = c; }); CONF_BTN.none = "Aucune confirmation";
-  if (before !== JSON.stringify(v)) { AN.res = {}; HI.res = {}; TR.data = {}; return true; } // tout se relit avec les nouvelles règles
+  if (before !== JSON.stringify(v)) { AN.res = {}; HI.res = {}; TR.data = {}; if (TN.s) { TN.s = null; TN.on = false; } return true; } // tout se relit avec les nouvelles règles
   return false;
 }
 /* la checklist, écrite à partir de mes règles */

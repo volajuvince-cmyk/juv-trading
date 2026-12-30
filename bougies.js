@@ -68,13 +68,13 @@ function derivOpen() {
     ws.onmessage = (e) => { const d = JSON.parse(e.data), w = DV.wait.get(d.req_id); if (!w) return; DV.wait.delete(d.req_id); d.error ? w.rej(new Error("Deriv : " + d.error.message)) : w.res(d); };
   }));
 }
-async function deriv(sec, n, sym, since) {
+async function deriv(sec, n, sym, since, end) {
   const ws = await derivOpen(), id = ++DV.n;
   clearTimeout(DV.tm); DV.tm = setTimeout(() => { if (DV.ws) DV.ws.close(); }, 40000);
   const d = await new Promise((res, rej) => {
     const tm = setTimeout(() => { DV.wait.delete(id); rej(new Error("Deriv ne répond pas")); ws.close(); }, 12000), fin = (f) => (x) => { clearTimeout(tm); f(x); };
     DV.wait.set(id, { res: fin(res), rej: fin(rej) });
-    ws.send(JSON.stringify({ ticks_history: sym, style: "candles", granularity: sec, end: "latest", count: n, ...(since ? { start: Math.floor(since / 1000) } : {}), req_id: id }));
+    ws.send(JSON.stringify({ ticks_history: sym, style: "candles", granularity: sec, end: end || "latest", count: n, ...(since ? { start: Math.floor(since / 1000) } : {}), req_id: id }));
   });
   return d.candles.filter((b) => b.epoch % sec === 0).map((b) => ({ t: b.epoch * 1000, o: +b.open, h: +b.high, l: +b.low, c: +b.close })); // la première peut être entamée
 }
