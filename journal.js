@@ -50,11 +50,12 @@ function dayRule(date = isoToday(), acc = ruleAcc()) {
   const t = getTrades().filter((x) => x.date === date && (x.compte === acc || !COMPTES.includes(x.compte)));
   const losses = t.filter((x) => x.r < 0).length, open = prOpen().filter((p) => prDay(p.t0) === date).length, n = t.length + open; // une position prise compte dès l'entrée
   let k = "ok", msg;
-  if (losses >= 2) { k = "stop"; msg = "2 pertes aujourd'hui : journée fermée. On revient demain."; }
-  else if (n >= 2) { k = "stop"; msg = "2 trades pris aujourd'hui : c'est ton maximum."; }
-  else if (losses === 1 && !open) { k = "warn"; msg = "1 perte aujourd'hui : il te reste 1 trade, pas de revanche."; }
-  else if (n === 1) { k = "warn"; msg = "1 trade pris aujourd'hui : il t'en reste 1 au maximum."; }
-  else msg = "Aucun trade aujourd'hui : 2 trades maximum.";
+  const left = PLAN.trades - n;
+  if (losses >= PLAN.losses) { k = "stop"; msg = `${rN(PLAN.losses, "perte")} aujourd'hui : journée fermée. On revient demain.`; }
+  else if (left <= 0) { k = "stop"; msg = `${rN(n, "trade")} pris aujourd'hui : c'est ton maximum.`; }
+  else if (losses && !open) { k = "warn"; msg = `${rN(losses, "perte")} aujourd'hui : il te reste ${rN(left, "trade")}, pas de revanche.`; }
+  else if (n) { k = "warn"; msg = `${rN(n, "trade")} pris aujourd'hui : il t'en reste ${left} au maximum.`; }
+  else msg = `Aucun trade aujourd'hui : ${rN(PLAN.trades, "trade")} maximum.`;
   return { k, msg: `Compte ${acc.toLowerCase()} · ${msg}`, n, losses, acc };
 }
 /* étapes cochées d'office quand la journée de ce compte est fermée, ou quand le jour est à éviter */
@@ -130,7 +131,7 @@ function pageJournal() {
   <section class="card jm"><div>${monthNav()}${monthCal(all)}</div>
     <div class="jm-s"><small>Résultat du mois</small><strong class="${s.n ? jCol(s.totR) : ""}">${s.totR ? fmtR(s.totR) : "0R"}</strong>
       <dl><div><dt>Trades</dt><dd>${s.n}</dd></div><div><dt>Gagnants</dt><dd>${s.n ? Math.round(s.wr * 100) + " %" : "–"}</dd></div><div><dt>Plan respecté</dt><dd>${s.n ? Math.round(s.disc * 100) + " %" : "–"}</dd></div>${s.hasUSD && accView() !== "Tous" ? `<div><dt>Montant</dt><dd>${fmtUSD(s.totUSD)}</dd></div>` : ""}</dl>
-      <div class="jm-t ${dr.k}"><b>Aujourd'hui : ${dr.n} sur 2</b><p>${dr.msg.replace(/^Compte (réel|démo) · /, "")} <span class="note">Compte ${dr.acc.toLowerCase()}.</span></p></div></div></section>
+      <div class="jm-t ${dr.k}"><b>Aujourd'hui : ${dr.n} sur ${PLAN.trades}</b><p>${dr.msg.replace(/^Compte (réel|démo) · /, "")} <span class="note">Compte ${dr.acc.toLowerCase()}.</span></p></div></div></section>
   ${all.length ? `<div class="jf"><div class="st-by" role="group" aria-label="Période">${chip("scope", "month", J.day && J.scope !== "all" ? dateFr(J.day) + " ✕" : monthFr(J.month), J.scope !== "all")}${chip("scope", "all", "Tous les mois", J.scope === "all")}</div>
     <div class="st-by" role="group" aria-label="Résultat">${J_RES.map(([k, l]) => chip("res", k, l, J.res === k)).join("")}</div>
     ${mks.length > 1 ? `<div class="st-by" role="group" aria-label="Marché">${chip("filter", "tous", "Tous les marchés", J.filter === "tous")}${mks.map((m) => chip("filter", m, m, J.filter === m)).join("")}</div>` : ""}</div>` : ""}
@@ -220,7 +221,7 @@ function pageEdit() {
       </div></section>
     <section class="card">${step(3, "Mon résultat")}
       <div class="fields">
-        <div class="field"><span>Résultat en R</span><div class="et-q je-r" role="group">${[["-1", "−1R"], ["0", "BE"], ["1", "+1R"], ["1.5", "+1,5R"], ["2", "+2R"]].map(([val, l]) => `<button type="button" data-r="${val}" class="btn ${+val > 0 ? "g" : +val < 0 ? "l" : ""} ${v.r != null && +v.r === +val ? "on" : ""}" aria-pressed="${v.r != null && +v.r === +val}">${l}</button>`).join("")}</div></div>
+        <div class="field"><span>Résultat en R</span><div class="et-q je-r" role="group">${[["-1", "−1R"], ["0", "BE"], ...[...new Set([1, 1.5, 2, PLAN.tp, PLAN.max])].sort((a, b) => a - b).map((x) => [String(x), `+${rT(x)}`])].map(([val, l]) => `<button type="button" data-r="${val}" class="btn ${+val > 0 ? "g" : +val < 0 ? "l" : ""} ${v.r != null && +v.r === +val ? "on" : ""}" aria-pressed="${v.r != null && +v.r === +val}">${l}</button>`).join("")}</div></div>
         <div class="row2 je-2"><label class="field"><span>Autre valeur en R</span><input type="text" inputmode="text" name="r" value="${v.r == null ? "" : String(v.r).replace(".", ",")}" placeholder="ex. -0,5"></label>
           <label class="field"><span>Montant en $ (facultatif)</span><input type="text" inputmode="text" name="usd" value="${v.usd == null ? "" : esc(String(v.usd).replace(".", ","))}" placeholder="ex. 12,40 ou -6,20"></label></div>
         <div class="field"><span>Mes captures</span><div class="shots">${["avant", "apres"].map((k) => `<div class="je-s"><label class="shot"><input type="file" accept="image/*" data-file="${k}" hidden><div class="shot-img" id="shot-${k}"><span>${k === "avant" ? "Avant" : "Après"}<small>toucher pour ajouter</small></span></div></label><button type="button" class="icon-btn" data-undo="${k}" aria-label="Retirer la capture ${k === "avant" ? "avant" : "après"}" hidden>✕</button></div>`).join("")}</div><p class="note">Sur ordinateur, copie ton graphique dans TradingView, puis fais Ctrl + V ici.</p></div>

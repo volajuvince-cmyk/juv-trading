@@ -153,7 +153,7 @@ function pmAdapt(m) {
   if (stop) L.push(["off", "Entraîne-toi sur ta zone", `Elle va de ${f(z.bot)} à ${f(z.top)}. Note ce que fait le prix quand il y arrive, tu compareras avec ta stratégie.`]);
   else if (r.x.n === 0) {
     const inn = r.px <= z.top && r.px >= z.bot, past = buy ? r.px < z.bot : r.px > z.top, edge = buy ? z.top : z.bot;
-    L.push(inn ? ["ok", "Passe en M30, puis M15", "Le prix est dans ta zone. Repère la liquidité qu'il peut aller prendre."] : past ? ["warn", "Vérifie que ta zone tient encore", `Le prix l'a dépassée. Une clôture ${z.tf} ${buy ? "sous" : "au-dessus de"} ${f(buy ? z.bot : z.top)} l'annule.`]
+    L.push(inn ? ["ok", `Passe en ${RULE.ltf.join(", puis ")}`, "Le prix est dans ta zone. Repère la liquidité qu'il peut aller prendre."] : past ? ["warn", "Vérifie que ta zone tient encore", `Le prix l'a dépassée. Une clôture ${z.tf} ${buy ? "sous" : "au-dessus de"} ${f(buy ? z.bot : z.top)} l'annule.`]
       : ["off", `Mets une alerte à ${f(edge)}`, `Il reste ${fmtNum((Math.abs(r.px - edge) / r.px) * 100, 2)} % avant ta zone. Inutile de rester devant l'écran.`]);
   } else { const n = anNow(r, m); L.push([n.k === "go" ? "ok" : n.k === "stop" ? "bad" : "off", n.t, n.s]); }
   return L.slice(0, 4);

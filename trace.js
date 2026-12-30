@@ -79,7 +79,7 @@ function trAdd(S, x, tf, B, small) {
         [[P.tp2, TR_COL.up, []], [P.tp1, TR_COL.up, [4, 3]], [P.en, "#fff", []], [P.sl, TR_COL.dn, []]].forEach(([p, c, d]) => { g.setLineDash(d); g.strokeStyle = c; g.lineWidth = 1.3; g.beginPath(); g.moveTo(a, Y(p)); g.lineTo(b, Y(p)); g.stroke(); });
         g.setLineDash([]);
         const tall = Math.abs(Y(P.sl) - Y(P.tp2)) > 66;
-        [[P.en, P.d === 1 ? "Achat" : "Vente", "#fff"], [P.tp2, "Objectif 1,5R", TR_COL.up], [P.tp1, "1R · BE", TR_COL.up], [P.sl, "Stop", TR_COL.dn]].slice(0, tall ? 4 : 1).forEach(([p, s, c]) => tag(s, a - g.measureText(s).width - 14, Y(p), c));
+        [[P.en, P.d === 1 ? "Achat" : "Vente", "#fff"], [P.tp2, `Objectif ${rT(PLAN.tp)}`, TR_COL.up], [P.tp1, "1R · BE", TR_COL.up], [P.sl, "Stop", TR_COL.dn]].slice(0, tall ? 4 : 1).forEach(([p, s, c]) => tag(s, a - g.measureText(s).width - 14, Y(p), c));
       }
     }
     Q.paths.forEach((p) => {
@@ -106,10 +106,10 @@ function trText(x) {
     return { d: 0, t: "Pas de prévision claire", a: `${F.why} : je ne force pas de scénario.`, b: u && l ? `Le prix est entre la ${l.n} ${f(l.p)} et la ${u.n} ${f(u.p)}. J'attends qu'il en prenne une.` : "J'attends une structure plus nette." };
   }
   const buy = F.d === 1, z = F.z, zn = `ma FVG ${buy ? "haussière" : "baissière"} ${z.n} (${f(z.f.bot)} – ${f(z.f.top)})`, inZ = px <= z.f.top && px >= z.f.bot, A = trPaths(x).paths.find((p) => p.n === "A");
-  const go = P ? `mon objectif 1,5R est à ${f(P.tp2)}` : F.t1 ? `il peut ${buy ? "monter" : "descendre"} vers la ${F.t1.n} ${f(F.t1.p)}` : `il peut continuer à ${buy ? "monter" : "descendre"}`;
+  const go = P ? `mon objectif ${rT(PLAN.tp)} est à ${f(P.tp2)}` : F.t1 ? `il peut ${buy ? "monter" : "descendre"} vers la ${F.t1.n} ${f(F.t1.p)}` : `il peut continuer à ${buy ? "monter" : "descendre"}`;
   return {
     d: F.d, t: buy ? "Je cherche des achats" : "Je cherche des ventes", h: A ? A.L[A.L.length - 1][0] : null,
-    a: P && P.real ? `Ma confirmation est faite en ${P.tf} : ${go}.` : `${inZ ? `Le prix est dans ${zn}.` : `Le prix revient dans ${zn}.`} Si une bougie M30 ou M15 confirme en clôture, ${go}.`,
+    a: P && P.real ? `Ma confirmation est faite en ${P.tf} : ${go}.` : `${inZ ? `Le prix est dans ${zn}.` : `Le prix revient dans ${zn}.`} Si une bougie ${ltfT()} confirme en clôture, ${go}.`,
     b: `Si une bougie ${z.n} clôture ${buy ? "sous" : "au-dessus de"} ${f(F.inv)}, le scénario A est annulé${F.opp ? ` et le prix peut aller vers la ${F.opp.n} ${f(F.opp.p)}` : ""}.`,
   };
 }
@@ -119,17 +119,17 @@ function trDiff(x, w) {
 }
 const TR_ST = {
   open: "Ni le stop ni TP1 n'ont été touchés. Si le prix s'est éloigné de l'entrée, je ne cours pas après.",
-  tp1: "TP1 a été touché : stop à l'entrée (BE), j'attends l'objectif.", tp2: "L'objectif 1,5R a été touché : position terminée.",
+  tp1: "TP1 a été touché : stop à l'entrée (BE), j'attends l'objectif.", get tp2() { return `L'objectif ${rT(PLAN.tp)} a été touché : position terminée.`; },
   be: "TP1 puis le retour à l'entrée : sortie à BE.", sl: "Le stop a été touché : position terminée.",
 };
 function trHtml(m, w) {
   const x = trData(m); if (!x) return "";
   const t = trText(x), df = trDiff(x, w), { P } = x, f = (v) => trFmt(m, v);
-  const pos = P ? `<div class="tr-pg">${[["Entrée" + (P.real ? "" : " prévue"), f(P.en), ""], ["Stop", f(P.sl), "sl"], ["1R · je passe à BE", f(P.tp1), "tp"], ["Objectif 1,5R", f(P.tp2), "tp"]].map(([a, b, k]) => `<div class="${k}"><span>${a}</span><b>${b}</b></div>`).join("")}</div>
+  const pos = P ? `<div class="tr-pg">${[["Entrée" + (P.real ? "" : " prévue"), f(P.en), ""], ["Stop", f(P.sl), "sl"], ["1R · je passe à BE", f(P.tp1), "tp"], [`Objectif ${rT(PLAN.tp)}`, f(P.tp2), "tp"]].map(([a, b, k]) => `<div class="${k}"><span>${a}</span><b>${b}</b></div>`).join("")}</div>
       <p class="note">${P.real ? `Cassure ${P.conf} confirmée ${anHr(P.t)}. ${TR_ST[P.st]}${P.plan ? "" : " <b>Hors de ton plan</b> : cette entrée ne compte pas."}` : P.n === 4 && x.r.late ? "Cette séquence est déjà passée : je n'y entre plus. Ces niveaux sont ceux de la prochaine, si elle se confirme." : P.n === 4 ? "La séquence est faite, mais le prix a dépassé le stop : scénario annulé." : `Rien n'est confirmé (${P.n}/4) : ces niveaux changeront à la clôture de cassure, avec le stop derrière le dernier swing.`}${P.near ? ` <span class="k-warn">La ${esc(P.near.n)} ${f(P.near.p)} est avant ton objectif : le prix peut s'y retourner.</span>` : ""}</p>` : "";
   return `<section class="card tr-c t-${t.d === 1 ? "up" : t.d ? "dn" : "no"}"><div class="sec-head"><div><small>Ma prévision · ${esc(m)}</small><h2>${t.t}</h2></div>${P ? `<button type="button" class="btn ghost" id="trRisk">Calculer mon risque</button>` : ""}</div>
     <div class="tr-ab"><div><b class="tr-a">A</b><p>${esc(t.a)}${t.h ? `<small>Au rythme habituel du marché : environ ${trDur(t.h)}.</small>` : ""}</p></div><div><b class="tr-b">B</b><p>${esc(t.b)}</p></div></div>
     ${pos}
     ${df.length ? `<div class="rule">${svg("warn", "ic")}<div><b>Pas d'accord avec toi.</b> ${esc(df.join(" · "))}. C'est toi qui décides.<div class="actions" style="margin-top:8px"><button type="button" class="btn ghost" id="trUse">Remplacer mes cases par cette lecture</button></div></div></div>` : ""}
-    <details data-det="trk" ${AN.open.trk ? "open" : ""}><summary>Puis-je me fier à cette prévision ?</summary><p class="note">C'est une carte, pas une certitude. Les durées viennent du rythme moyen des 300 dernières heures : le prix peut aller plus vite, plus lentement, ou ailleurs. ${TR_TEST}</p></details></section>`;
+    <details data-det="trk" ${AN.open.trk ? "open" : ""}><summary>Puis-je me fier à cette prévision ?</summary><p class="note">C'est une carte, pas une certitude. Les durées viennent du rythme moyen des 300 dernières heures : le prix peut aller plus vite, plus lentement, ou ailleurs. ${rgBase() ? TR_TEST : "Tes règles n'ont pas été testées sur le passé : je n'ai pas de chiffres pour elles."}</p></details></section>`;
 }

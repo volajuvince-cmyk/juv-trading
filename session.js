@@ -25,7 +25,7 @@ function sessionHtml() {
       <div class="grid" style="align-content:start">
         <section class="card">
           <h3>Ta règle du jour</h3>
-          <div class="ses-rule"><div class="big">${dr.n}<span>/2</span></div><div><b>${dr.n} trade${dr.n > 1 ? "s" : ""} · ${dr.losses} perte${dr.losses > 1 ? "s" : ""}</b><div class="note">${esc(dr.msg)}</div></div></div>
+          <div class="ses-rule"><div class="big">${dr.n}<span>/${PLAN.trades}</span></div><div><b>${dr.n} trade${dr.n > 1 ? "s" : ""} · ${dr.losses} perte${dr.losses > 1 ? "s" : ""}</b><div class="note">${esc(dr.msg)}</div></div></div>
         </section>
         <section class="card ${nextEv && minutesUntil(nextEv) <= 30 && minutesUntil(nextEv) > -15 ? "hot" : ""}">
           <h3>Annonces du jour</h3>

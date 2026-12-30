@@ -195,11 +195,11 @@ function planHtml(e) {
     </div>
     <h3>Trois scénarios</h3>
     <div class="scs">
-      <div class="sc3 go"><i>A</i><b>Le spike prend la liquidité, puis repart dans ton sens</b><span>Clôture M30 ou M15 au-delà de l'IFVG ou du breaker</span><em>J'entre, <a href="#checklist" class="lnk">checklist</a> complète</em></div>
+      <div class="sc3 go"><i>A</i><b>Le spike prend la liquidité, puis repart dans ton sens</b><span>Clôture ${ltfT()} au-delà ${RULE.confs.length === 2 ? "de l'IFVG ou du breaker" : RULE.confs[0] === "IFVG" ? "de l'IFVG" : "du breaker"}</span><em>J'entre, <a href="#checklist" class="lnk">checklist</a> complète</em></div>
       <div class="sc3 no"><i>B</i><b>L'annonce casse ta FVG</b><span>Clôture H4 au-delà : plus de tendance</span><em>Pas de trade aujourd'hui</em></div>
       <div class="sc3"><i>C</i><b>Rien de clair</b><span>Mèches des deux côtés, aucune clôture</span><em>Pas de trade, j'attends</em></div>
     </div>
-    <div class="chips plan-risk"><span class="chip">Lot 0,01</span><span class="chip">Stop derrière le spike</span><span class="chip">BE à 1R</span><span class="chip">Objectif 1,5R</span><span class="chip">1 seul essai</span></div>`}
+    <div class="chips plan-risk"><span class="chip">Lot ${lotT()}</span><span class="chip">Stop derrière le spike</span><span class="chip">BE à 1R</span><span class="chip">Objectif ${rT(PLAN.tp)}</span><span class="chip">1 seul essai</span></div>`}
     <details class="more"><summary>Comprendre l'annonce</summary>
       <ul class="clean">
         <li><b>${esc(kd.nom || e.title)}</b>${e.detail && e.detail !== e.title ? ` (${esc(e.detail)})` : ""} : ${esc(kd.mesure)}</li>

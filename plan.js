@@ -19,7 +19,7 @@ const SG_STEPS = [
   ["Prise de liquidité", (b) => `Le prix va chercher les stops ${b ? "sous le dernier creux" : "au-dessus du dernier sommet"}. Si le prix en a déjà laissé un dans ma zone, c'est celui-là qu'il doit prendre. Si c'est aussi le ${b ? "bas de la veille (PDL)" : "haut de la veille (PDH)"}, l'application me l'écrit. <b>Je n'entre pas encore.</b>`],
   ["FVG contraire ou breaker", (b, k) => (k ? `Le mouvement n'a pas laissé de FVG : je trace le <b>breaker</b>, le bloc de bougies juste avant l'impulsion.` : `Je trace la FVG <b>${b ? "baissière" : "haussière"}</b> laissée par le mouvement qui a pris la liquidité. S'il n'y en a pas, je prends le breaker.`)],
   ["La clôture", (b, k) => `Une bougie M30 ou M15 <b>clôture ${b ? "au-dessus" : "en dessous"}</b> : ${k ? "le breaker est cassé" : "la FVG devient une IFVG"}, j'entre sans attendre de retest. La mèche d'avant ne comptait pas.`],
-  ["Je gère", (b) => `Stop ${b ? "sous le dernier creux" : "au-dessus du dernier sommet"}. À <b>1R</b>, je passe à BE. Objectif <b>1,5R</b>, jamais plus loin que 2R. <b>Continuation</b> : tant que ${b ? "la buy-side" : "la sell-side"} n'est pas prise, le prix peut revenir dans une FVG M15 laissée en route. Si elle tient en clôture, j'attends encore la liquidité et la cassure.`],
+  ["Je gère", (b) => `Stop ${b ? "sous le dernier creux" : "au-dessus du dernier sommet"}. À <b>1R</b>, je passe à BE. Objectif <b>${rT(PLAN.tp)}</b>, jamais plus loin que ${rT(PLAN.max)}. <b>Continuation</b> : tant que ${b ? "la buy-side" : "la sell-side"} n'est pas prise, le prix peut revenir dans une FVG M15 laissée en route. Si elle tient en clôture, j'attends encore la liquidité et la cassure.`],
 ];
 
 function sgChart() {
@@ -55,7 +55,7 @@ function sgChart() {
     if (n === 5) fg += tag("Mèche : non", X(10) - step * 0.4, T.C[10][2], "var(--txt2)", { end: 1, dy: 14, flip: 1, cls: "sg-in" }) + tag("Clôture : j'entre", X(11) + step * 0.6, T.C[11][3], "#fff", { dy: 12, flip: 1, cls: "sg-in" }) + `<circle class="sg-pulse" cx="${X(11)}" cy="${Y(T.C[11][3])}" r="7" fill="none" stroke="#fff" stroke-width="2"/>`;
     if (n === 6) {
       const a = X(12) - step / 2; bg += box(T.sl, T.en, a, W - 4, dn, 0.2, "sg-in") + box(T.en, tp, a, W - 4, up, 0.16, "sg-in") + line(tp1, a, W - 4, up, "5 4", "sg-in");
-      fg += [["Stop", T.sl, dn, 0], ["Entrée", T.en, "#fff", 0], ["1R : BE", tp1, up, 0], ["Objectif 1,5R", tp, up, 0]].map(([s, v, c]) => tag(s, a - 4, v, c, { end: 1, cls: "sg-in" })).join("");
+      fg += [["Stop", T.sl, dn, 0], ["Entrée", T.en, "#fff", 0], ["1R : BE", tp1, up, 0], [`Objectif ${rT(PLAN.tp)}`, tp, up, 0]].map(([s, v, c]) => tag(s, a - 4, v, c, { end: 1, cls: "sg-in" })).join("");
     }
   }
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Exemple dessiné, étape ${SG.step + 1} : ${SG_STEPS[SG.step][0]}">${bg}${candles}${fg}</svg><span class="sg-tf">${d1 ? "Daily" : h4 ? "H4" : "M30 · M15"}</span>`;
@@ -81,38 +81,41 @@ function sgWick(ok) {
 const sgDet = (t, pts) => `<details class="card"><summary>${t}</summary><ul class="clean">${pts.map((p) => `<li>${p}</li>`).join("")}</ul></details>`;
 
 function pageStrategie() {
+  if (RG.open) return rgHtml();
+  const v = RG.now, on = (m) => !v.mk || v.mk.includes(m), nm = (L) => L.filter(on).map((m) => RG_MK[m] || m);
   const t = torontoNow();
-  const day = (d) => `<div class="day ${MARCHES[d] ? "on" : ""} ${d === t.wd ? "today" : ""}"><b>${JOURS[d].slice(0, 3)}</b><span class="m">${d === 6 ? "Synthét." : MARCHES[d] ? "Je trade" : d === 0 ? "Prépa" : "Repos"}</span></div>`;
+  const day = (d) => `<div class="day ${MARCHES[d] ? "on" : ""} ${d === t.wd ? "today" : ""}"><b>${JOURS[d].slice(0, 3)}</b><span class="m">${MARCHES[d] && !RG.now.days.includes(d) ? "Synthét." : MARCHES[d] ? "Je trade" : d === 0 ? "Prépa" : "Repos"}</span></div>`;
   return `
-  ${pageHead("JUV STRATÉGIE 3.0", "Ma stratégie", "Dans le sens du Daily : une zone, une confirmation.", `<div class="actions"><a class="btn" href="#checklist">Ma checklist</a></div>`)}
+  ${pageHead(esc(rgName().toUpperCase()), "Ma stratégie", v.day ? "Dans le sens du Daily : une zone, une confirmation." : "Une zone, une confirmation.", `<div class="actions"><button type="button" class="btn red" data-rg="open">Modifier mes règles</button><a class="btn" href="#checklist">Ma checklist</a></div>`)}
   <section class="card sg" id="sgHero">${sgHero()}</section>
+  ${rgBase() ? "" : `<p class="note sg-dif">Ce dessin montre la séquence complète de la Juv Stratégie 3.0. Tes règles à toi sont juste en dessous, et ce sont elles que l'Analyse suit.</p>`}
 
-  <section class="card sg-nums">${[["Daily", "mon biais, d'abord"], ["H4", "ma zone, sinon H1"], ["M30 · M15", "ma confirmation"], ["1,5R", "objectif, BE à 1R"], ["2", "trades par jour, lot 0,01"]].map(([a, b]) => `<div><b>${a}</b><small>${b}</small></div>`).join("")}</section>
+  <section class="card sg-nums">${[v.day ? ["Daily", "mon biais, d'abord"] : ["—", "pas de biais demandé"], v.h4 ? ["H4", v.h1 ? "ma zone, sinon H1" : "ma zone"] : ["H1", "ma zone"], [v.ltf.join(" · "), v.confs.length === 2 ? "ma confirmation" : `ma confirmation, ${v.confs[0]}`], [rT(v.tp), "objectif, BE à 1R"], [v.trades, `trade${v.trades > 1 ? "s" : ""} par jour, lot ${lotT()}`]].map(([a, b]) => `<div><b>${a}</b><small>${b}</small></div>`).join("")}</section>
 
   <div class="grid g2" style="margin-bottom:16px">
     <section class="card"><h2>La clôture décide</h2><div class="sg-w">
       <figure>${sgWick(false)}<figcaption><b class="neg">Ça ne compte pas</b>La mèche dépasse, la bougie ferme dedans. Le prix peut encore aller prendre de la liquidité.</figcaption></figure>
-      <figure>${sgWick(true)}<figcaption><b class="pos">J'entre</b>La bougie M30 ou M15 ferme au-delà.</figcaption></figure></div></section>
+      <figure>${sgWick(true)}<figcaption><b class="pos">J'entre</b>La bougie ${ltfT()} ferme au-delà.</figcaption></figure></div></section>
     <section class="card"><h2>Je ne trade pas si</h2><ul class="sg-no">
-      ${["C'est contre mon biais journalier", "Ma FVG est du mauvais côté du 50 %", "Aucune bougie n'a clôturé au-delà", "Je suis hors de mes sessions", "C'est un jour à éviter : férié américain, séance courte, fêtes", "J'ai déjà 2 trades ou 2 pertes : journée fermée"].map((x) => `<li><i>✕</i>${x}</li>`).join("")}</ul></section>
+      ${[...(v.day ? ["C'est contre mon biais journalier"] : []), ...(v.fib ? ["Ma FVG est du mauvais côté du 50 %"] : []), "Aucune bougie n'a clôturé au-delà", "Je suis hors de mes sessions", "C'est un jour à éviter : férié américain, séance courte, fêtes", `J'ai déjà ${rN(v.trades, "trade")} ou ${rN(v.losses, "perte")} : journée fermée`, ...v.perso.map((p) => `Une de mes règles manque : ${esc(p.t)}`)].map((x) => `<li><i>✕</i>${x}</li>`).join("")}</ul></section>
   </div>
 
   ${timeline()}
   <section class="card" style="margin:16px 0"><h2>Mes jours et mes marchés</h2>
     <div class="week">${[1, 2, 3, 4, 5, 6, 0].map(day).join("")}</div>
-    <div class="sg-mk"><div><small>Mes priorités</small><p class="big">${["Or", "BTC", "NASDAQ"].map((x) => `<span>${x}</span>`).join("")}</p></div>
-      <div><small>Ensuite</small><p>EURUSD · GBPUSD · AUDCAD · US30</p></div><div><small>Samedi</small><p>Synthétiques Deriv : ${SYNTHS.join(" · ")}</p></div></div></section>
+    <div class="sg-mk"><div><small>Mes priorités</small><p class="big">${nm(["XAUUSD", "BTC", "NASDAQ"]).map((x) => `<span>${x}</span>`).join("")}</p></div>
+      ${nm(["EURUSD", "GBPUSD", "AUDCAD", "US30"]).length ? `<div><small>Ensuite</small><p>${nm(["EURUSD", "GBPUSD", "AUDCAD", "US30"]).join(" · ")}</p></div>` : ""}${v.syn.length && nm(SYNTHS).length ? `<div><small>${v.syn.map((d) => JOURS[d]).join(", ")}</small><p>Synthétiques Deriv : ${nm(SYNTHS).join(" · ")}</p></div>` : ""}</div></section>
 
   <div class="grid calt">
     ${sgDet("IFVG et breaker, c'est quoi ?", ["<b>IFVG :</b> une FVG contraire à mon trade qui se fait casser en clôture. Pour vendre, c'est la FVG haussière laissée par la montée qui a pris la liquidité. Pour acheter, l'inverse.", "<b>Breaker :</b> quand il n'y a pas de FVG, le bloc de bougies juste avant l'impulsion. J'attends aussi sa cassure en clôture."])}
     ${sgDet("Comment lire mon biais journalier ?", ["<b>Haussier :</b> le Daily fait des sommets et des creux de plus en plus hauts. Je cherche seulement des achats.", "<b>Baissier :</b> des sommets et des creux de plus en plus bas. Je cherche seulement des ventes.", "Il change seulement quand une bougie Daily <b>clôture</b> au-delà du dernier creux ou du dernier sommet. Une mèche ne suffit pas.", "Si ma FVG H4 dit l'inverse du Daily, c'est souvent un simple repli : je le laisse passer."])}
-    ${sgDet("Ma discipline", ["Mécanique et répétable, tous les jours. Le but n'est pas de toujours gagner : c'est de mettre les probabilités de mon côté.", "Pas de FVG valable = marché pas négociable ce jour-là.", "Après <b>1 perte</b>, il reste 1 trade. <b>2 pertes</b> = journée fermée, pas de revanche.", "Pas de signaux, pas de groupes de signaux."])}
+    ${sgDet("Ma discipline", ["Mécanique et répétable, tous les jours. Le but n'est pas de toujours gagner : c'est de mettre les probabilités de mon côté.", "Pas de FVG valable = marché pas négociable ce jour-là.", `${v.trades === 2 && v.losses === 2 ? "Après <b>1 perte</b>, il reste 1 trade. " : ""}<b>${rN(v.losses, "perte")}</b> = journée fermée, pas de revanche.`, "Pas de signaux, pas de groupes de signaux."])}
     ${sgDet("Le DXY, ma boussole", ["Je ne le trade pas.", "S'il baisse, l'or et le forex contre dollar montent en général, et l'inverse."])}
   </div>`;
 }
 PAGES.strategie = pageStrategie;
 BINDS.strategie = (view) => {
-  const box = view.querySelector("#sgHero");
+  const box = view.querySelector("#sgHero"); if (!box) return;
   box.addEventListener("click", (e) => {
     const b = e.target.closest("[data-sg]"); if (!b || b.disabled) return;
     const k = b.dataset.sg, side = b.closest(".actions") ? ".actions" : null;

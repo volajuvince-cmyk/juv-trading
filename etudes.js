@@ -4,7 +4,7 @@
 
 const ET_CATS = [["Backtest", "Backtests"], ["Exercice", "Exercices"], ["Recherche", "Recherches"], ["Amélioration", "Améliorations"]];
 const ET_STAT = ["À tester", "En test", "Adoptée", "Rejetée"];
-const ET_R = [["+2R", 2], ["+1,5R", 1.5], ["BE", 0], ["−1R", -1]];
+const ET_R = () => [...[...new Set([PLAN.max, PLAN.tp])].map((x) => [`+${rT(x)}`, x]), ["BE", 0], ["−1R", -1]];
 const ET_MIN = 30;
 /* idées toujours liées à la stratégie 3.0 : catégorie, titre, consigne, objectif */
 const ET_IDEES = [
@@ -129,7 +129,7 @@ const ET_PART = {
         <div class="field"><span>Sens</span>${etSeg("f.sens", ["Vente", "Achat"], f.sens)}</div><div class="field"><span>Session</span>${etSeg("f.ses", SESSIONS.map((x) => x.id), f.ses)}</div>
         <div class="field"><span>Confirmation</span>${etSeg("f.conf", CONFS, f.conf)}</div><div class="field"><span>Clôture en</span>${etSeg("f.ltf", ["M30", "M15"], f.ltf)}</div>
         <div class="field"><span>Plan respecté</span>${etSeg("f.ok", [["1", "Oui"], ["0", "Non"]], f.ok ? "1" : "0")}</div><label class="field"><span>Date sur le graphique (facultatif)</span><input type="date" data-tf="d" value="${esc(f.d)}"></label></div>
-      <div class="et-q" role="group" aria-label="Noter le résultat">${ET_R.map(([n, r]) => `<button class="btn ${r > 0 ? "g" : r < 0 ? "l" : ""}" data-r="${r}">${n}</button>`).join("")}</div>
+      <div class="et-q" role="group" aria-label="Noter le résultat">${ET_R().map(([n, r]) => `<button class="btn ${r > 0 ? "g" : r < 0 ? "l" : ""}" data-r="${r}">${n}</button>`).join("")}</div>
       ${L.length ? `<details data-tl ${ET.tl ? "open" : ""}><summary>Voir ${L.length > 1 ? `les ${L.length} trades` : "le trade"}</summary><ul class="et-t">${L.map((t) => `<li><b>${t.r ? fmtR(t.r) : "BE"}</b><span>${esc(t.m)} · ${esc(t.sens)} · ${esc(t.ses)} · ${esc(t.conf)} ${esc(t.ltf)}${t.d ? " · " + dateFr(t.d) : ""}${t.ok ? "" : " · hors plan"}</span><button type="button" class="icon-btn" data-tdel="${esc(t.id)}" aria-label="Retirer ce trade">✕</button></li>`).join("")}</ul></details>` : ""}`;
   },
 };

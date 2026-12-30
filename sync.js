@@ -3,7 +3,7 @@
 "use strict";
 
 const SY = { key: "juvsync.cfg", metaKey: "juvsync.meta", busy: false, again: false, tm: null, last: 0, err: "", applying: false };
-const SYNC_KEYS = ["trades", "tradesDel", "reviews", "monthReviews", "weeks", "prep", "events", "riskDays", "contracts", "valid", "checklist.v1", "checklists", "checklistsDel", "etudes", "etudesDel", "live", "zonePick", "prises"];
+const SYNC_KEYS = ["trades", "tradesDel", "reviews", "monthReviews", "weeks", "prep", "events", "riskDays", "contracts", "valid", "checklist.v1", "checklists", "checklistsDel", "etudes", "etudesDel", "live", "zonePick", "prises", "regles"];
 const syncCfg = () => { try { return JSON.parse(localStorage.getItem(SY.key)) || null; } catch (e) { return null; } };
 /* possible en ligne, et dans la version ordinateur ouverte sur ce PC. Pas par le Wi-Fi (adresse http sans protection) : la clé n'y serait pas à l'abri. */
 const syncable = () => !SERVED || ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -104,7 +104,7 @@ async function syncNow() {
 }
 /* des données sont arrivées d'un autre appareil : on rafraîchit, sauf si tu es en train d'écrire */
 function syncApplied() {
-  CL = loadCL(); updateMini();
+  rgApply(); CL = loadCL(); updateMini();
   const a = document.activeElement;
   if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { toast("Nouvelles données reçues."); return; }
   if (J.view !== "edit" && !SES.open && !etBusy()) { const y = window.scrollY; render(); window.scrollTo(0, y); }

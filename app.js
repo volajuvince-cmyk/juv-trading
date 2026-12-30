@@ -67,14 +67,14 @@ function sessionState(t) {
 /* frise de la journée : Asie (préparation), puis mes sessions (exécution) */
 const pct = (h) => `${(h / 24) * 100}%`;
 function timeline() {
-  const segs = [["asie", 20, 24, "Asie"], ...SESSIONS.map((s) => ["ny", s.a / 60, s.b / 60, s.court])]
+  const segs = [...(SESSIONS.some((s) => s.id === "Asie") ? [] : [["asie", 20, 24, "Asie"]]), ...SESSIONS.map((s) => ["ny", s.a / 60, s.b / 60, s.court])]
     .map(([c, a, b, n]) => `<div class="tl-seg ${c}" style="left:${pct(a)};width:${pct(b - a)}">${n}</div>`).join("");
   const ticks = [0, 4, 8, 12, 16, 20, 24].map((h) => `<span style="left:${pct(h)}">${String(h).padStart(2, "0")}h</span>`).join("");
   return `<section class="card tl">
     <div class="tl-head"><div><div class="kicker">Ta journée · heure de Toronto</div><div class="tl-now-t" id="tlTime">--:--</div></div><div class="tl-now-s" id="tlTxt"></div></div>
     <div class="tl-bar">${segs}<div class="tl-now" id="tlNow"></div></div>
     <div class="tl-ticks">${ticks}</div>
-    <div class="tl-legend"><span><i style="background:rgba(255,255,255,.12)"></i>Asie : préparation</span><span><i style="background:var(--red)"></i>Mes sessions : ${SES_TXT}</span></div>
+    <div class="tl-legend">${SESSIONS.some((s) => s.id === "Asie") ? "" : `<span><i style="background:rgba(255,255,255,.12)"></i>Asie : préparation</span>`}<span><i style="background:var(--red)"></i>Mes sessions : ${SES_TXT}</span></div>
   </section>`;
 }
 function updateTimeline() {
@@ -151,7 +151,7 @@ const CHECK = [
 ];
 const CONF_BTN = { IFVG: "IFVG", Breaker: "Breaker", none: "Aucune confirmation" };
 const ALL_IDS = CHECK.flatMap((s) => s.items.map((i) => i.id));
-const TOTAL = ALL_IDS.length;
+let TOTAL = ALL_IDS.length;
 
 function loadCL() {
   const v = DB.get("checklist.v1", null);
@@ -167,11 +167,11 @@ const nChecked = () => ALL_IDS.filter((id) => CL.checked[id]).length;
 
 function verdict() {
   const n = nChecked();
-  if (CL.modele === "none") return { k: "stop", t: "Pas de confirmation, pas de trade", s: "Aucune FVG contraire ni breaker n'a cassé en clôture. J'attends : le prix peut encore aller prendre de la liquidité." };
+  if (CL.modele === "none") return { k: "stop", t: "Pas de confirmation, pas de trade", s: `${RULE.confs.length === 2 ? "Aucune FVG contraire ni breaker n'a" : RULE.confs[0] === "IFVG" ? "Aucune FVG contraire n'a" : "Aucun breaker n'a"} cassé en clôture. J'attends : le prix peut encore aller prendre de la liquidité.` };
   if (CL.blocked) return { k: "stop", t: "Pas de trade, on attend le prochain scénario", s: "Une case ne peut pas être cochée honnêtement. Si un seul élément manque, je me méfie du trade." };
-  if (n === TOTAL && CL.modele) return { k: "go", t: "Checklist complète : ta séquence est respectée", s: "Toutes les cases sont cochées honnêtement. La décision reste la tienne : lot 0,01, stop derrière le dernier swing, BE à 1R, objectif 1,5R." };
+  if (n === TOTAL && CL.modele) return { k: "go", t: "Checklist complète : ta séquence est respectée", s: `Toutes les cases sont cochées honnêtement. La décision reste la tienne : lot ${lotT()}, stop derrière le dernier swing, BE à 1R, objectif ${rT(PLAN.tp)}.` };
   const reste = TOTAL - n + (CL.modele ? 0 : 1);
-  return { k: "wait", t: "Pas encore : pas de trade tant qu'une case manque", s: `Il reste ${reste} élément${reste > 1 ? "s" : ""} à valider${CL.modele ? "" : ", dont ta confirmation (IFVG ou breaker)"}.` };
+  return { k: "wait", t: "Pas encore : pas de trade tant qu'une case manque", s: `Il reste ${reste} élément${reste > 1 ? "s" : ""} à valider${CL.modele ? "" : `, dont ta confirmation (${RULE.confs.length === 2 ? "IFVG ou breaker" : RULE.confs[0]})`}.` };
 }
 
 function updateMini() {
@@ -326,6 +326,7 @@ window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); }
 // démarrage après le chargement de tous les modules (journal, stats, préparation, calendrier, analyse)
 window.addEventListener("DOMContentLoaded", async () => {
   await DB.boot();          // avec le serveur : on recharge les données du dossier du projet
+  rgApply(); // mes règles, celles de la 3.0 si je n'ai rien changé
   CL = loadCL();
   tickClock();
   setInterval(tickClock, 15000);

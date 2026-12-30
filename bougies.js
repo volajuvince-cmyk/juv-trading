@@ -403,7 +403,7 @@ function fibZone(B, tf, px, bias = 0) {
     if (leg.dir ? f.dir !== leg.dir || f.i0 < leg.i : f.iEnd < leg.i) return;
     if (f.top <= leg.lo || f.bot >= leg.hi) return;
     const z = { ...f, tf, tEnd: B[f.iEnd].t + TF_MS[tf], leg, legT: B[leg.i].t, side: f.mid >= leg.eq ? "Premium" : "Discount", pd: f.dir === -1 ? f.mid >= leg.eq : f.mid <= leg.eq };
-    if (!z.pd) { bads.push(z); return; }
+    if (!z.pd && RULE.fib) { bads.push(z); return; }
     const q = all.find((o) => o.iEnd === z.iEnd);
     if (bias && z.dir !== bias) { if (!q) all.push({ ...z, main: false, con: true }); return; } // contre le biais journalier : montrée, jamais suivie d'office
     if (!q) all.push({ ...z, main: top }); else if (top) q.main = true;
@@ -476,7 +476,7 @@ function readSeq(M15, z, now, D) {
   const old = () => x.n === 4 && now - x.at[3].t > 3 * TF_MS[x.tf];
   const keep = () => { px = x; past = { t: x.at[3].t + TF_MS[x.tf], tf: x.tf, conf: x.conf, sl: x.ext, en: x.open ? x.open.p : null, z: x.at[2].z, cont: !!x.cont }; };
   for (let g = 0; g < 60 && old(); g++) { keep(); x = readExec(M15, z.dir, { ...z, after: past.t }); }
-  if (past && D && past.en != null && (past.en - past.sl) * z.dir > 0 && x.n < 2) {
+  if (RULE.cont && RULE.ltf.includes("M15") && past && D && past.en != null && (past.en - past.sl) * z.dir > 0 && x.n < 2) {
     const R = Math.abs(past.en - past.sl), q = posLiqs({ data: D }, z.dir, past.en, past.t).find((o) => Math.abs(o.p - past.en) / R >= PLAN.tp1), B = q && { t: past.t, sl: past.sl, tgt: q.p }, first = x;
     if (B) for (let g = 0; g < 20; g++) { const c = readCont(M15, z.dir, B, past.t); x = c && c.n > first.n ? c : first; if (!old()) break; keep(); }
   }
@@ -502,7 +502,7 @@ const overlap = (a, b) => a && b && a.top >= b.bot && a.bot <= b.top;
 function analyse(data, market, now = Date.now(), pick = zPick(market)) {
   const { D, H4, H1, M15, px } = data, dec = mkOf(market).dec != null ? mkOf(market).dec : mkOf(market).pip ? 5 : px < 10 ? 5 : px < 1000 ? 3 : 2;
   // 1 · biais journalier · 2 · zone dans le même sens · 3 · confirmation M30 / M15, à la clôture de cassure
-  const day0 = dayBias(D), bias = day0.d, a = fibZone(H4, "H4", px, bias), b = fibZone(H1, "H1", px, bias), { best, mine, L } = pickZone(a, b, M15, now, pick, data);
+  const day0 = dayBias(D), bias = RULE.day ? day0.d : 0, only = (q, on) => (on ? q : { ...q, f: null, all: [], bad: null, con: null }), a = only(fibZone(H4, "H4", px, bias), RULE.h4), b = only(fibZone(H1, "H1", px, bias), RULE.h1), { best, mine, L } = pickZone(a, b, M15, now, pick, data);
   const zone = best && best.z, dir = zone ? zone.dir : 0, leg = zone && zone.leg, legT = zone && zone.legT;
   let where = null;
   if (zone) {
@@ -516,9 +516,9 @@ function analyse(data, market, now = Date.now(), pick = zPick(market)) {
   const dq = typeof dayQuality === "function" ? dayQuality(isoToday(), market) : { k: "ok", reasons: [] };
   const q4 = h4Liquidity(H4), liq = dir === 1 ? q4.bsl : dir === -1 ? q4.ssl : null, against = !!(zone && bias && dir !== bias);
   // le PDH ou le PDL à viser est de l'autre côté : j'attends qu'il soit pris, ou que la journée finisse
-  const pd = dayLiq(D, M15, px, now), hold = !!(zone && !against && !mkOf(market).ref && pd && pd.d && pd.d !== dir && !pd.hit);
+  const pd = RULE.pd ? dayLiq(D, M15, px, now) : null, hold = !!(zone && !against && !mkOf(market).ref && pd && pd.d && pd.d !== dir && !pd.hit);
   const k = dq.k === "bad" || !zone || against ? "none" : x.n === 4 && !late && !hold && day && ses && dq.k !== "warn" ? "aplus" : "form";
-  return { ltf: x.tf, bias, bLvl: day0.lvl, bT: day0.t, bKnown: day0.known, pd, pdz: dayTaken(M15, pd, x.cont || zone, dir, x), hold, against, con: a.con || b.con, dir, zone, leg, legT, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, k, x, cont: x.n ? x.cont || null : null, past, held, mine, others, a, b, late, day, ses, dq, liq, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(now), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t, data: { D, H4, H1, M15 }, m: market, px0: px };
+  return { ltf: x.tf, bias, bLvl: day0.lvl, bT: day0.t, bKnown: RULE.day && day0.known, pd, pdz: dayTaken(M15, pd, x.cont || zone, dir, x), hold, against, con: a.con || b.con, dir, zone, leg, legT, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, k, x, cont: x.n ? x.cont || null : null, past, held, mine, others, a, b, late, day, ses, dq, liq, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(now), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t, data: { D, H4, H1, M15 }, m: market, px0: px };
 }
 
 /* ═════════ affichage ═════════ */
@@ -595,7 +595,7 @@ async function zoneWatch() {
       const key = isoToday() + "|" + m;
       if (r.where === "Sur la zone" && r.zone && !r.against && !done[key]) {
         done[key] = Date.now();
-        const msg = `${m} : le prix est sur ta zone d'attaque (FVG ${r.zTf} ${fmtNum(r.zone.bot, r.dec)}–${fmtNum(r.zone.top, r.dec)}). Passe en M30 puis M15 et attends ta confirmation.${r.hold ? ` ${pdWait(r)}` : ""}`;
+        const msg = `${m} : le prix est sur ta zone d'attaque (FVG ${r.zTf} ${fmtNum(r.zone.bot, r.dec)}–${fmtNum(r.zone.top, r.dec)}). Passe en ${ltfT("puis")} et attends ta confirmation.${r.hold ? ` ${pdWait(r)}` : ""}`;
         showNotif("Juv Trading · zone atteinte", msg, "zone-" + m, "./#analyse");
         toast(msg, 8000);
       }

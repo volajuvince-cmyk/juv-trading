@@ -4,8 +4,16 @@
    Une mèche ou un rejet dans la FVG n'est pas une cassure. */
 "use strict";
 
-const PLAN = { tp1: 1, tp: 1.5, max: 2 }; // en R : BE à tp1, objectif tp, jamais plus loin que max
+const PLAN = { tp1: 1, tp: 1.5, max: 2, trades: 2, losses: 2, lot: 0.01 }; // en R : BE à tp1, objectif tp, jamais plus loin que max ; puis mes limites du jour
+/* ce que l'application lit. Ces valeurs sont celles de la 3.0 ; regles.js les remplace par les réglages de la personne */
+const RULE = { day: true, pd: true, h4: true, h1: true, fib: true, confs: ["IFVG", "Breaker"], ltf: ["M30", "M15"], cont: true };
 const CONFS = ["IFVG", "Breaker"];
+/* mes réglages, en mots */
+const rT = (v) => `${String(v).replace(".", ",")}R`;
+const lotT = () => String(PLAN.lot).replace(".", ",");
+const ltfT = (w = "ou") => RULE.ltf.join(` ${w} `);
+const zNo = () => [RULE.h4 && "en H4", RULE.h1 && "en H1"].filter(Boolean).join(" ni ");
+const suT = () => (RULE.confs.length === 2 ? "la FVG contraire, ou le breaker" : RULE.confs[0] === "IFVG" ? "la FVG contraire" : "le breaker");
 const EXEC_STEPS = [
   ["Le prix arrive dans ma FVG", "Ma FVG H4 (ou H1), en premium pour vendre, en discount pour acheter."],
   ["Prise de liquidité", "En M30 ou M15, le prix dépasse un sommet pour vendre, un creux pour acheter. S'il en a déjà laissé un dans ma zone, c'est celui-là. Je n'entre pas encore."],
@@ -74,9 +82,9 @@ function execSeq(E, dir, s, s0 = s, co = null) {
       } else if (sw && X[k].h > X[ext].h) ext = k;
       if (!sw) continue;
       const alive = (f) => { for (let z = f.e + 1; z < k; z++) if (X[z].c < f.bot) return false; return true; };
-      const g = gaps.filter((f) => f.e > a && f.e <= ext + 1 && f.e < k && alive(f)).pop();
+      const g = RULE.confs.includes("IFVG") && gaps.filter((f) => f.e > a && f.e <= ext + 1 && f.e < k && alive(f)).pop();
       sup = g ? { ...g, conf: "IFVG" } : null;
-      if (!sup) { const b = block(a); if (b && b.e < k && alive(b)) sup = { ...b, conf: "Breaker" }; }
+      if (!sup && RULE.confs.includes("Breaker")) { const b = block(a); if (b && b.e < k && alive(b)) sup = { ...b, conf: "Breaker" }; }
       if (sup && X[k].c < sup.bot) {
         if (co) { R.fv = fv; R.at[0].t = E[tk].t; }
         R.n = 4; R.conf = sup.conf; R.ext = back(X[ext].h);
@@ -92,7 +100,7 @@ function execSeq(E, dir, s, s0 = s, co = null) {
     if (co) { R.fv = fv; if (fv) R.at[0].t = E[tk].t; else R.n = 0; }
     if (sw) { R.n = 2; R.at.push(sw); R.ext = back(X[ext].h); }
     if (sup) { R.n = 3; R.conf = sup.conf; R.at.push({ t: E[Math.max(sup.e, sw.k)].t, z: zone(sup), conf: sup.conf }); }
-    else if (sw) R.note = "Liquidité prise, mais pas encore de FVG contraire ni de breaker à tracer.";
+    else if (sw) R.note = `Liquidité prise, il manque encore ${suT()}.`;
     return R;
   };
   let r = one(s);
@@ -138,6 +146,7 @@ function readExec(M15, dir, z, hours = 24) {
     for (let i = E.length - 1; i >= 0 && E[i].t >= (z.tEnd || 0) && prev - E[i].t <= hours * 3600000; i--) if (E[i].h >= z.bot && E[i].l <= z.top) { s0 = i; prev = E[i].t; if (E[i].t >= (z.after || 0)) start = i; }
     return start < 0 ? { tf, n: 0, at: [], state: M15_STATES[0], start, E } : { tf, start, E, ...execSeq(E, dir, start, s0) };
   };
+  if (RULE.ltf.length === 1) return RULE.ltf[0] === "M30" ? read(m30From(M15), "M30") : read(M15, "M15");
   const a = read(m30From(M15), "M30"), b = read(M15, "M15");
   return b.n > a.n ? b : a;
 }
@@ -158,4 +167,4 @@ function h4Liquidity(H4, maxAge = 6) {
   const ssl = sl.filter((s) => s.k < 0 && s.p < px).sort((a, b) => b.p - a.p)[0] || null;
   return { last: ev[0] || null, bsl: bsl && bsl.p, ssl: ssl && ssl.p };
 }
-if (typeof module !== "undefined") module.exports = { execSeq, readExec, m30From, h4Liquidity, EXEC_STEPS, M15_STATES, PLAN };
+if (typeof module !== "undefined") module.exports = { execSeq, readExec, m30From, h4Liquidity, EXEC_STEPS, M15_STATES, PLAN, RULE };

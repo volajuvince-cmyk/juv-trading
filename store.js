@@ -187,7 +187,7 @@ const SESSIONS = [
 ];
 const hh = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}h`;
 const sesHours = (s) => `${hh(s.a)}–${hh(s.b)}`;
-const SES_TXT = SESSIONS.map((s) => `${s.id} ${sesHours(s)}`).join(", ");
+let SES_TXT = SESSIONS.map((s) => `${s.id} ${sesHours(s)}`).join(", ");
 const sessionAt = (mins) => SESSIONS.find((s) => mins >= s.a && mins < s.b) || null;
 /* choix radio : une ancienne valeur absente de la liste reste affichée, pour ne pas la perdre en enregistrant */
 const withCur = (opts, cur) => (cur && !opts.includes(cur) ? [...opts, cur] : opts);

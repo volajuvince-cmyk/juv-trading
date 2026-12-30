@@ -97,8 +97,8 @@ function svText(r, P, S) {
   const f = anF(r), d = P.d, sell = d === -1, go = sell ? "descendre" : "monter", back = sell ? "remonte" : "redescend", up = sell ? "au-dessus de" : "sous", dn = sell ? "sous" : "au-dessus de", hl = sell ? "haut" : "bas";
   const k = svCase(P, S), band = S.n ? (S.hi - S.lo < 0.12 * S.a ? `vers ${f(sell ? S.lo : S.hi)}` : `entre ${f(S.lo)} et ${f(S.hi)}`) : "", st = f(P.stop);
   const H = {
-    tp2: ["go", "Ton objectif 1,5R est touché", "Ton plan : prendre le gain, ou viser 2R au maximum."],
-    tp1: ["go", "1R est fait, le plus dur est passé", P.be ? "Ton stop est à l'entrée. Tu laisses le prix aller vers 1,5R." : `Ton plan demande maintenant le stop à BE, à ${f(P.en)}.`],
+    tp2: ["go", `Ton objectif ${rT(PLAN.tp)} est touché`, `Ton plan : prendre le gain, ou viser ${rT(PLAN.max)} au maximum.`],
+    tp1: ["go", "1R est fait, le plus dur est passé", P.be ? `Ton stop est à l'entrée. Tu laisses le prix aller vers ${rT(PLAN.tp)}.` : `Ton plan demande maintenant le stop à BE, à ${f(P.en)}.`],
     lost: ["live", "Attention, ta confirmation ne tient plus", `Une bougie M15 a clôturé ${up} la zone qui t'avait donné ton entrée.`],
     run: ["go", "Le prix avance dans ton sens", "Rien à toucher avant 1R."],
     worse: ["live", `Attention, il ${back} de plus en plus ${hl}`, `Le prix bloque ${band}, et chaque rejet va plus loin contre toi.`],
@@ -124,7 +124,7 @@ function svText(r, P, S) {
   const say = k === "tp1" || k === "tp2" ? "" : { lost: "Ce signe est sérieux : le stop est touché bien plus souvent que d'habitude. Mais le prix est déjà loin de ton entrée, et sortir à ce moment n'a pas donné un meilleur résultat moyen que laisser le stop décider.", deep: "Le stop est touché bien plus souvent que d'habitude. Pourtant, sortir à ce moment n'a pas donné un meilleur résultat moyen que laisser le stop décider.", worse: "C'est moins bon que d'habitude. Sortir à ce moment n'a pas donné un meilleur résultat moyen que rester.", press: "C'est un peu mieux que d'habitude, sans être une garantie.", run: "C'est nettement mieux que d'habitude, sans être une garantie.", block: "C'est comme d'habitude. 4 trades sur 10 se font repousser trois fois ou plus avant 1R, et ça ne dit pas s'ils vont perdre.", two: "C'est comme d'habitude : 6 trades sur 10 se font repousser au moins deux fois avant 1R." }[k] || "C'est ce qui arrive d'habitude avec tes règles.";
   // 4 · les prix à surveiller
   const wt = [], obs = posLiqs(r, d, P.en, P.t).find((o) => (o.p - (S.n ? (sell ? S.lo : S.hi) : r.px)) * d > 0), one = P.en + d * PLAN.tp1 * P.r, tp = P.en + d * PLAN.tp * P.r, edge = sell ? S.lo : S.hi;
-  const good = P.hit === "tp2" ? [] : P.hit === "tp1" ? [[tp, "ok", `Objectif 1,5R à ${f(tp)}`, "Tu prends ton gain."]]
+  const good = P.hit === "tp2" ? [] : P.hit === "tp1" ? [[tp, "ok", `Objectif ${rT(PLAN.tp)} à ${f(tp)}`, "Tu prends ton gain."]]
     : S.n >= 2 && (one - edge) * d > 0 ? [[edge, "ok", `Clôture M15 ${dn} ${f(edge)}`, `Le blocage cède. Le prix peut aller vers 1R, à ${f(one)}.`]] : [[one, "ok", `1R à ${f(one)}`, "Tu passes ton stop à BE."]];
   if (obs && P.hit !== "tp2" && (tp - obs.p) * d > 0) good.push([obs.p, "warn", `${obs.n} à ${f(obs.p)}`, `Liquidité ${(one - obs.p) * d > 0 ? "avant 1R" : "entre 1R et ton objectif"} : le prix peut s'y retourner.`]);
   good.sort((x, y) => (x[0] - y[0]) * d).forEach((x) => wt.push(x.slice(1)));
@@ -145,7 +145,7 @@ function svHtml(r) {
     <div class="pm-g">
       <div class="pm-s"><h3><i>1</i>Ce qui se passe</h3><p>${t.a}</p></div>
       <div class="pm-s"><h3><i>2</i>${S.n < 2 ? "Est-ce que ça bloque ?" : "Pourquoi ça bloque"}</h3><p>${t.w}</p></div>
-      <div class="pm-s"><h3><i>3</i>Est-ce que je dois m'inquiéter ?</h3>${t.say ? `${t.T !== t.A ? svBar(t.T, `${fmtNum(t.T[0], 0)} trades passés dans ce cas`) : ""}${svBar(t.A, `D'habitude (${fmtNum(t.A[0], 0)} trades)`)}<div class="sv-lg"><span class="l">Stop</span><span class="b">BE</span><span class="g">Objectif 1,5R</span></div><p>${t.say} <b>Ton plan ne change pas : ton stop ou ton objectif.</b></p>` : `<p>${t.k === "tp1" ? `Dans le passé, après 1R, ${Math.round((t.A[3] / (t.A[2] + t.A[3])) * 100)} % des trades sont allés jusqu'à 1,5R. Les autres sont sortis à BE.` : "Ton plan est rempli. Il ne reste qu'à sortir proprement."}</p>`}</div>
+      <div class="pm-s"><h3><i>3</i>Est-ce que je dois m'inquiéter ?</h3>${!rgBase() ? `<p>Tes règles ne sont plus celles du test sur 2 ans : je n'ai pas de chiffres à te montrer. <b>Ton plan ne change pas : ton stop ou ton objectif.</b></p>` : t.say ? `${t.T !== t.A ? svBar(t.T, `${fmtNum(t.T[0], 0)} trades passés dans ce cas`) : ""}${svBar(t.A, `D'habitude (${fmtNum(t.A[0], 0)} trades)`)}<div class="sv-lg"><span class="l">Stop</span><span class="b">BE</span><span class="g">Objectif 1,5R</span></div><p>${t.say} <b>Ton plan ne change pas : ton stop ou ton objectif.</b></p>` : `<p>${t.k === "tp1" ? `Dans le passé, après 1R, ${Math.round((t.A[3] / (t.A[2] + t.A[3])) * 100)} % des trades sont allés jusqu'à 1,5R. Les autres sont sortis à BE.` : "Ton plan est rempli. Il ne reste qu'à sortir proprement."}</p>`}</div>
       <div class="pm-s me"><h3><i>4</i>Ce que je surveille</h3><ul class="pm-a">${t.wt.map(([k, a, b]) => `<li class="k-${k}"><b>${a}</b><span>${b}</span></li>`).join("")}</ul></div>
     </div>
     ${film ? anDet("svf", "Le film du trade, essai par essai", `<ol class="hi">${film}</ol>`).replace('class="card"', 'class="sv-d"') : ""}

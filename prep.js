@@ -33,13 +33,13 @@ function prepNow(p, m) {
   if (b == null && !k) return { k: "wait", t: "Je commence par le Daily", s: "Je note mon biais journalier. Je cherche ensuite une FVG dans le même sens." };
   if (prepCon(p)) return { k: "stop", t: "Je passe, c'est contre la tendance", s: `Ma FVG demande des ${want}, mais mon biais journalier est ${anBT(b)}. J'attends une FVG pour des ${bw}.` };
   if (d == null) return { k: "wait", t: b ? `Je cherche une FVG pour des ${bw}` : "Je cherche ma FVG", s: "Je regarde en H4. S'il n'y en a pas de valable, je regarde en H1." };
-  if (d === 0) return { k: "stop", t: "Je passe", s: `Pas de FVG en H4 ni en H1 : ${m} n'est pas négociable pour moi aujourd'hui.` };
+  if (d === 0) return { k: "stop", t: "Je passe", s: `Pas de FVG ${zNo()} : ${m} n'est pas négociable pour moi aujourd'hui.` };
   if (f.ok === false) return { k: "stop", t: "Je passe", s: `Ma FVG ${d === 1 ? "haussière est en premium" : "baissière est en discount"} : elle n'est pas valable.` };
   if (!f.side) return { k: "wait", t: "Je trace mon Fibonacci", s: `Ma FVG doit être en ${d === 1 ? "discount, sous" : "premium, au-dessus de"} 50 %.` };
   if (k === 0) return { k: "wait", t: `J'attends le prix pour des ${want}`, s: "Je ne fais rien tant qu'il n'est pas dans ma FVG." };
-  if (k === 1) return { k: "wait", t: "J'attends la prise de liquidité", s: "Le prix est dans ma FVG. Je passe en M30 et M15." };
+  if (k === 1) return { k: "wait", t: "J'attends la prise de liquidité", s: `Le prix est dans ma FVG. Je passe en ${ltfT("et")}.` };
   if (k === 2) return { k: "wait", t: "Je trace la FVG contraire", s: "S'il n'y en a pas, je prends le breaker." };
-  if (k === 3) return { k: "live", t: "J'attends la clôture", s: "Une bougie M30 ou M15 doit clôturer au-delà. Une mèche ne compte pas." };
+  if (k === 3) return { k: "live", t: "J'attends la clôture", s: `Une bougie ${ltfT()} doit clôturer au-delà. Une mèche ne compte pas.` };
   return { k: "go", t: "Ma confirmation est là", s: "Je passe par ma checklist avant tout." };
 }
 /* mon plan, dessiné sur le graphique en direct */
@@ -68,9 +68,9 @@ function prepShapes(r, tf, B) {
 function prepDay() {
   const d = P.date, now = d === isoToday(), q = dayQuality(d), wd = weekdayOf(d), dr = dayRule(d), evs = eventsOn(d).sort((a, b) => a.time.localeCompare(b.time)), plan = !!MARCHES[wd];
   const s = q.k === "bad" ? ["stop", now ? "Pas de trade aujourd'hui" : "Pas de trade ce jour-là", "Je peux préparer pour m'entraîner."] : !plan ? ["wait", wd === 0 ? "Jour de préparation" : "Jour de repos", "Ce n'est pas un jour de trading de mon plan."]
-    : dr.k === "stop" ? ["stop", "Journée fermée", dr.losses >= 2 ? "2 pertes : je reviens demain." : "2 trades pris : c'est mon maximum."] : q.k === "warn" ? ["live", "Prudence", "Je trade moins, et seulement si tout est propre."] : ["go", now ? "Je peux trader" : "Bon jour pour trader", `Mes sessions : ${SESSIONS.map((x) => `${hh(x.a)}–${hh(x.b)}`).join(", ")}.`];
+    : dr.k === "stop" ? ["stop", "Journée fermée", dr.losses >= PLAN.losses ? `${rN(PLAN.losses, "perte")} : je reviens demain.` : `${rN(PLAN.trades, "trade")} pris : c'est mon maximum.`] : q.k === "warn" ? ["live", "Prudence", "Je trade moins, et seulement si tout est propre."] : ["go", now ? "Je peux trader" : "Bon jour pour trader", `Mes sessions : ${SESSIONS.map((x) => `${hh(x.a)}–${hh(x.b)}`).join(", ")}.`];
   return `<section class="card pd n-${s[0]}"><div class="pd-h"><div><small>${esc(dateFr(d))}</small><strong>${s[1]}</strong><p>${s[2]}</p></div>
-      <div class="an-n"><b>${dr.n}<span>/2</span></b><small>trades · ${dr.acc.toLowerCase()}</small></div></div>
+      <div class="an-n"><b>${dr.n}<span>/${PLAN.trades}</span></b><small>trades · ${dr.acc.toLowerCase()}</small></div></div>
     ${q.reasons.length ? `<div class="chips">${q.reasons.map((r) => `<span class="chip ${r.k === "bad" ? "red" : "gold"}" title="${esc(r.t)}">${esc(r.s || r.t)}</span>`).join("")}</div>` : ""}
     ${dayLine(d, evs)}
     <p class="note pd-e">${evs.length ? `${evs.map((e) => `<b>${esc(e.time || "?")}</b> ${esc(e.title)}`).join(" · ")}. ` : "Aucune annonce importante connue. "}<a href="#calendrier" class="lnk">Calendrier</a></p></section>`;
@@ -113,8 +113,8 @@ function pagePrep() {
         ${step(2, "Fibonacci", fib.ok === true, `<div class="row2">${inp("fibB", "Bas du mouvement")}${inp("fibH", "Haut du mouvement")}</div>
           ${fib.calc ? "" : `<div class="field"><span>Ou je le lis sur mon graphique</span>${radios("pos", ["Premium", "Discount"], p.pos)}</div>`}
           <p class="pf-f ${fib.ok === false ? "k-bad" : fib.ok ? "k-ok" : ""}">${fib.eq != null ? `50 % à ${fmtNum(fib.eq, 5)}. ` : ""}${fib.side ? `Ma FVG est en ${fib.side.toLowerCase()}${fib.ok ? " : valable." : fib.ok === false ? " : je passe." : "."}` : "Baissière en premium, haussière en discount."}</p>`)}
-        ${step(3, "Ma confirmation · M30 ou M15", k === 4, `${radios("m15", M15_STATES, p.m15, "pl")}
-          <div class="field"><span>J'attends la cassure de</span>${radios("conf", CONFS, p.conf)}</div>`)}
+        ${step(3, `Ma confirmation · ${ltfT()}`, k === 4, `${radios("m15", M15_STATES, p.m15, "pl")}
+          <div class="field"><span>J'attends la cassure de</span>${radios("conf", CONFS.filter((c) => RULE.confs.includes(c) || c === p.conf), p.conf)}</div>`)}
         <details data-det="prepx" ${AN.open.prepx ? "open" : ""}><summary>Facultatif</summary><div class="fields">
           <div class="field"><span>Le prix par rapport à ma FVG</span>${radios("distZone", ["En cours", "Proche", "Sur la zone"], p.distZone)}</div></div></details>
       </form>

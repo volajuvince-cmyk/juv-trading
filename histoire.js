@@ -12,7 +12,7 @@ function hiWhy(k, r) {
   if (!z.valid) return `Une bougie ${tf} a clôturé au-delà de la FVG : elle est cassée.`;
   const dir = +k.split("|")[2];
   if (r.bias && dir !== r.bias) return `Le Daily est ${r.bias === 1 ? "haussier" : "baissier"} : je ne suis plus les zones ${dir === 1 ? "d'achat" : "de vente"}.`;
-  if (![...r.a.all, ...r.b.all].some((q) => zKey(q) === k)) return "Le Fibonacci a bougé avec un nouveau swing : la FVG n'est plus du bon côté.";
+  if (![...r.a.all, ...r.b.all].some((q) => zKey(q) === k)) return RULE.fib ? "Le Fibonacci a bougé avec un nouveau swing : la FVG n'est plus du bon côté." : "Un nouveau swing a changé mes zones.";
   return r.zone && r.zone.tf === "H4" && tf === "H1" ? "Une FVG H4 valable passe avant le H1." : "L'ancienne zone reste valable, mais celle-ci est plus proche ou plus avancée.";
 }
 async function hiRun(m) {
@@ -28,10 +28,10 @@ async function hiRun(m) {
         if (k !== was.k) say(z ? "" : "bad", z ? `Je suis ${z.dir === 1 ? "les achats" : "les ventes"} ${z.tf} ${f(z.bot)} – ${f(z.top)}` : "Plus de zone valable : je passe", hiWhy(was.k, q));
         const same = k === was.k, up = same ? n > was.n : n > 2, next = same && was.n === 6 && n < 6;
         if (n === 6 && !q.held && (up || q.x.at[3].t !== was.brk)) say("ok", `6/6 · clôture ${q.x.tf} au-delà (${q.x.conf})`, "Ma confirmation. Deux bougies plus tard, il est trop tard pour entrer.");
-        else if (n < 6 && (up || (next && n > 3))) say("", `${n}/6 · ${AN_STEPS[n - 1]}`, n > 3 ? pdzSay(q).trim() : "");
+        else if (n < 6 && (up || (next && n > 3))) say("", `${n}/6 · ${anSteps()[n - 1]}`, n > 3 ? pdzSay(q).trim() : "");
         else if (same && n < was.n && was.n < 6) say("", `Retour à ${n}/6`, q.x.restart ? "La cassure précédente a échoué : nouvelle séquence." : "La FVG contraire ou le contact lu avant ne compte plus.");
         if (q.held && !was.held && same) say("", "Trop tard pour entrer", `La cassure date de ${anHm(q.past.t)}. Je garde la séquence à l'écran et j'attends la suivante.`);
-        if (q.past && q.past.res && q.past.res !== "open" && same && (was.past !== q.past.t || was.res !== q.past.res)) say(q.past.res === "sl" ? "bad" : "ok", { tp1: "TP1 (1R) touché", tp2: "Objectif 1,5R touché", be: "Retour à l'entrée : BE", sl: "Stop touché" }[q.past.res], `Pour la cassure de ${anHm(q.past.t)}.`);
+        if (q.past && q.past.res && q.past.res !== "open" && same && (was.past !== q.past.t || was.res !== q.past.res)) say(q.past.res === "sl" ? "bad" : "ok", { tp1: "TP1 (1R) touché", tp2: `Objectif ${rT(PLAN.tp)} touché`, be: "Retour à l'entrée : BE", sl: "Stop touché" }[q.past.res], `Pour la cassure de ${anHm(q.past.t)}.`);
       }
       was = { k, n, held: q.held, brk: q.x.n === 4 ? q.x.at[3].t : was && was.brk, past: q.past && q.past.t, res: q.past && q.past.res };
       if (i % 8 === 0) await new Promise((ok) => setTimeout(ok, 0)); // la page reste fluide

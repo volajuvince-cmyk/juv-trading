@@ -28,7 +28,7 @@ function prAnswer(m, P) {
 }
 function prAnswerSet(m, yes) {
   const r = AN.res[m], P = prPos(r); if (!P || prAnswer(m, P)) return;
-  const lot = tcNum(RK.lot || "0,01"), p = { id: prId(m, P.t), m, d: P.d, en: P.en, sl: P.sl, t: P.t, t0: P.t, lot: lot > 0 ? lot : 0.01, dec: r.dec, zoneTf: r.zTf || "", conf: CONFS.includes(P.conf) ? P.conf : "", ltf: P.tf || "", against: !!r.against, cont: !!P.cont, st: yes ? "open" : "no" };
+  const lot = tcNum(RK.lot || lotT()), p = { id: prId(m, P.t), m, d: P.d, en: P.en, sl: P.sl, t: P.t, t0: P.t, lot: lot > 0 ? lot : PLAN.lot, dec: r.dec, zoneTf: r.zTf || "", conf: CONFS.includes(P.conf) ? P.conf : "", ltf: P.tf || "", against: !!r.against, cont: !!P.cont, st: yes ? "open" : "no" };
   prPut(p); PR.panel = null; anPaint();
   if (!yes) { toast("Noté : pas prise. Rien ne va dans ton journal."); return; }
   if (!["sl", "be", "tp2"].includes(P.st)) toast("C'est noté. À la clôture, ce trade ira tout seul dans ton journal.", 5000);
@@ -91,7 +91,7 @@ function prMiss(p, date, h) {
   if (p.against) q.push("Contre le biais journalier");
   if (tradeSes({ hEntree: h }) === "Hors session" && !mkOf(p.m).synth) q.push("Hors session");
   // sans compte choisi, la limite du jour n'est dépassée à coup sûr que si elle l'est dans les deux comptes
-  const full = (acc) => { const x = T.filter((t) => t.compte === acc || !COMPTES.includes(t.compte)); return x.length + others >= 2 || x.filter((t) => t.r < 0 && (t.hSortie || "") <= h).length >= 2; };
+  const full = (acc) => { const x = T.filter((t) => t.compte === acc || !COMPTES.includes(t.compte)); return x.length + others >= PLAN.trades || x.filter((t) => t.r < 0 && (t.hSortie || "") <= h).length >= PLAN.losses; };
   if (COMPTES.every(full)) q.push("Au-delà du maximum du jour");
   if (typeof dayQuality === "function" && dayQuality(date, p.m).k === "bad") q.push("Jour à éviter");
   return q;
@@ -125,7 +125,7 @@ function prOpenHtml(p) {
   const inp = (n, l, v, x = 'type="text" inputmode="decimal"') => `<label class="field"><span>${l}</span><input ${x} name="${n}" value="${esc(v)}" autocomplete="off"></label>`;
   const st = er === "gap" ? ["Je n'ai pas toutes les bougies", "Il en manque depuis ton entrée, alors je ne conclus rien. Dis-moi comment tu es sorti."]
     : er === "net" && !e ? ["Prix indisponible", "Je réessaie toutes les 20 secondes."]
-      : e && e.r1 ? ["1R est fait, ton stop va à BE", `Mets-le à ${f(p.en)} chez ton courtier. Objectif 1,5R à ${f(prAt(p, PLAN.tp))}.`]
+      : e && e.r1 ? ["1R est fait, ton stop va à BE", `Mets-le à ${f(p.en)} chez ton courtier. Objectif ${rT(PLAN.tp)} à ${f(prAt(p, PLAN.tp))}.`]
         : ["Position prise, je la suis", `Stop ${f(p.sl)}, BE quand le prix touche ${f(prAt(p, 1))}, objectif ${f(prAt(p, PLAN.tp))}.`];
   const pan = k === "out" ? `<form class="tcf pr-f" data-prf="out" data-id="${esc(p.id)}">${inp("p", "Mon prix de sortie", e && e.px != null ? e.px.toFixed(p.dec) : "")}<button class="btn red" type="submit">Noter dans mon journal</button>${prBtn("shut", p.id, "Annuler")}</form>`
     : k === "fix" ? `<form class="tcf pr-f" data-prf="fix" data-id="${esc(p.id)}">${inp("en", "Mon entrée", p.en.toFixed(p.dec))}${inp("sl", "Mon stop", p.sl.toFixed(p.dec))}${inp("lot", "Lot", String(p.lot).replace(".", ","))}${inp("h", "Heure d'entrée", tcHm(p.t0), 'type="time"')}<button class="btn red" type="submit">Enregistrer</button>${prBtn("shut", p.id, "Annuler")}</form>`
@@ -159,7 +159,7 @@ function prNote(t) {
   const n = !COMPTES.includes(t.compte) ? `<div class="pr-a"><b>C'était en démo ou en réel ?</b>${accPick(t.id)}</div>` : "";
   if (!t.auto) return n;
   const f = (v) => fmtNum(v, tcDec(v));
-  return `${n}<p class="note">Noté tout seul par l'application : ${t.cont ? "continuation, " : ""}entrée ${f(t.en)}, stop ${f(t.sl)}, lot ${String(t.lot).replace(".", ",")}${t.fin === "man" ? ", sortie à ton prix" : ", BE à 1R et sortie à 1,5R comme dans ton plan"}.${t.gap ? " Le marché a ouvert plus loin que ton stop." : ""} Si ton courtier affiche autre chose, corrige avec « Modifier ».</p>`;
+  return `${n}<p class="note">Noté tout seul par l'application : ${t.cont ? "continuation, " : ""}entrée ${f(t.en)}, stop ${f(t.sl)}, lot ${String(t.lot).replace(".", ",")}${t.fin === "man" ? ", sortie à ton prix" : ", avec les règles de ton plan"}.${t.gap ? " Le marché a ouvert plus loin que ton stop." : ""} Si ton courtier affiche autre chose, corrige avec « Modifier ».</p>`;
 }
 
 /* ═════════ actions ═════════ */

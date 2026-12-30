@@ -22,7 +22,7 @@ function posDraw(P, B, f) {
   return (g, X, Y, W, tag) => {
     const a = X(anIdx(B, P.t)), z = P.end ? X(anIdx(B, P.end)) : W, b = Math.min(W, Math.max(z, a + 70)); if (a == null || a > W || b < 0) return;
     const ye = Y(P.en), box = (p, c) => { const y = Y(p); g.fillStyle = c; g.fillRect(a, Math.min(y, ye), b - a, Math.abs(y - ye)); };
-    const L = [[P.tp2, `Objectif 1,5R ${f(P.tp2)}`, TR_COL.up, []], [P.tp1, `TP1 · BE ${f(P.tp1)}`, TR_COL.up, [4, 3]], [P.en, `${P.d === 1 ? "Achat" : "Vente"} ${f(P.en)}`, "#fff", []], [P.sl, `Stop ${f(P.sl)}`, TR_COL.dn, []]];
+    const L = [[P.tp2, `Objectif ${rT(PLAN.tp)} ${f(P.tp2)}`, TR_COL.up, []], [P.tp1, `TP1 · BE ${f(P.tp1)}`, TR_COL.up, [4, 3]], [P.en, `${P.d === 1 ? "Achat" : "Vente"} ${f(P.en)}`, "#fff", []], [P.sl, `Stop ${f(P.sl)}`, TR_COL.dn, []]];
     box(P.tp2, "rgba(38,166,154,.26)"); box(P.sl, "rgba(239,83,80,.3)");
     L.forEach(([p, , c, d]) => { g.setLineDash(d); g.strokeStyle = c; g.lineWidth = 1.3; g.beginPath(); g.moveTo(a, Y(p)); g.lineTo(b, Y(p)); g.stroke(); });
     if (P.liq && P.lr <= 5) { g.setLineDash([2, 4]); g.strokeStyle = "#60a5fa"; g.beginPath(); g.moveTo(Math.max(0, a - 40), Y(P.liq.p)); g.lineTo(W, Y(P.liq.p)); g.stroke(); }
@@ -38,8 +38,8 @@ function posDraw(P, B, f) {
 function posHtml(r) {
   const P = posOf(r); if (!P) return "";
   const f = anF(r), pc = (v) => `${v >= P.en ? "+" : "−"}${fmtNum((Math.abs(v - P.en) / P.en) * 100, 2)} %`;
-  const c = [["Entrée", f(P.en), "", ""], ["Stop", f(P.sl), "sl", pc(P.sl)], ["TP1 · je passe à BE", f(P.tp1), "tp", pc(P.tp1)], ["Objectif 1,5R", f(P.tp2), "tp", pc(P.tp2)]];
-  const lq = !P.liq ? "Pas de liquidité H1 ou H4 intacte à 1R ou plus." : `Prochaine liquidité : ${P.liq.n} à ${f(P.liq.p)}, soit ${fmtNum(P.lr, 1)}R. ${P.lr < PLAN.tp ? "Elle est avant ton objectif : le prix peut s'y retourner." : P.lr <= PLAN.max ? `Elle est dans ta limite de ${PLAN.max}R : tu peux la viser.` : `Elle est plus loin que ta limite de ${PLAN.max}R : ton objectif reste 1,5R.`}`;
+  const c = [["Entrée", f(P.en), "", ""], ["Stop", f(P.sl), "sl", pc(P.sl)], ["TP1 · je passe à BE", f(P.tp1), "tp", pc(P.tp1)], [`Objectif ${rT(PLAN.tp)}`, f(P.tp2), "tp", pc(P.tp2)]];
+  const lq = !P.liq ? "Pas de liquidité H1 ou H4 intacte à 1R ou plus." : `Prochaine liquidité : ${P.liq.n} à ${f(P.liq.p)}, soit ${fmtNum(P.lr, 1)}R. ${P.lr < PLAN.tp ? "Elle est avant ton objectif : le prix peut s'y retourner." : P.lr <= PLAN.max ? `Elle est dans ta limite de ${rT(PLAN.max)} : tu peux la viser.` : `Elle est plus loin que ta limite de ${rT(PLAN.max)} : ton objectif reste ${rT(PLAN.tp)}.`}`;
   return `<div class="posi"><h3>${r.cont ? "Ma continuation" : "Ma position"} · ${P.d === 1 ? "achat" : "vente"} <span class="posi-s s-${P.st}">${POS_ST[P.st]}</span></h3>
     <div class="am">${c.map(([a, b, k, p]) => `<div class="${k}"><small>${a}</small><b>${b}</b>${p ? `<small>${p}</small>` : ""}</div>`).join("")}</div>
     <p class="note">${lq}</p>${P.near ? `<p class="note k-warn">Attention : ${P.near.n} à ${f(P.near.p)}, avant TP1. Le prix peut s'y retourner.</p>` : ""}
