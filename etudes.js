@@ -19,7 +19,7 @@ const ET_IDEES = [
   ["i9", "Exercice", "Mon stop au bon endroit", "Sur 20 entrées, je place le stop derrière le dernier swing, puis je vérifie s'il a tenu.", 20],
   ["i10", "Backtest", "30 trades sur le NASDAQ", "Même méthode, pendant New York.", 30],
 ];
-const ET = { id: null, cat: "Tout", by: "Marché", all: false, more: false, voix: true, imp: null, tl: false, f: { m: "XAUUSD", sens: "Vente", ses: "Londres", conf: "IFVG", ltf: "M15", ok: true, d: "" } };
+const ET = { id: null, cat: "Tout", by: "Marché", all: false, more: false, voix: true, imp: null, vu: new Set(), tl: false, f: { m: "XAUUSD", sens: "Vente", ses: "Londres", conf: "IFVG", ltf: "M15", ok: true, d: "" } };
 
 const getEtudes = () => DB.get("etudes", []);
 const etGet = (id) => getEtudes().find((e) => e.id === id) || null;
@@ -54,8 +54,8 @@ async function etRecDone(r, f) {
 }
 /* une vidéo entière dans le dossier, mais dont la fiche n'a ni taille ni durée (page fermée avant la fin du rangement) : je complète la fiche */
 async function etRepair() {
-  if (!SERVED || VX.rec || ET.fix || ET.imp) return;
-  const L = getEtudes().flatMap((e) => (e.vids || []).filter((v) => !v.size).map((v) => [e.id, v.id])); if (!L.length) return;
+  if (!SERVED || VX.rec || ET.fix || ET.imp || document.hidden) return; // une page cachée lit mal les vidéos
+  const L = getEtudes().flatMap((e) => (e.vids || []).filter((v) => (!v.size || !v.dur) && !ET.vu.has(v.id)).map((v) => [e.id, v.id])); if (!L.length) return;
   ET.fix = true; let n = 0;
   try {
     const a = await vidList(); if (!a || !L.some(([, id]) => a[id])) return;
@@ -63,9 +63,10 @@ async function etRepair() {
     const b = await vidList(); if (!b || VX.rec) return;
     for (const [et, id] of L) {
       if (!b[id] || a[id] !== b[id]) continue;
-      const m = await vidMeta(`/api/video/${id}`); if (VX.rec) return;
+      ET.vu.add(id); // un seul essai par ouverture de l'application
+      const m = await vidMeta(`/api/video/${id}`, 60000); if (VX.rec) return;
       const img = m.img ? uid() : null; if (img) await IMG.put(img, m.img).catch(() => {});
-      etUpd(et, (e) => { const v = e.vids.find((q) => q.id === id); if (v && !v.size) { Object.assign(v, { size: b[id], dur: m.dur || 0, img }); n++; } });
+      etUpd(et, (e) => { const v = e.vids.find((q) => q.id === id); if (v && (!v.size || (!v.dur && m.dur))) { Object.assign(v, { size: b[id], dur: m.dur || v.dur || 0, img: img || v.img || null }); n++; } });
     }
   } finally { ET.fix = false; }
   if (n && !etBusy() && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "")) etRefresh();

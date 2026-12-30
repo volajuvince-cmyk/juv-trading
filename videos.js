@@ -81,9 +81,9 @@ function vidFix(v) {
   });
 }
 /* durée et image d'aperçu */
-function vidMeta(url) {
+function vidMeta(url, max = 20000) {
   return new Promise((res) => {
-    const v = document.createElement("video"), done = (o) => { clearTimeout(tm); v.removeAttribute("src"); v.load(); res(o); }, tm = setTimeout(() => done({ dur: 0, img: null }), 20000);
+    const v = document.createElement("video"), done = (o) => { clearTimeout(tm); v.removeAttribute("src"); v.load(); res(o); }, tm = setTimeout(() => done({ dur: 0, img: null }), max);
     v.muted = true; v.preload = "auto"; v.src = url;
     v.onerror = () => done({ dur: 0, img: null, bad: true });
     v.onloadeddata = async () => {

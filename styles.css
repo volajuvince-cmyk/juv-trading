@@ -1122,3 +1122,6 @@ h1 { background: none; color: var(--txt); letter-spacing: -.025em; } h2 { font-s
 .dq-chip, .day-chip { white-space: nowrap; }
 @media (max-width: 680px) { .top { padding-inline: 14px; gap: 8px; } .top-right { gap: 8px; } .top-right:has(.dq-chip:not([hidden])) .clock-sub, .top-right:has(.day-chip:not([hidden])) .clock-sub { display: none; } .top .clock-time { font-size: 18px; } .mini-check { padding: 3px 9px 3px 3px; font-size: 12px; } .mini-ring { width: 26px; height: 26px; } }
 .brand > div { min-width: 0; } .top-right { flex: none; }
+.ac-yt { margin: 12px 0 16px; padding-left: 20px; display: grid; gap: 8px; color: var(--txt2); font-size: 14px; line-height: 1.5; }
+#et a.btn { text-decoration: none; }
+.mb-no { margin: 12px 0; padding: 12px 14px; border-radius: 12px; background: rgba(255,176,32,.08); color: #f3c777; font-size: 14px; line-height: 1.5; } .mb-no b { color: #ffd894; }
