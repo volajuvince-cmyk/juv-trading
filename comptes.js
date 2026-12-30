@@ -254,8 +254,21 @@ function mbForm(chef) {
     ${fg ? `<button type="button" class="mb-k" data-mbv="in">← Revenir à la connexion</button>` : ""}</form>
     ${up && !chef ? `<details><summary>Où vont mes données ?</summary><p>Mon journal, mes règles et mes exercices sont enregistrés dans mon compte, chez Google (Firebase). Les autres personnes ne les voient pas. La personne responsable de l'application ne les voit pas dans l'application, mais elle peut techniquement y accéder. Elle voit quand je suis en ligne, combien de temps je reste et la partie de l'application que j'utilise. Je peux tout supprimer quand je veux.</p></details>` : ""}`;
 }
-const mbWait = () => `<h2>Confirme ton adresse</h2><p>Un e-mail a été envoyé à <b>${esc(MB.s.email)}</b>. Ouvre-le et touche le lien, puis reviens ici. Regarde aussi dans les indésirables.</p><p class="mb-e" role="alert">${esc(MB.err)}</p>${MB.msg ? `<p class="mb-m" role="status">${esc(MB.msg)}</p>` : ""}
-  <div class="actions"><button type="button" class="btn red" data-mba="again" ${MB.busy ? "disabled" : ""}>C'est fait</button><button type="button" class="btn" data-mba="mail">Renvoyer l'e-mail</button><button type="button" class="btn ghost" data-mba="out">Changer de compte</button></div>`;
+/* dit seulement ce que je sais : Google a accepté l'envoi, ou non. Je ne peux pas savoir s'il est arrivé. */
+const mbWait = () => {
+  const at = MB.s.mailAt, from = `noreply@${MB_CFG.project}.firebaseapp.com`;
+  return `<h2>Confirme ton adresse</h2>${at ? `<p>Google a accepté l'envoi à ${new Date(at).toLocaleTimeString("fr-CA", { hour: "2-digit", minute: "2-digit" })}, pour :</p><p class="mb-ad">${esc(MB.s.email)}</p><p>Ouvre l'e-mail et touche le lien, puis reviens ici.</p>` : `<p>Cette adresse n'est pas encore confirmée :</p><p class="mb-ad">${esc(MB.s.email)}</p><p>Touche le bouton pour recevoir le lien.</p>`}
+  <p class="mb-e" role="alert">${esc(MB.err)}</p>${MB.msg ? `<p class="mb-m" role="status">${esc(MB.msg)}</p>` : ""}
+  <div class="actions">${at ? `<button type="button" class="btn red" data-mba="again" ${MB.busy ? "disabled" : ""}>C'est fait</button><button type="button" class="btn" data-mba="mail" ${MB.busy ? "disabled" : ""}>Renvoyer l'e-mail</button>` : `<button type="button" class="btn red" data-mba="mail" ${MB.busy ? "disabled" : ""}>Envoyer l'e-mail</button><button type="button" class="btn" data-mba="again" ${MB.busy ? "disabled" : ""}>J'ai déjà confirmé</button>`}<button type="button" class="btn ghost" data-mba="wrong">Changer d'adresse</button></div>
+  <details ${at ? "open" : ""}><summary>Je ne trouve pas l'e-mail</summary><ol class="mb-ol"><li>Relis l'adresse ci-dessus, lettre par lettre.</li><li>Cherche <b>${esc(from)}</b> dans ta boîte. Regarde aussi dans Indésirables, Promotions et Tous les messages.</li><li>Attends 5 minutes, puis touche « Renvoyer ». Seul le dernier e-mail reçu est sûr de marcher.</li><li>Toujours rien ? Certaines boîtes bloquent cet expéditeur sans le dire. Touche « Changer d'adresse » et essaie avec une autre.</li></ol></details>`;
+};
+/* une faute de frappe dans l'adresse, et l'e-mail part chez quelqu'un d'autre ou nulle part */
+const MB_DOM = ["gmail.com", "hotmail.com", "hotmail.fr", "outlook.com", "outlook.fr", "yahoo.com", "yahoo.fr", "icloud.com", "live.com", "live.fr", "mail.com", "ymail.com"];
+function mbTypo(mail) {
+  const [a, d] = mail.split("@"); if (!d || MB_DOM.includes(d)) return "";
+  const dist = (x, y) => { const m = Array.from({ length: x.length + 1 }, (_, i) => [i, ...Array(y.length).fill(0)]); for (let k = 1; k <= y.length; k++) m[0][k] = k; for (let i = 1; i <= x.length; i++) for (let k = 1; k <= y.length; k++) { m[i][k] = Math.min(m[i - 1][k] + 1, m[i][k - 1] + 1, m[i - 1][k - 1] + (x[i - 1] === y[k - 1] ? 0 : 1)); if (i > 1 && k > 1 && x[i - 1] === y[k - 2] && x[i - 2] === y[k - 1]) m[i][k] = Math.min(m[i][k], m[i - 2][k - 2] + 1); } return m[x.length][y.length]; };
+  const b = MB_DOM.find((x) => dist(d, x) === 1); return b ? `${a}@${b}` : "";
+}
 /* la scène de la page de connexion : hausse, repli, creux pris, FVG laissée, retour dedans, confirmation. C'est un dessin, pas un vrai marché. */
 const MB_K = [[118, 126, 114, 124], [124, 132, 120, 130], [130, 133, 122, 126], [126, 146, 124, 144], [144, 156, 140, 153], [153, 158, 146, 149], [149, 168, 147, 165], [165, 172, 158, 161], [161, 164, 148, 150], [150, 158, 140, 144], [144, 148, 126, 130], [130, 134, 112, 118], [118, 136, 116, 132], [132, 138, 120, 124], [124, 128, 102, 116], [116, 130, 114, 128], [128, 166, 126, 162], [162, 176, 146, 172], [172, 178, 158, 162], [162, 166, 138, 150], [150, 182, 148, 178], [178, 196, 174, 192], [192, 202, 186, 199], [199, 205, 193, 203]];
 function mbArt() {
@@ -333,12 +346,15 @@ async function mbList() {
   const t = document.querySelector('[data-act="mb"] em'); if (t) { t.textContent = (MB.dem || []).length || ""; t.hidden = !(MB.dem || []).length; }
 }
 async function mbRun(fn) { if (MB.busy) return; MB.busy = true; MB.err = ""; MB.msg = ""; try { await fn(); } catch (e) { MB.err = e.message + "."; } MB.busy = false; mbPaint(); }
-const mbVerify = async () => { await mbAuth("sendOobCode", { requestType: "VERIFY_EMAIL", idToken: await mbTok() }); };
+const mbVerify = async () => { await mbAuth("sendOobCode", { requestType: "VERIFY_EMAIL", idToken: await mbTok() }); MB.s.mailAt = Date.now(); mbSave(); };
 function mbBind(box) {
   if (!box) return;
   const A = {
     again: () => mbRun(async () => { MB.s.role = await mbRole(); mbSave(); if (MB.s.role) { location.reload(); return; } MB.err = MB.s.ver ? (SERVED ? "Google ne reconnaît pas encore ce compte. Attends une minute, puis réessaie" : "Réessaie dans un instant") + "." : "Adresse pas encore confirmée."; }),
-    mail: () => mbRun(async () => { await mbVerify(); MB.msg = "E-mail renvoyé."; }), out: mbOut, link: () => mbCopy(MB_LINK, "Lien copié. Colle-le dans Telegram."),
+    mail: () => mbRun(async () => {
+      const w = 60 - Math.floor((Date.now() - (MB.s.mailAt || 0)) / 1000), re = !!MB.s.mailAt; if (w > 0) throw new Error(`Attends encore ${w} seconde${w > 1 ? "s" : ""} avant de renvoyer`);
+      await mbVerify(); MB.msg = re ? "Nouvel envoi accepté." : "Envoi accepté.";
+    }), out: mbOut, wrong: () => { MB.mail = MB.s.email; MB.nom = MB.s.nom || MB.nom; MB.s = null; mbSave(); MB.view = SERVED ? "in" : "up"; MB.err = MB.msg = ""; mbPaint(); }, link: () => mbCopy(MB_LINK, "Lien copié. Colle-le dans Telegram."),
     ask: () => mbRun(async () => { await mbPut(["demandes", MB.s.email], { nom: (MB.s.nom || "").slice(0, 60), at: Date.now() }); MB.s.dem = true; mbSave(); }),
     ask2: () => mbRun(async () => { await mbCheck(); if (!MB.s.ac) throw new Error(MB.s.dem ? "Pas encore acceptée" : "Demande refusée. Tu peux en parler à la personne responsable"); }),
     sync: async () => { await mbSync(); toast(MB.serr ? MB.serr + "." : "Enregistré dans ton compte."); },
@@ -361,6 +377,7 @@ function mbBind(box) {
       const email = mbMail(f.email.value), pw = f.pw ? f.pw.value : ""; MB.mail = email; const nom = f.nom ? f.nom.value.trim() : ""; if (f.nom) MB.nom = nom;
       const bad = !/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(email) ? "Écris une adresse e-mail valable" : MB.view === "up" && !nom ? "Écris ton prénom" : MB.view === "up" && pw.length < 8 ? "Choisis un mot de passe de 8 caractères ou plus" : MB.view === "in" && !pw ? "Écris ton mot de passe" : "";
       if (bad) { MB.err = bad + "."; mbPaint(); return; }
+      const ty = MB.view === "up" && MB.typo !== email ? mbTypo(email) : ""; if (ty) { MB.typo = email; MB.err = `Est-ce que tu veux dire ${ty} ? Corrige ton adresse. Si elle est juste, touche encore « Créer mon compte ».`; mbPaint(); return; }
       mbRun(async () => {
         if (MB.view === "fg") { await mbAuth("sendOobCode", { requestType: "PASSWORD_RESET", email }).catch((e) => { if (e.c !== "EMAIL_NOT_FOUND") throw e; }); MB.view = "in"; MB.msg = "Si un compte existe avec cette adresse, un e-mail vient de partir."; return; }
         const up = MB.view === "up", j = await mbAuth(up ? "signUp" : "signInWithPassword", { email, password: pw, returnSecureToken: true });
