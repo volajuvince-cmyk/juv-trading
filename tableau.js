@@ -13,6 +13,7 @@ function pzDoing() {
   if (id === "etudes") {
     if (TN.on) return "S'entraîne bougie par bougie";
     if (ET.id) return "Travaille sur une étude";
+    if (AC.tab === "co") return "Dans la Communauté";
     if (AC.tab !== "ac") return "Dans ses études";
     const x = AC.id && acGet(AC.id); return x ? `Académie : ${acName(x)}`.slice(0, 100) : MB.s.ac ? "Dans l'Académie" : "Devant l'Académie, pas encore ouverte";
   }
@@ -50,7 +51,7 @@ async function pzStart() {
   setInterval(() => { if (document.hidden || !PZ.on) return; pzSend(Date.now() - PZ.act < pzMax()); }, PZ_BEAT);
 }
 /* dit une fois à chaque personne ce que le responsable voit */
-const PZ_TXT = "La personne responsable voit quand tu es en ligne, combien de temps tu restes et la partie de l'application que tu utilises. Elle ne voit pas ton journal, tes trades ni ce que tu écris.";
+const PZ_TXT = "La personne responsable voit quand tu es en ligne, combien de temps tu restes et la partie de l'application que tu utilises. Elle ne voit pas ton journal, tes trades ni tes notes.";
 function pzNote(view) {
   if (!mbIs() || DB.get("vuPresence", 0) || view.querySelector(".tb-i")) return;
   const b = document.createElement("section"); b.className = "tb-i"; b.innerHTML = `<p>${PZ_TXT}</p><button type="button" class="btn">Compris</button>`;

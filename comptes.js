@@ -54,6 +54,63 @@ service cloud.firestore {
         && request.resource.data.p is string && request.resource.data.p.size() <= 120 && request.resource.data.d is string && request.resource.data.d.size() <= 20
         && request.resource.data.m is string && request.resource.data.m.size() <= 600 && request.resource.data.on in [0, 1] && request.resource.data.n is int && request.resource.data.s == request.time;
     }
+    // la Communauté : seules les personnes acceptées et le responsable lisent et écrivent
+    function dedans() { return chef() || membre(); }
+    function fiche() { return getAfter(/databases/$(db)/documents/profils/$(request.auth.uid)).data; }
+    // signé de son propre pseudo, un seul envoi à la fois, à l'heure de Google, et pas si la personne est bloquée
+    function signe(id) {
+      let d = request.resource.data;
+      return dedans() && d.u == request.auth.uid && d.n == fiche().nom && fiche().l == id && fiche().s == request.time && d.s == request.time
+        && (d.r == 0 || (d.r == 1 && chef())) && !exists(/databases/$(db)/documents/bloques/$(request.auth.uid));
+    }
+    // un pseudo appartient à une seule personne
+    match /pseudos/{bas} {
+      allow get: if dedans();
+      allow create: if dedans() && request.resource.data.keys().hasOnly(['u']) && request.resource.data.u == request.auth.uid && fiche().nom.lower() == bas;
+      allow delete: if chef() || (moi(resource.data.u) && !existsAfter(/databases/$(db)/documents/profils/$(request.auth.uid)));
+    }
+    match /profils/{u} {
+      allow get, delete: if chef() || moi(u);
+      allow create: if dedans() && moi(u) && request.resource.data.keys().hasOnly(['nom', 'l', 's']) && request.resource.data.l == '' && request.resource.data.s == request.time
+        && request.resource.data.nom is string && request.resource.data.nom.matches('^[A-Za-z0-9_]{3,20}$') && (chef() || !request.resource.data.nom.lower().matches('.*(juv|admin|moder|respons).*'))
+        && getAfter(/databases/$(db)/documents/pseudos/$(request.resource.data.nom.lower())).data.u == u;
+      allow update: if dedans() && moi(u) && request.resource.data.keys().hasOnly(['nom', 'l', 's']) && request.resource.data.nom == resource.data.nom && request.resource.data.s == request.time
+        && request.resource.data.l is string && request.resource.data.l.size() <= 40 && request.time > resource.data.s + duration.value(8, 's');
+    }
+    match /salon/{id} {
+      allow get: if dedans();
+      allow list: if dedans() || (ok() && resource.data.u == request.auth.uid);
+      allow create: if signe(id) && request.resource.data.keys().hasOnly(['u', 'n', 'r', 'k', 'm', 'd', 't', 'x', 'g', 's']) && request.resource.data.k in ['a', 'q'] && request.resource.data.d in ['', 'Achat', 'Vente'] && request.resource.data.g in [0, 1]
+        && request.resource.data.m is string && request.resource.data.m.size() <= 12 && request.resource.data.t is string && request.resource.data.t.size() >= 5 && request.resource.data.t.size() <= 90
+        && request.resource.data.x is string && request.resource.data.x.size() >= 10 && request.resource.data.x.size() <= 2000;
+      allow delete: if chef() || moi(resource.data.u);
+    }
+    match /salonimg/{id} {
+      allow get: if dedans();
+      allow create: if dedans() && request.resource.data.keys().hasOnly(['u', 'v']) && request.resource.data.u == request.auth.uid && request.resource.data.v is string && request.resource.data.v.size() <= 400000
+        && fiche().l == id && getAfter(/databases/$(db)/documents/salon/$(id)).data.u == request.auth.uid && getAfter(/databases/$(db)/documents/salon/$(id)).data.g == 1;
+      allow delete: if chef() || resource == null || moi(resource.data.u);
+    }
+    match /salonrep/{id} {
+      allow get: if dedans();
+      allow list: if dedans() || (ok() && resource.data.u == request.auth.uid);
+      allow create: if signe(id) && request.resource.data.keys().hasOnly(['u', 'n', 'r', 'p', 'x', 's']) && request.resource.data.p is string && exists(/databases/$(db)/documents/salon/$(request.resource.data.p))
+        && request.resource.data.x is string && request.resource.data.x.size() >= 2 && request.resource.data.x.size() <= 1000;
+      // l'auteur d'une publication retire aussi les commentaires quand il la supprime
+      allow delete: if chef() || moi(resource.data.u) || (ok() && get(/databases/$(db)/documents/salon/$(resource.data.p)).data.u == request.auth.uid);
+    }
+    // un signalement par personne et par message ; seul le responsable les lit
+    match /signale/{id} {
+      allow get, list, delete: if chef();
+      allow create: if dedans() && request.resource.data.keys().hasOnly(['c', 'i', 'p', 'w', 'u', 's']) && request.resource.data.u == request.auth.uid && request.resource.data.s == request.time && id == request.resource.data.i + '_' + request.auth.uid
+        && request.resource.data.c in ['salon', 'salonrep'] && request.resource.data.w is string && request.resource.data.w.size() <= 60 && request.resource.data.p is string && request.resource.data.p.size() <= 40
+        && exists(/databases/$(db)/documents/$(request.resource.data.c)/$(request.resource.data.i));
+    }
+    match /bloques/{u} {
+      allow get: if chef() || moi(u);
+      allow list, delete: if chef();
+      allow create, update: if chef() && request.resource.data.keys().hasOnly(['nom', 's']) && request.resource.data.nom is string && request.resource.data.nom.size() <= 20;
+    }
     // le journal de chacun : personne d'autre, pas même le responsable depuis l'application
     match /donnees/{u}/{tiroir}/{cle} {
       allow read, delete: if moi(u) && tiroir in ['cles', 'images'];
@@ -140,6 +197,7 @@ async function mbErase(pw) {
   Object.assign(MB.s, { id: j.idToken, ref: j.refreshToken, exp: Date.now() + 3500000 }); MB.off = true; clearTimeout(MB.tm);
   while (MB.sync) await new Promise((r) => setTimeout(r, 100));
   for (const t of ["cles", "images"]) for (const d of await mbAll("donnees", MB.s.uid, t)) await mbDel("donnees", MB.s.uid, t, d.name.split("/").pop());
+  await coErase().catch((e) => { if (e.code !== 403) throw e; });
   await mbDel("demandes", MB.s.email).catch(() => {}); await mbDel("presence", MB.s.uid).catch(() => {});
   await mbAuth("delete", { idToken: MB.s.id });
   mbForget(); indexedDB.deleteDatabase("juvVideos" + NSDB); MB.s = null; mbSave(); location.reload();
@@ -252,7 +310,7 @@ function mbForm(chef) {
     <p class="mb-e" role="alert">${esc(MB.err)}</p>${MB.msg ? `<p class="mb-m" role="status">${esc(MB.msg)}</p>` : ""}
     <button class="btn red" type="submit" ${MB.busy ? "disabled" : ""}>${MB.busy ? "Un instant…" : up ? "Créer mon compte" : fg ? "Recevoir le lien" : "Me connecter"}</button>
     ${fg ? `<button type="button" class="mb-k" data-mbv="in">← Revenir à la connexion</button>` : ""}</form>
-    ${up && !chef ? `<details><summary>Où vont mes données ?</summary><p>Mon journal, mes règles et mes exercices sont enregistrés dans mon compte, chez Google (Firebase). Les autres personnes ne les voient pas. La personne responsable de l'application ne les voit pas dans l'application, mais elle peut techniquement y accéder. Elle voit quand je suis en ligne, combien de temps je reste et la partie de l'application que j'utilise. Je peux tout supprimer quand je veux.</p></details>` : ""}`;
+    ${up && !chef ? `<details><summary>Où vont mes données ?</summary><p>Mon journal, mes règles et mes exercices sont enregistrés dans mon compte, chez Google (Firebase). Les autres personnes ne les voient pas. La personne responsable de l'application ne les voit pas dans l'application, mais elle peut techniquement y accéder. Elle voit quand je suis en ligne, combien de temps je reste et la partie de l'application que j'utilise. Ce que je publie dans la Communauté, je le signe d'un pseudo et les membres acceptés le lisent. Je peux tout supprimer quand je veux.</p></details>` : ""}`;
 }
 /* dit seulement ce que je sais : Google a accepté l'envoi, ou non. Je ne peux pas savoir s'il est arrivé. */
 const mbWait = () => {
@@ -292,7 +350,7 @@ function mbSide() {
   const el = document.getElementById("sideU"); if (!el) return;
   const s = MB.s && MB.s.role ? MB.s : null, n = s ? s.nom || s.email : ""; el.hidden = !s;
   if (s) el.innerHTML = `<a href="#${s.role === "a" ? "etudes" : "journal"}"><i aria-hidden="true">${esc(n[0].toUpperCase())}</i><span><b>${esc(n)}</b><small>${s.role === "a" ? (tbLive() ? `<em>${tbLive()} en ligne</em>` : "Responsable") : s.ac ? "Académie ouverte" : "Membre"}</small></span></a>`;
-  const a = el.querySelector("a"); if (a && s.role === "a") a.addEventListener("click", () => { AC.tab = "mb"; AC.id = ET.id = null; if (location.hash === "#etudes") render(); });
+  const a = el.querySelector("a"); if (a && s && s.role === "a") a.addEventListener("click", () => { AC.tab = "mb"; AC.id = ET.id = null; if (location.hash === "#etudes") render(); });
 }
 /* premiers pas d'une personne qui vient de s'inscrire : disparaît quand tout est fait, ou quand elle le masque */
 function mbWelcome(view, id) {

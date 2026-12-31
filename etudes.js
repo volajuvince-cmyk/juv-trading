@@ -176,7 +176,7 @@ function etOne(e) {
       <label class="field"><span>Objectif (nombre)</span><input type="number" min="0" max="500" inputmode="numeric" data-e="but" value="${e.but || ""}" placeholder="ex. 30"></label></div></section>
   </div></div>`;
 }
-PAGES.etudes = () => { if (TN.on) return `<div id="et">${tnPage()}</div>`; const e = ET.id && etGet(ET.id); if (!e) ET.id = null; return `<div id="et">${e ? etOne(e) : AC.tab === "ac" ? acPage() : AC.tab === "mb" && mbChef() ? tbPage() : etList()}</div>`; };
+PAGES.etudes = () => { if (TN.on) return `<div id="et">${tnPage()}</div>`; const e = ET.id && etGet(ET.id); if (!e) ET.id = null; return `<div id="et">${e ? etOne(e) : AC.tab === "ac" ? acPage() : AC.tab === "co" ? coPage() : AC.tab === "mb" && mbChef() ? tbPage() : etList()}</div>`; };
 
 /* ── vidéos de l'étude ouverte ── */
 async function etPlayers(box, only) {
@@ -222,6 +222,7 @@ BINDS.etudes = (view) => {
   etRepair();
   box.addEventListener("click", (ev) => { const b = ev.target.closest("[data-act]"); if (b && b.dataset.act !== AC.tab) { AC.tab = b.dataset.act; AC.id = null; top(); } });
   if (AC.tab === "ac" && !ET.id) { acBind(box); return; }
+  if (AC.tab === "co" && !ET.id) { coBind(box); return; }
   if (AC.tab === "mb" && !ET.id && mbChef()) { tbBind(box); return; }
   box.querySelectorAll("[data-thumb]").forEach((el) => showThumb(el, el.dataset.thumb));
   etPlayers(box);

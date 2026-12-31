@@ -303,7 +303,7 @@ function draw(pop) {
   placeInd();
   if (id === "checklist") bindChecklist();
   if (BINDS[id]) BINDS[id](view);
-  mbSide(); mbWelcome(view, id); pzNote(view); pzSoon();
+  coBadge(CO.neuf); mbSide(); mbWelcome(view, id); pzNote(view); pzSoon();
   if (pop) { const el = view.querySelector(`.cl-item[data-id="${pop}"]`); if (el) { el.classList.add("pop"); el.focus({ preventScroll: true }); } }
 }
 // lueur rouge qui suit la souris sur les cartes
