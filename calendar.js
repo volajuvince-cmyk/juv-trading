@@ -3,31 +3,31 @@
 "use strict";
 
 const FF_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json";
-const CAL = { showSecond: false, open: {}, sel: null, off: 0 }; // sel : jour choisi (vide = aujourd'hui), off : semaines de décalage
+const CAL = { v: "jour", fx: false, tab: {}, showSecond: false, open: {}, sel: null, off: 0 }; // sel : jour choisi (vide = aujourd'hui), off : semaines de décalage
 
-/* types d'annonces : ce qu'elles mesurent, pourquoi l'or et le BTC bougent, ce qu'il faut lire */
+/* types d'annonces américaines ; les explications sont dans fonda.js */
 const KINDS = [
-  { k: "fomc", re: /federal funds rate|fomc statement/i, nom: "Décision de taux FOMC", mesure: "Le taux directeur de la Fed et son communiqué.", lire: "Le taux est souvent déjà anticipé : c'est le ton du communiqué (puis la conférence 30 min après) qui fait bouger. Deux vagues de volatilité.", canal: "Ton plus ferme que prévu (« hawkish ») → dollar et taux en hausse → pression habituelle sur l'or et le BTC. Ton plus souple (« dovish ») → l'inverse." },
-  { k: "presser", re: /fomc press conference/i, nom: "Conférence de presse FOMC", mesure: "Les réponses du président de la Fed aux journalistes.", lire: "Pas de chiffre : chaque phrase peut relancer le mouvement pendant 45 min. Mèches dans les deux sens fréquentes.", canal: "Discours ferme → dollar plus fort → pression habituelle sur l'or et le BTC. Discours souple → l'inverse." },
-  { k: "minutes", re: /fomc meeting minutes/i, nom: "Minutes du FOMC", mesure: "Le compte rendu détaillé de la dernière réunion de la Fed.", lire: "Réaction souvent plus faible qu'une décision, mais un ton surprenant peut lancer un vrai mouvement.", canal: "Minutes plus fermes qu'attendu → dollar plus fort → pression habituelle sur l'or et le BTC. Plus souples → l'inverse." },
-  { k: "nfp", re: /non-farm employment change/i, nom: "NFP (emplois non agricoles)", mesure: "Les créations d'emplois aux États-Unis le mois dernier.", lire: "Sort en même temps que le taux de chômage et les salaires horaires moyens : lis les trois, et les révisions des mois précédents. Un chiffre fort avec un chômage en hausse peut donner une réaction confuse.", canal: "Chiffre plus fort que le consensus → dollar et taux en hausse → pression habituelle sur l'or et le BTC. Plus faible → l'inverse." },
-  { k: "chomage", re: /unemployment rate/i, nom: "Taux de chômage US", mesure: "La part de la population active sans emploi.", lire: "Se lit avec le NFP, publié à la même heure.", canal: "Chômage plus bas que prévu → économie solide → dollar plus fort → pression habituelle sur l'or et le BTC. Plus haut → l'inverse." },
-  { k: "salaires", re: /average hourly earnings/i, nom: "Salaires horaires moyens", mesure: "La hausse des salaires, une source d'inflation.", lire: "Se lit avec le NFP, publié à la même heure.", canal: "Salaires plus hauts que prévu → inflation → Fed ferme → pression habituelle sur l'or et le BTC. Plus bas → l'inverse." },
-  { k: "cpi", re: /\bcpi\b/i, nom: "CPI US (inflation)", mesure: "L'inflation des prix à la consommation.", lire: "Le chiffre clé est le CPI de base (core) sur un mois (m/m). Un écart de 0,1 % avec le consensus suffit à faire bouger fort.", canal: "Inflation plus haute que prévu → la Fed reste ferme → dollar et taux en hausse → pression habituelle sur l'or et le BTC. Plus basse → l'inverse." },
-  { k: "ppi", re: /\bppi\b/i, nom: "PPI US (prix à la production)", mesure: "L'inflation des prix payés par les entreprises.", lire: "Souvent moins violent que le CPI, sauf grosse surprise. Regarde le PPI de base sur un mois.", canal: "Inflation plus haute que prévu → dollar et taux en hausse → pression habituelle sur l'or et le BTC. Plus basse → l'inverse." },
-  { k: "pce", re: /\bpce\b/i, nom: "PCE (inflation préférée de la Fed)", mesure: "L'indice d'inflation que la Fed suit en priorité.", lire: "Le PCE de base sur un mois compte le plus. Souvent anticipé grâce au CPI et au PPI du mois.", canal: "Inflation plus haute que prévu → dollar et taux en hausse → pression habituelle sur l'or et le BTC. Plus basse → l'inverse." },
-  { k: "gdp", re: /\bgdp\b/i, nom: "PIB US", mesure: "La croissance de l'économie américaine sur le trimestre.", lire: "La première estimation (« advance ») bouge plus que les révisions (« prelim », « final »).", canal: "Croissance plus forte que prévu → dollar plus fort → pression habituelle sur l'or et le BTC. Plus faible → l'inverse." },
-  { k: "retail", re: /retail sales/i, nom: "Ventes au détail US", mesure: "Les dépenses des consommateurs américains.", lire: "Regarde aussi les ventes « core » (hors automobiles).", canal: "Ventes plus fortes que prévu → dollar plus fort → pression habituelle sur l'or et le BTC. Plus faibles → l'inverse." },
-  { k: "ism", re: /\bism\b/i, nom: "ISM (activité des entreprises)", mesure: "Le moral des directeurs d'achat, industrie ou services.", lire: "Au-dessus de 50 = expansion, en dessous = contraction. Tombe à 10h00, pendant ta session New York.", canal: "Chiffre plus fort que prévu → dollar plus fort → pression habituelle sur l'or et le BTC. Plus faible → l'inverse." },
-  { k: "jolts", re: /jolts/i, nom: "JOLTS (offres d'emploi)", mesure: "Le nombre de postes à pourvoir aux États-Unis.", lire: "Tombe à 10h00, pendant ta session New York.", canal: "Plus d'offres que prévu → marché de l'emploi solide → pression habituelle sur l'or et le BTC. Moins → l'inverse." },
-  { k: "claims", re: /unemployment claims/i, nom: "Inscriptions au chômage (hebdo)", mesure: "Les nouvelles demandes d'allocations chômage de la semaine.", lire: "Chaque jeudi à 8h30. Bouge surtout si l'écart avec le consensus est grand.", canal: "Moins d'inscriptions que prévu → dollar plus fort → pression habituelle sur l'or et le BTC. Plus → l'inverse." },
-  { k: "fed", re: /fed chair|fomc member|powell|testifies/i, nom: "Discours de la Fed", mesure: "Une prise de parole d'un membre de la Fed (président en priorité).", lire: "Pas de chiffre ni de consensus : la volatilité peut arriver à n'importe quelle phrase pendant le discours.", canal: "Message ferme → dollar plus fort → pression habituelle sur l'or et le BTC. Message souple → l'inverse." },
+  { k: "fomc", re: /federal funds rate|fomc statement/i, nom: "Décision de taux FOMC" },
+  { k: "presser", re: /fomc press conference/i, nom: "Conférence de presse FOMC" },
+  { k: "minutes", re: /fomc meeting minutes/i, nom: "Minutes du FOMC" },
+  { k: "nfp", re: /non-farm employment change/i, nom: "NFP (emplois non agricoles)" },
+  { k: "chomage", re: /unemployment rate/i, nom: "Taux de chômage US" },
+  { k: "salaires", re: /average hourly earnings/i, nom: "Salaires horaires moyens" },
+  { k: "cpi", re: /\bcpi\b/i, nom: "CPI US (inflation)" },
+  { k: "ppi", re: /\bppi\b/i, nom: "PPI US (prix à la production)" },
+  { k: "pce", re: /\bpce\b/i, nom: "PCE (inflation préférée de la Fed)" },
+  { k: "gdp", re: /\bgdp\b/i, nom: "PIB US" },
+  { k: "retail", re: /retail sales/i, nom: "Ventes au détail US" },
+  { k: "ism", re: /\bism\b/i, nom: "ISM (activité des entreprises)" },
+  { k: "jolts", re: /jolts/i, nom: "JOLTS (offres d'emploi)" },
+  { k: "claims", re: /unemployment claims/i, nom: "Inscriptions au chômage (hebdo)" },
+  { k: "fed", re: /fed chair|fomc member|powell|testifies/i, nom: "Discours de la Fed" },
 ];
-const GENERIC = { k: "autre", nom: "", mesure: "Une donnée économique américaine.", lire: "Compare le chiffre réel au consensus : c'est la surprise qui fait bouger, pas le chiffre lui-même.", canal: "Donnée plus forte que prévu → dollar plus fort → pression habituelle sur l'or et le BTC. Plus faible → l'inverse." };
+const GENERIC = { k: "autre", nom: "" };
 const kindOf = (title) => KINDS.find((x) => x.re.test(title)) || GENERIC;
 /* annonces hors États-Unis : elles comptent seulement pour les paires de cette devise */
 const CURS = { USD: "américaine", EUR: "de la zone euro", GBP: "britannique", AUD: "australienne", CAD: "canadienne" };
-const foreignKind = (cur, title) => ({ k: "devise", nom: "", mesure: `Une donnée économique ${CURS[cur] || cur}.`, lire: "Compare le chiffre réel au consensus : c'est la surprise qui fait bouger, pas le chiffre lui-même.", canal: `Donnée plus forte que prévu → ${cur} plus fort, en général. Plus faible → l'inverse.` });
+const foreignKind = () => ({ k: "devise", nom: "" });
 const evCur = (e) => e.cur || "USD";
 const evMarkets = (e) => MK.filter((m) => m.cur.includes(evCur(e)) && !m.ref).map((m) => m.id);
 
@@ -161,25 +161,14 @@ function prepChip(m, date) {
   if (tr === 1 || tr === -1) return `<span class="chip ${tr === 1 ? "ok" : "red"}">${m} ${tr === 1 ? "▲ achats" : "▼ ventes"}${p.zTop ? ` · ${esc(p.zoneTf || "")} ${esc(p.zBot)}–${esc(p.zTop)}` : ""}</span>`;
   return `<span class="chip dim">${m} · ${tr === 0 ? "pas de FVG, pas de trade" : "à préparer"}</span>`;
 }
-/* « condition → effet. Autre condition → l'inverse. » devient deux cartes avec des flèches */
-function reactCards(kd, cur) {
-  let [a, b] = kd.canal.split(/\.\s+/).map((x) => (x || "").split("→")[0].trim());
-  if (/^(Plus|Moins)$/.test(b)) b = a.replace(/^\S+/, b); else if (/^Plus /.test(b)) b = a.replace(/plus \S+/i, b.toLowerCase()); // « Plus basse » → « Inflation plus basse que prévu »
-  const mk = cur === "USD" ? [["Dollar", 1], ["Or", -1], ["BTC", -1], ["EURUSD", -1], ["GBPUSD", -1]]
-    : [[cur, 1], ...MK.filter((m) => !m.ref && m.cur.includes(cur)).map((m) => [m.id, m.id.startsWith(cur) ? 1 : -1])];
-  const card = (t, s) => `<div class="rc"><b>${esc(t)}</b><div class="rc-m">${mk.map(([n, d]) => `<span class="${d * s > 0 ? "up" : "dn"}">${n} <i>${d * s > 0 ? "▲" : "▼"}</i></span>`).join("")}</div></div>`;
-  return `<div class="rcs">${card(a, 1)}${card(b, -1)}</div>`;
-}
 function planHtml(e) {
-  const us = evCur(e) === "USD", kd = us ? KINDS.find((x) => x.k === e.kind) || kindOf(e.detail || e.title) : foreignKind(evCur(e), e.title), ems = evMarkets(e);
+  const ems = evMarkets(e);
   const f = sessionFlag(e.time), T = toMin(e.time), at = (d) => fromMin(T + d);
   const same = getEvents().filter((x) => x.date === e.date && x.time === e.time && x.id !== e.id && x.prem !== false);
   const outSession = f.after || (f.before && f.gap > 60);
   const fin = fromMin(Math.max(T + 60, f.s ? f.s.b : 0));
   const step = (h, t, s, c = "") => `<div class="pst ${c}"><time>${h}</time><b>${t}</b><span>${s}</span></div>`;
   return `<div class="plan">
-    <h3>Réaction fréquente <small>pas une règle : on ne parie jamais sur le chiffre</small></h3>
-    ${reactCards(kd, evCur(e))}
     ${same.length ? `<p class="note">Même heure : ${same.map((x) => esc(x.title)).join(", ")}. Les réactions s'additionnent.</p>` : ""}
     <h3>Ta préparation <a href="#preparation" class="lnk">ouvrir</a></h3>
     <div class="chips">${ems.map((m) => prepChip(m, e.date)).join("")}</div>
@@ -200,17 +189,12 @@ function planHtml(e) {
       <div class="sc3"><i>C</i><b>Rien de clair</b><span>Mèches des deux côtés, aucune clôture</span><em>Pas de trade, j'attends</em></div>
     </div>
     <div class="chips plan-risk"><span class="chip">${PLAN.risk ? "Risque" : "Lot"} ${PLAN.risk ? String(PLAN.risk).replace(".", ",") + " %" : lotT()}</span><span class="chip">Stop derrière le spike</span><span class="chip">BE à 1R</span><span class="chip">Objectif ${rT(PLAN.tp)}</span><span class="chip">1 seul essai</span></div>`}
-    <details class="more"><summary>Comprendre l'annonce</summary>
+    ${outSession ? "" : `<details class="more"><summary>À savoir avant d'entrer</summary>
       <ul class="clean">
-        <li><b>${esc(kd.nom || e.title)}</b>${e.detail && e.detail !== e.title ? ` (${esc(e.detail)})` : ""} : ${esc(kd.mesure)}</li>
-        <li>${esc(kd.lire)}</li>
-        <li>${esc(kd.canal)}</li>
-        <li>Si le marché avait déjà anticipé, il peut faire l'inverse.</li>
-        ${us ? "<li>Le BTC réagit souvent plus fort et plus longtemps que l'or ; l'or fait souvent une mèche dans les deux sens avant de choisir.</li>" : ""}
-        ${outSession ? "" : `<li>Le <b>range pré-annonce</b>, c'est la liquidité que le spike va probablement aller chercher. Regarde aussi l'Asie et le PDH / PDL.</li>
+        <li>Le <b>range pré-annonce</b>, c'est la liquidité que le spike va probablement aller chercher. Regarde aussi l'Asie et le PDH / PDL.</li>
         <li>Le stop va derrière l'extrême du spike, avec une marge pour le spread élargi. S'il rend le risque trop large pour ton plan : <b>pas de trade</b>.</li>
-        <li>Si tu perds l'essai, c'est terminé pour ce marché aujourd'hui. Et l'annonce n'est jamais une obligation.</li>`}
-      </ul></details>
+        <li>Si tu perds l'essai, c'est terminé pour ce marché aujourd'hui.</li>
+      </ul></details>`}
   </div>`;
 }
 
@@ -260,32 +244,37 @@ function dayLine(d, evs) {
     <div class="dl-h">${[0, 6, 12, 18, 24].map((h) => `<span>${String(h).padStart(2, "0")}h</span>`).join("")}</div></div>`;
 }
 function evRow(e) {
-  const f = sessionFlag(e.time), m = minutesUntil(e), prem = e.prem !== false, open = prem && CAL.open[e.id];
+  const f = sessionFlag(e.time), m = minutesUntil(e), prem = e.prem !== false, open = CAL.open[e.id];
   const flag = f.in ? ["red", "Pendant " + f.s.court] : f.end ? ["gold", "Fin de " + f.s.court] : f.before && f.gap <= 60 ? ["gold", "Juste avant " + f.s.court] : ["dim", e.time ? "Hors session" : "Heure inconnue"];
   const when = m > 0 && m < 1440 ? `dans ${fmtDur(m)}` : m <= 0 && m > -90 ? "en cours" : "";
-  const num = (l, v, c = "") => `<div class="${c}"><small>${l}</small><b>${esc(v || "—")}</b></div>`;
-  return `<article class="er ${prem ? "" : "sec"} ${open ? "open" : ""}">
-    <div class="er-t">${esc(e.time || "--:--")}</div>
-    <div class="er-b"><b>${esc(e.title)}</b><div class="chips"><span class="chip ${flag[0]}">${flag[1]}</span><span class="chip dim" title="Marchés : ${esc(evMarkets(e).join(", "))}">${evCur(e)}</span>${prem ? "" : '<span class="chip dim">secondaire</span>'}${when ? `<span class="chip">${when}</span>` : ""}</div></div>
-    <div class="er-n">${num("Précédent", e.previous)}${num("Attendu", e.forecast)}${num("Réel", e.actual, e.actual ? "real" : "")}</div>
-    <div class="er-a">${prem ? `<button class="btn ${open ? "" : "ghost"}" data-plan="${esc(e.id)}" aria-expanded="${!!open}">${open ? "Fermer" : "Mon plan"}</button>` : ""}${e.source === "manuel" ? `<button class="icon-btn" data-del="${esc(e.id)}" title="Retirer cette annonce" aria-label="Retirer cette annonce">✕</button>` : ""}</div>
-    ${open ? planHtml(e) : ""}</article>`;
+  const F = fdOf(e), real = fdReal(e), tb = CAL.tab[e.id] || "c", num = (l, v, c = "") => (v ? `<div class="${c}"><small>${l}</small><b>${esc(v)}</b></div>` : "");
+  return `<article class="er ${prem ? "" : "sec"} ${open ? "open" : ""} ${m <= -90 ? "past" : ""}">
+    <button type="button" class="er-h" data-plan="${esc(e.id)}" aria-expanded="${!!open}">
+      <span class="er-t">${esc(e.time || "--:--")}</span>
+      <span class="er-b"><b>${esc(e.title)}</b><span class="chips"><span class="chip ${flag[0]}">${flag[1]}</span><span class="chip dim">${evCur(e)}</span>${when ? `<span class="chip">${when}</span>` : ""}</span></span>
+      ${fdForce(prem ? F.f : 1)}<i class="er-v" aria-hidden="true">${svg("down")}</i></button>
+    ${e.previous || e.forecast || real ? `<div class="er-n">${num("Dernière fois", e.previous)}${num("Attendu", e.forecast)}${num("Publié", real, "real")}</div>` : ""}
+    ${open ? `<div class="er-o"><div class="er-s"><div class="seg" role="group" aria-label="Que veux-tu voir ?"><button type="button" data-ert="${esc(e.id)}|c" class="${tb === "c" ? "on" : ""}" aria-pressed="${tb === "c"}">Comprendre</button>${prem ? `<button type="button" data-ert="${esc(e.id)}|p" class="${tb === "p" ? "on" : ""}" aria-pressed="${tb === "p"}">Mon plan</button>` : ""}</div>${e.source === "manuel" ? `<button class="btn ghost" data-del="${esc(e.id)}">Retirer</button>` : ""}</div>
+      ${tb === "p" && prem ? planHtml(e) : `${fdWait(e) ? `<p class="fd-a">${fdWait(e)}</p>` : ""}${fdHtml(F, e, FD_UI.s[e.id], e.id)}`}</div>` : ""}</article>`;
 }
 function calDay(sel) {
   const v = dayVerdict(sel), evs = visEvents(sel), today = isoToday(), [jour, , ...mois] = dateFr(sel).split(" ");
-  const nSec = getEvents().filter((e) => e.date === sel && e.prem === false).length;
   // les annonces sont déjà listées dessous : une seule étiquette pour toutes
   const nEv = v.R.filter((r) => r.ev).length, tags = [...v.R.filter((r) => !r.ev), ...(nEv ? [{ k: "warn", s: `${nEv} annonce${nEv > 1 ? "s" : ""} en session` }] : [])];
-  const feedEnd = addDays(mondayOf(today), 6);
-  const none = sel > feedEnd ? "Annonces pas encore publiées : le calendrier suit une semaine à la fois." : nSec && !CAL.showSecond ? "Aucune annonce importante ce jour-là." : "Aucune annonce ce jour-là.";
   return `<section class="card cday v-${v.k}">
     <div class="cday-h"><div class="cday-d"><small>${sel === today ? "aujourd'hui" : esc(jour)}</small><b>${+sel.slice(8)}</b><small>${esc(mois.join(" "))}</small></div>
-      <div class="cday-v"><strong>${v.t}</strong><p>${v.s}</p>
-      ${v.R.length ? `<div class="chips">${tags.map((r) => `<span class="chip ${r.k === "bad" ? "red" : "gold"}">${esc(r.s || r.t)}</span>`).join("")}</div>` : ""}</div></div>
-    ${v.R.length ? `<details class="more"><summary>Pourquoi ?</summary><ul class="clean">${v.R.map((r) => `<li>${esc(r.t)}</li>`).join("")}</ul></details>` : ""}
+      <div class="cday-v"><strong>${v.t}</strong><p>${v.s}</p></div></div>
+    ${v.R.length ? `<details class="cday-w"><summary><span class="chips">${tags.map((r) => `<span class="chip ${r.k === "bad" ? "red" : "gold"}">${esc(r.s || r.t)}</span>`).join("")}</span><u>Pourquoi ?</u></summary><ul class="clean">${v.R.map((r) => `<li>${esc(r.t)}</li>`).join("")}</ul></details>` : ""}
     ${dayLine(sel, evs)}
-    <div class="cday-e"><h2>Annonces</h2>${nSec ? `<label class="chip-ck"><input type="checkbox" id="calSecond" ${CAL.showSecond ? "checked" : ""}><span>Secondaires (${nSec})</span></label>` : ""}</div>
-    ${evs.length ? evs.map(evRow).join("") : `<p class="cday-0">${none}</p>`}
+  </section>`;
+}
+function calEvents(sel) {
+  const evs = visEvents(sel), today = isoToday(), nSec = getEvents().filter((e) => e.date === sel && e.prem === false).length;
+  const feedEnd = addDays(mondayOf(today), 6), n = !evs.length && agendaEvents().find((e) => e.date > sel);
+  const none = sel > feedEnd ? "Annonces pas encore publiées : le calendrier suit une semaine à la fois." : nSec && !CAL.showSecond ? "Aucune annonce importante ce jour-là." : "Aucune annonce ce jour-là.";
+  return `<section class="card cev">
+    <div class="cday-e"><h2>${sel === today ? "Aujourd'hui" : esc(fdMaj(dateFr(sel)))}</h2>${nSec ? `<label class="chip-ck"><input type="checkbox" id="calSecond" ${CAL.showSecond ? "checked" : ""}><span>Secondaires (${nSec})</span></label>` : ""}</div>
+    ${evs.length ? evs.map(evRow).join("") : `<div class="cev-0">${svg("cal")}<div><b>Journée sans annonce</b><p>${none}</p></div><button type="button" class="btn" ${n ? `data-day="${n.date}">Voir la prochaine` : 'data-cv="guide">Apprendre à lire une annonce'}</button></div>`}
   </section>`;
 }
 function alertCard() {
@@ -309,13 +298,16 @@ function pageCal() {
   const syncTxt = fileMode ? "Suivi automatique : seulement en ligne ou avec le lanceur"
     : sync.ok ? `À jour, ${new Date(sync.at).toLocaleTimeString("fr-CA", { hour: "2-digit", minute: "2-digit" })}`
     : sync.error ? `Suivi en erreur (${esc(sync.error)}), nouvel essai dans 30 min` : "Mise à jour…";
+  const v = CAL.v, nE = visEvents(sel).length, fx = CAL.fx ? "cv-in" : ""; CAL.fx = false;
+  const T = [["jour", "Annonces", nE ? String(nE) : ""], ["marches", "Marchés", ""], ["guide", "Comprendre", ""]];
   return `
-  ${pageHead("Calendrier", "Je trade ou pas ?", "Choisis un jour. Heures de Toronto.",
-    `<div class="actions"><button class="btn ${notif && !blocked ? "red" : "ghost"}" id="calNotif" aria-pressed="${notif}">${blocked ? "Alerte bloquée" : notif ? "Alerte 30 min activée" : "M'alerter 30 min avant"}</button><button class="btn ghost" id="calRefresh" ${fileMode ? "disabled" : ""}>${svg("refresh")}<span>Actualiser</span></button></div>`)}
-  <p class="note cal-s"><span class="dot ${sync.ok && !fileMode ? "on" : ""}"></span>${syncTxt}</p>
-  ${next ? `<button class="nx" data-day="${next.date}"><span><small>Prochaine annonce</small><b>${esc(next.title)}</b><em>${esc(dateFr(next.date))} · ${esc(next.time)}</em></span><strong>${minutesUntil(next) > 0 ? fmtDur(minutesUntil(next)) : "maintenant"}</strong></button>` : ""}
-  ${pointHtml()}
-  <div class="calw">${calGrid(from, sel)}${calDay(sel)}</div>
+  ${pageHead("Calendrier", "Je trade ou pas ?", "",
+    `<div class="actions"><button class="btn ${notif && !blocked ? "red" : "ghost"}" id="calNotif" aria-pressed="${notif}">${blocked ? "Alerte bloquée" : notif ? "Alerte 30 min activée" : "M'alerter 30 min avant"}</button><button class="icon-btn" id="calRefresh" aria-label="Actualiser les annonces" title="Actualiser. ${syncTxt}" ${fileMode ? "disabled" : ""}>${svg("refresh")}</button></div>`)}
+  <div class="calw">${calDay(sel)}${calGrid(from, sel)}</div>
+  ${next ? `<button class="nx" data-day="${next.date}"><span><small>Prochaine annonce</small><b>${esc(next.title)}</b><em>${esc(dateFr(next.date))} à ${esc(next.time)}</em></span><strong>${minutesUntil(next) > 0 ? fmtDur(minutesUntil(next)) : "maintenant"}</strong></button>` : ""}
+  <div class="cvt" role="group" aria-label="Que veux-tu voir ?">${T.map(([k, t, n]) => `<button type="button" data-cv="${k}" class="${v === k ? "on" : ""}" aria-pressed="${v === k}">${t}${n ? `<i>${n}</i>` : ""}</button>`).join("")}</div>
+  <div class="cvb ${fx}">${v === "marches" ? pointHtml() : v === "guide" ? fdGuide() : calEvents(sel)}</div>
+  ${v !== "jour" ? "" : `<p class="note cal-s"><span class="dot ${sync.ok && !fileMode ? "on" : ""}"></span>Heures de Toronto. ${syncTxt}</p>
   <div class="grid calt">
     ${alertCard()}
     ${dayRiskTool(sel)}
@@ -337,24 +329,26 @@ function pageCal() {
         <li><b>Secondaires :</b> impact moyen, masquées par défaut.</li>
         <li>Source : Forex Factory, semaine en cours. Jamais de prédiction.</li>
       </ul></details>
-  </div>`;
+  </div>`}`;
 }
 
 BINDS.calendrier = (view) => {
   if (typeof bindDayRisk === "function") bindDayRisk(view);
   bindPoint(view);
-  const keep = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
+  const keep = (f) => { const y = window.scrollY; render(); window.scrollTo(0, y); const b = f && document.querySelector(f); if (b) b.focus({ preventScroll: true }); };
+  bindFonda(view, keep);
+  view.querySelectorAll("[data-cv]").forEach((b) => b.addEventListener("click", () => { if (CAL.v !== b.dataset.cv) { CAL.v = b.dataset.cv; CAL.fx = true; } keep(`.cvt [data-cv="${b.dataset.cv}"]`); }));
+  view.querySelectorAll("[data-ert]").forEach((b) => b.addEventListener("click", () => { const [id, t] = b.dataset.ert.split("|"); CAL.tab[id] = t; keep(`[data-ert="${b.dataset.ert}"]`); }));
   view.querySelectorAll("[data-day]").forEach((b) => b.addEventListener("click", () => {
     const d = b.dataset.day, wk = Math.round((Date.parse(mondayOf(d)) - Date.parse(mondayOf(isoToday()))) / 6048e5);
     CAL.sel = d === isoToday() ? null : d;
     if (wk < CAL.off || wk > CAL.off + 1) CAL.off = wk;
-    keep();
-    const c = document.querySelector(".cday"); // sur téléphone, le détail est sous la grille
-    if (c && c.getBoundingClientRect().top > window.innerHeight * 0.6) c.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (b.classList.contains("nx") || b.closest(".cev")) CAL.v = "jour";
+    keep(`.cd[data-day="${d}"]`);
   }));
   view.querySelectorAll("[data-wk]").forEach((b) => b.addEventListener("click", () => { const n = +b.dataset.wk; if (n) CAL.off += n; else { CAL.off = 0; CAL.sel = null; } keep(); }));
   view.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => { setEvents(getEvents().filter((e) => e.id !== b.dataset.del)); render(); }));
-  view.querySelectorAll("[data-plan]").forEach((b) => b.addEventListener("click", () => { CAL.open[b.dataset.plan] = !CAL.open[b.dataset.plan]; const y = window.scrollY; render(); window.scrollTo(0, y); }));
+  view.querySelectorAll("[data-plan]").forEach((b) => b.addEventListener("click", () => { CAL.open[b.dataset.plan] = !CAL.open[b.dataset.plan]; keep(`[data-plan="${b.dataset.plan}"]`); }));
   const sc = view.querySelector("#calSecond"); sc && sc.addEventListener("change", () => { CAL.showSecond = sc.checked; keep(); });
   const rf = view.querySelector("#calRefresh");
   rf && rf.addEventListener("click", async () => { rf.disabled = true; const s = await calSync(true); toast(s.ok ? `Calendrier à jour : ${s.n} annonce(s) premium cette semaine.` : "Calendrier indisponible : " + (s.error || "erreur")); render(); });
@@ -368,16 +362,16 @@ BINDS.calendrier = (view) => {
     if (notifPerm() === "default") { try { await Notification.requestPermission(); } catch (e) { /* refusé */ } }
     const ok = await showNotif("Juv Trading : alerte de test", "Si tu vois ce message, tes alertes marchent sur cet appareil.", "test");
     if (ok) DB.set("notifOn", true);
-    CAL.alert = true;
+    CAL.alert = true; CAL.v = "jour";
     toast(ok ? "Notification de test envoyée. Tu ne la vois pas ? Vérifie les notifications de ton appareil et le mode Ne pas déranger." : "Ce navigateur bloque les notifications : regarde « Mes alertes » en bas.", 7000);
     keep();
   }
-  view.querySelector("#notifTest").addEventListener("click", tryNotif);
-  view.querySelector("#alertCard").addEventListener("toggle", (e) => { CAL.alert = e.target.open; });
-  view.querySelector("#calIcs").addEventListener("click", () => {
+  { const n = view.querySelector("#notifTest"); n && n.addEventListener("click", tryNotif); }
+  { const a = view.querySelector("#alertCard"); a && a.addEventListener("toggle", (e) => { CAL.alert = e.target.open; }); }
+  { const b = view.querySelector("#calIcs"); b && b.addEventListener("click", () => {
     download(`juv-annonces-${isoToday()}.ics`, toICS(agendaEvents()), "text/calendar");
     toast("Ouvre le fichier et accepte l'ajout à ton agenda.", 6000);
-  });
+  }); }
   const ff = view.querySelector("#ffFile");
   ff && ff.addEventListener("change", async () => {
     const f = ff.files[0]; if (!f) return;

@@ -101,18 +101,25 @@ const wSeg = (name, opts, cur, lab = {}) => `<div class="seg wrap">${withCur(opt
 
 function weekTile(wk, m) {
   const w = getWeek(wk, m), k = mkOf(m), { d } = weekDir(w), c = dxyCheck(wk, m);
-  const st = c && !c.ok ? "Contredit le DXY" : w.prio === "Écarté" ? "Écarté" : d ? (d === 1 ? "Achats" : "Ventes") : weekPrepared(w) ? "Je passe" : k.ref ? "Ma boussole" : "À préparer";
-  return `<button type="button" data-wm="${esc(m)}" class="mt ${m === W.m ? "on" : ""} ${d === 1 ? "up" : d === -1 ? "dn" : ""} ${w.prio === "Écarté" ? "off" : ""}" aria-pressed="${m === W.m}"><b>${esc(m)}${d ? `<i>${d === 1 ? "▲" : "▼"}</i>` : ""}</b><small class="${c && !c.ok ? "k-warn" : ""}">${st}</small><span class="mt-p p3" title="FVG, Fibonacci, scénarios">${weekDots(w).map((o) => `<u class="${o ? "f" : ""}"></u>`).join("")}</span></button>`;
+  const st = c && !c.ok ? "Contredit le DXY" : w.prio === "Écarté" ? "Écarté" : d ? (d === 1 ? "Achats" : "Ventes") : weekPrepared(w) ? "Je passe" : k.ref ? "Boussole" : "À préparer";
+  return viTile({ m, attr: "data-wm", on: m === W.m, d, off: w.prio === "Écarté", st, warn: c && !c.ok, n: weekDots(w), tot: 3 });
 }
 /* la semaine en cinq jours : quand je trade, quand j'évite, et les annonces de ce marché */
-function weekDays(wk, m) {
+function weekDays(wk, m, cls = "card ") {
   const k = mkOf(m), days = k.days && k.days.length ? k.days : [2, 3, 4], today = isoToday();
   const evs = uniqEv(getEvents().filter((e) => e.prem !== false && k.cur.includes(e.cur || "USD")));
-  return `<section class="card wd" aria-label="Ma semaine jour par jour">${[0, 1, 2, 3, 4].map((i) => addDays(wk, i)).map((d) => {
+  return `<section class="${cls}wd" aria-label="Ma semaine jour par jour">${[0, 1, 2, 3, 4].map((i) => addDays(wk, i)).map((d) => {
     const q = dayQuality(d, m), plan = days.includes(weekdayOf(d)), l = evs.filter((e) => e.date === d).sort((a, b) => a.time.localeCompare(b.time));
     const st = q.k === "bad" ? ["bad", "À éviter"] : !plan ? ["off", "Repos"] : q.k === "warn" ? ["warn", "Prudence"] : ["ok", "Je trade"], why = q.k === "bad" ? (q.reasons.find((r) => r.k === "bad") || {}).s : "";
-    return `<div class="wd-${st[0]} ${d === today ? "now" : ""} ${d < today ? "old" : ""}"><small>${esc(new Date(d + "T12:00:00Z").toLocaleDateString("fr-CA", { weekday: "short", timeZone: "UTC" }))} ${+d.slice(8)}</small><b>${st[1]}</b><p>${why ? `<span>${esc(why)}</span>` : ""}${l.slice(0, 3).map((e) => `<span><em>${esc(e.time)}</em> ${esc(e.title)}</span>`).join("")}${l.length > 3 ? `<span>+ ${l.length - 3} autre${l.length > 4 ? "s" : ""}</span>` : ""}</p></div>`;
+    return `<div class="wd-${st[0]} ${d === today ? "now" : ""} ${d < today ? "old" : ""}"><small>${esc(new Date(d + "T12:00:00Z").toLocaleDateString("fr-CA", { weekday: "short", timeZone: "UTC" }).replace(".", ""))}</small><strong>${+d.slice(8)}</strong><b>${st[1]}</b><p>${why ? `<span>${esc(why)}</span>` : ""}${l.slice(0, 2).map((e) => `<span><em>${esc(e.time)}</em> ${esc(e.title)}</span>`).join("")}${l.length > 2 ? `<span>+ ${l.length - 2} autre${l.length > 3 ? "s" : ""}</span>` : ""}</p></div>`;
   }).join("")}</section>`;
+}
+
+/* en haut de page : où j'en suis, et le prochain geste */
+function weekHero(wk, m) {
+  const done = WEEK_MARKETS.filter((x) => (getWeek(wk, x).sc || {}).a), next = WEEK_MARKETS.find((x) => !done.includes(x)), n = done.length, tot = WEEK_MARKETS.length;
+  const t = !n ? "Je commence par le dollar" : next ? `Il me reste ${tot - n} marché${tot - n > 1 ? "s" : ""}` : "Ma semaine est prête", s = !n ? "Le DXY est ma boussole pour l'or et le forex." : next ? "Un marché à la fois : le Daily, ma zone, mes scénarios." : "Je relis mon plan chaque matin avant ma session.";
+  return `<section class="card wh ${next ? "" : "n-go"}"><div class="wh-t">${viRing(n, tot, "prêts", next ? "" : "ok")}<div><h2>${t}</h2><p>${s}</p>${next ? `<button type="button" class="btn red" data-wnext="${esc(next)}">Préparer ${esc(next)}</button>` : `<button type="button" class="btn red" data-wplan>Voir mon plan</button>`}</div></div>${weekDays(wk, m, "")}</section>`;
 }
 
 function weekTfForm(wk, m, k) {
@@ -175,8 +182,8 @@ function weekPlan(wk) {
 function pageSemaine() {
   if (!W.week) W.week = weekDefault();
   if (!WEEK_MARKETS.includes(W.m)) W.m = "DXY";
-  const wk = W.week, m = W.m, w = getWeek(wk, m), k = mkOf(m), ready = WEEK_MARKETS.filter((x) => (getWeek(wk, x).sc || {}).a).length, can = anCan(m);
-  const head = pageHead("Préparation", "Ma semaine", `Du ${weekLabel(wk)} · ${ready} marché${ready > 1 ? "s" : ""} prêt${ready > 1 ? "s" : ""} sur ${WEEK_MARKETS.length}`,
+  const wk = W.week, m = W.m, w = getWeek(wk, m), k = mkOf(m), can = anCan(m);
+  const head = pageHead("Préparation", "Ma semaine", `Du ${weekLabel(wk)}`,
     `<div class="actions noprint"><button type="button" class="btn ghost" data-wk="-7" aria-label="Semaine d'avant">←</button><button type="button" class="btn ghost" data-wk="7" aria-label="Semaine d'après">→</button><button type="button" class="btn ${W.plan ? "red" : ""}" id="wkPlan">${W.plan ? "Revenir à l'analyse" : "Voir mon plan"}</button>${W.plan ? `<button type="button" class="btn ghost" id="wkPrint">Imprimer / PDF</button>` : ""}</div>`);
   if (W.plan) return head + weekPlan(wk);
 
@@ -184,15 +191,15 @@ function pageSemaine() {
   const steps = [...tfs.map(([a, b]) => [a, b]), ["S", "Scénarios"]];
   const i = steps.findIndex((s) => s[0] === W.step), next = steps[i + 1], nextM = WEEK_MARKETS[WEEK_MARKETS.indexOf(m) + 1];
   return `${head}
+  ${weekHero(wk, m)}
   <div class="mts">${WEEK_MARKETS.map((x) => weekTile(wk, x)).join("")}</div>
-  ${weekDays(wk, m)}
   <div class="anw ww">
     <div class="pw-l">${anCard(m)}${trHtml(m, w)}</div>
     <section class="card wk-form">
-      <div class="sec-head"><h2>Mon analyse · ${esc(m)}</h2></div>
+      <div class="wf-h">${viBadge(m)}<div><small>Mon analyse</small><h2>${esc(k.nom)}</h2></div></div>
       ${can ? `<button type="button" class="btn ghost wk-read" id="wkRead" ${W.busy ? "disabled" : ""}>${W.busy ? "Lecture en cours…" : "Remplir avec la lecture de l'application"}</button>` : ""}
       ${w._auto ? `<p class="note k-warn">Des cases viennent de la lecture automatique : vérifie-les.</p>` : ""}
-      <div class="seg wk-steps" role="group" aria-label="Étapes de mon analyse" style="grid-template-columns:repeat(${steps.length},minmax(0,1fr))">${steps.map(([a, b]) => `<button type="button" data-wst="${a}" class="${W.step === a ? "on" : ""}" aria-pressed="${W.step === a}">${b}${(a === "S" ? w.sc && w.sc.a : tfDone(w[a])) ? " ✓" : ""}</button>`).join("")}</div>
+      <div class="wk-steps" role="group" aria-label="Étapes de mon analyse" style="grid-template-columns:repeat(${steps.length},minmax(0,1fr))">${steps.map(([a, b], j) => { const ok = a === "S" ? w.sc && w.sc.a : tfDone(w[a]); return `<button type="button" data-wst="${a}" class="${W.step === a ? "on" : ""} ${ok ? "ok" : ""}" aria-pressed="${W.step === a}"><i>${ok ? "✓" : j + 1}</i>${b}</button>`; }).join("")}</div>
       ${W.step === "S" ? weekScForm(wk, m) : weekTfForm(wk, m, W.step)}
       <div class="actions" style="margin-top:16px"><button type="button" class="btn red" id="wkNext">${next ? `Continuer : ${next[1]}` : nextM ? `Marché suivant : ${esc(nextM)}` : "Voir mon plan"}</button><span class="note" id="wkSaved">Enregistré automatiquement.</span></div>
     </section>
@@ -203,7 +210,10 @@ BINDS.semaine = (view) => {
   const wk = W.week, m = W.m, q = (s) => view.querySelector(s), all = (s, f) => view.querySelectorAll(s).forEach(f);
   const keep = () => (W.plan ? render() : softRender());
   all("[data-wk]", (b) => b.addEventListener("click", () => { W.week = addDays(W.week, +b.dataset.wk); render(); }));
-  all("[data-wm]", (b) => b.addEventListener("click", () => { W.m = b.dataset.wm; W.step = "D"; AN.tf = null; keep(); }));
+  all("[data-wm]", (b) => b.addEventListener("click", () => { W.m = b.dataset.wm; W.step = "D"; AN.tf = null; viSwap(); keep(); }));
+  const goM = (x) => { W.m = x; W.step = "D"; AN.tf = null; viSwap(); keep(); const f = view.querySelector(".wk-form"); if (f && f.getBoundingClientRect().top > innerHeight * .6) f.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  all("[data-wnext]", (b) => b.addEventListener("click", () => goM(b.dataset.wnext)));
+  all("[data-wplan]", (b) => b.addEventListener("click", () => { W.plan = true; render(); window.scrollTo(0, 0); }));
   all("[data-wgo]", (b) => b.addEventListener("click", () => { W.m = b.dataset.wgo; W.step = "S"; W.plan = false; AN.tf = null; render(); window.scrollTo(0, 0); }));
   all("[data-wst]", (b) => b.addEventListener("click", () => { W.step = b.dataset.wst; if (AN.tf !== "TV" && ["D", "H4", "H1"].includes(W.step)) AN.tf = W.step; keep(); }));
   all("details[data-det]", (d) => d.addEventListener("toggle", () => { AN.open[d.dataset.det] = d.open; }));

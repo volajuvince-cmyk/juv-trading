@@ -17,6 +17,7 @@ const I = {
   play: '<path d="M8 5.5v13l10.5-6.5z"/>',
   cal: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4m6-4v4"/>',
   analyse: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5M8.5 11h5M11 8.5v5"/>',
+  calc: '<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M9 7.5h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01"/>',
   tick: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   stop: '<circle cx="12" cy="12" r="9"/><path d="M8 8l8 8M16 8l-8 8"/>',
   wait: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -189,11 +190,17 @@ function pageHead(kicker, titre, lead, right = "") {
   return `<div class="page-head"><div><div class="kicker">${kicker}</div><h1>${titre}</h1>${lead ? `<p class="lead">${lead}</p>` : ""}</div>${right}</div>`;
 }
 
+/* le jour en une ligne : les raisons en deux mots, le détail est dans le Calendrier */
+function clDay() {
+  const q = dayQuality(isoToday());
+  return q.k === "ok" ? "" : `<div class="ch-d"><b class="${q.k === "bad" ? "neg" : "k-warn"}">${q.k === "bad" ? "Aujourd'hui, pas de trade" : "Prudence aujourd'hui"}</b>${q.reasons.map((r) => `<span class="chip ${r.k === "bad" ? "red" : "gold"}" title="${esc(r.t)}">${esc(r.s || r.t)}</span>`).join("")}<a class="lnk" href="#calendrier">Pourquoi ?</a></div>`;
+}
 function pageChecklist() {
   const t = torontoNow(), s = sessionState(t);
   const v = verdict(), n = nChecked();
   const c = 2 * Math.PI * 64;
-  const secs = CHECK.map((sec) => {
+  const nx = ALL_IDS.find((id) => !CL.checked[id]); // la prochaine case : la seule dont l'explication est ouverte
+  const secs = CHECK.map((sec, si) => {
     const k = sec.items.filter((i) => CL.checked[i.id]).length;
     const extra = sec.modele ? `
       <div class="field" style="margin:4px 0 10px"><span>Ce qui a cassé</span>
@@ -201,12 +208,13 @@ function pageChecklist() {
           ${Object.entries(CONF_BTN).map(([f, l]) => `<button data-modele="${f}" class="${CL.modele === f ? "on" : ""}">${l}</button>`).join("")}
         </div></div>` : "";
     const sesChip = sec.session ? (s.live ? `<span class="chip red">● en session</span>` : `<span class="chip dim">${s.trading ? "hors session" : "pas un jour de trading"}</span>`) : "";
-    return `<section class="card">
-      <div class="sec-head"><h2 style="margin:0">${sec.titre}</h2><div class="chips">${sesChip}<span class="sec-count ${k === sec.items.length ? "full" : ""}">${k}/${sec.items.length}</span></div></div>
+    const [ti, su] = sec.titre.split(" · ");
+    return `<section class="card cs ${k === sec.items.length ? "ok" : ""}">
+      <div class="sec-head"><div class="cs-h"><i>${k === sec.items.length ? "✓" : si + 1}</i><h2>${ti}${su ? `<small>${su}</small>` : ""}</h2></div><div class="chips"><span class="sec-count ${k === sec.items.length ? "full" : ""}">${k}/${sec.items.length}</span></div></div>
       <div class="sec-bar"><i style="width:${(k / sec.items.length) * 100}%"></i></div>
-      ${extra}
+      ${sesChip ? `<p class="cs-s">${sesChip}</p>` : ""}${extra}
       <div class="cl-sec">${sec.items.map((i) => `
-        <label class="cl-item ${CL.checked[i.id] ? "on" : ""}" tabindex="0" data-id="${i.id}">
+        <label class="cl-item ${CL.checked[i.id] ? "on" : ""} ${i.id === nx ? "cnx" : ""}" tabindex="0" data-id="${i.id}">
           <input type="checkbox" ${CL.checked[i.id] ? "checked" : ""}>
           <span class="box">${svg("tick")}</span>
           <span class="tx">${i.t}${i.s ? `<small>${i.s}</small>` : ""}</span>
@@ -215,34 +223,31 @@ function pageChecklist() {
   }).join("");
 
   return `
-  ${pageHead("Trade n° " + CL.trade, "Checklist avant le trade", "Je coche seulement ce qui est vrai. Elle se remet à zéro à chaque nouveau trade, pas à chaque session.", `<button type="button" class="btn" id="btnLot">Calculer mon lot</button>`)}
-  ${typeof dayBanner === "function" ? dayBanner(isoToday()) : ""}
-  <div class="check-top" style="margin-bottom:16px">
-    <div class="card gauge ${v.k === "go" ? "done" : ""}">
+  ${pageHead("Trade n° " + CL.trade, "Checklist avant le trade", "Je coche seulement ce qui est vrai.", `<button type="button" class="btn" id="btnLot">Calculer mon lot</button>`)}
+  <section class="card ch n-${v.k}">
+    <div class="gauge ${v.k === "go" ? "done" : ""}">
       <div class="gauge-wrap">
         <svg viewBox="0 0 160 160"><circle cx="80" cy="80" r="64" class="ring-bg"/><circle cx="80" cy="80" r="64" class="ring-fg" style="stroke-dasharray:${c};stroke-dashoffset:${c * (1 - n / TOTAL)};stroke:${v.k === "go" ? "var(--ok)" : "var(--red)"}"/></svg>
         <div class="gauge-center"><div class="big">${n}<span style="color:var(--txt3);font-size:20px">/${TOTAL}</span></div><div class="lbl">cochées</div></div>
       </div>
     </div>
-    <div class="grid" style="align-content:start">
+    <div class="ch-b">
       <div class="verdict ${v.k}" role="status" aria-live="polite">
         <div class="vi">${svg(v.k === "go" ? "tick" : v.k === "stop" ? "stop" : "wait")}</div>
         <div><div class="vt">${v.t}</div><div class="vs">${v.s}</div></div>
       </div>
+      ${clDay()}
       <div class="actions">
-        <button class="btn ${CL.blocked ? "" : "ghost"}" id="btnBlock">${svg("warn")}<span>${CL.blocked ? "Annuler : la case peut être cochée" : "Une case ne peut pas être cochée"}</span></button>
+        <button class="btn ${CL.blocked ? "" : "ghost"}" id="btnBlock">${svg("warn")}<span>${CL.blocked ? "Annuler : la case peut être cochée" : "Une case bloque"}</span></button>
         <button class="btn red" id="fiTop" ${ficheSame() ? "disabled" : ""}>${ficheSame() ? "Enregistrée" : "Enregistrer"}</button>
         <button class="btn ghost" id="btnNew">Nouvelle checklist</button>
         ${tcBtn()}
       </div>
-      <p class="note" style="margin:0">${s.trading ? `Aujourd'hui : ${MARCHES[t.wd].join(", ")}. ${s.live ? `Session ${s.live.id} en cours.` : `Exécution seulement pendant mes sessions : ${SES_TXT}.`}` : "Aujourd'hui n'est pas un jour de trading de ton plan."}</p>
     </div>
-  </div>
-  <div style="margin-bottom:16px">${timeline()}</div>
-  <div class="grid g2">${secs}</div>
+  </section>
+  <div class="grid g3 cl-3">${secs}</div>
   ${ficheSaveHtml()}
-  ${fichesHtml()}
-  <section class="card" id="rkCard" style="margin-top:16px"><div class="card-title"><h2>Calculatrice de lot et de risque</h2></div>${typeof riskCalc === "function" ? riskCalc("rkCheck") : ""}</section>`;
+  ${fichesHtml()}`;
 }
 
 const PAGES = { checklist: pageChecklist };
@@ -294,6 +299,7 @@ function draw(pop) {
   updateMini();
   updateTimeline();
   updateDayChip();
+  viOn();
   placeInd();
   if (id === "checklist") bindChecklist();
   if (BINDS[id]) BINDS[id](view);
@@ -317,8 +323,7 @@ function bindChecklist() {
   });
   document.querySelectorAll("[data-modele]").forEach((b) => b.addEventListener("click", () => { CL.modele = CL.modele === b.dataset.modele ? null : b.dataset.modele; saveCL(); render(); }));
   document.getElementById("btnBlock").addEventListener("click", () => { CL.blocked = !CL.blocked; saveCL(); render(); });
-  if (typeof bindRisk === "function") bindRisk(document.getElementById("rkCheck"));
-  document.getElementById("btnLot").addEventListener("click", () => { if (!rkCap()) document.querySelector('#rkCheck [data-rkb="mode"][data-v="cap"]').click(); document.getElementById("rkCard").scrollIntoView({ block: "start" }); const i = document.querySelector('#rkCheck [data-rk="cap"]'); if (i && !i.value) i.focus({ preventScroll: true }); });
+  document.getElementById("btnLot").addEventListener("click", openLot);
   bindFiches(document.getElementById("view"));
   document.getElementById("btnNew").addEventListener("click", () => {
     if (nChecked() > 0 && !confirm(ficheSame() ? "Commencer une nouvelle checklist ? Celle-ci reste dans tes checklists enregistrées." : "Cette checklist n'est pas enregistrée. La remettre à zéro quand même ?")) return;

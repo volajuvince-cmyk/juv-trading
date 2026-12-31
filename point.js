@@ -3,7 +3,7 @@
    Jamais de « achète » ou « vends », jamais de cause inventée : une explication est toujours un titre de presse, avec sa source. */
 "use strict";
 
-const PM = { px: {}, an: {}, b: {}, m: null, at: 0, news: null, newsAt: 0, err: "", busy: false, all: false };
+const PM = { t: "bref", px: {}, an: {}, b: {}, m: null, at: 0, news: null, newsAt: 0, err: "", busy: false, all: false };
 const PM_URL = "https://volajuvince-cmyk.github.io/juv-trading/data/infos.json"; // l'ordinateur relit les nouvelles déjà relevées par le site
 const PM_MK = ["XAUUSD", "BTC", "NASDAQ", "EURUSD", "GBPUSD", "AUDCAD"];
 /* nom, avec article, et ce qui le pousse d'habitude : par = l'autre marché à regarder, s = même sens (1) ou sens contraire (-1) */
@@ -101,9 +101,14 @@ function pmSpark(B) {
   return `<svg class="pm-sp" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><polyline points="${P.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}"/></svg>`;
 }
 const pmAr = (v) => (v > 0 ? "▲" : v < 0 ? "▼" : "–"), pmC = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
+/* pastille du marché : une paire montre ses deux devises, la première devant */
+const PM_BG = { XAUUSD: ["Au"], BTC: ["₿"], NASDAQ: ["NQ"], EURUSD: ["€", "$"], GBPUSD: ["£", "$"], AUDCAD: ["A$", "C$"] };
+const pmBadge = (m) => `<span class="pm-bg ${PM_BG[m].length > 1 ? "duo" : ""}" aria-hidden="true">${PM_BG[m].map((s) => `<i>${s}</i>`).join("")}</span>`;
+/* barre centrée : le mouvement du jour comparé à une journée habituelle (demi-barre = une journée normale, pleine = le double ou plus) */
+function pmBar(x) { const w = x ? Math.min(1, Math.abs(x.pc) / x.usual / 2) * 50 : 0; return `<span class="pm-br" aria-hidden="true"><i class="${x ? pmC(x.pc) : ""}" style="width:${w.toFixed(1)}%;${x && x.pc < 0 ? "right" : "left"}:50%"></i></span>`; }
 function pmTile(m) {
   const x = PM.px[m], [k, t] = pmState(m);
-  return `<button type="button" class="pm-t t-${k} ${PM.m === m ? "on" : ""}" data-pm-m="${m}" aria-pressed="${PM.m === m}"><b>${PM_INF[m].n}</b><span class="pm-p ${x ? pmC(x.pc) : ""}">${x ? pmPc(x.pc) : x === null ? "—" : "…"}</span>${pmSpark(PM.b[m])}<em>${t}</em></button>`;
+  return `<button type="button" class="pm-t t-${k} ${PM.m === m ? "on" : ""}" data-pm-m="${m}" aria-pressed="${PM.m === m}">${pmBadge(m)}<span class="pm-nm"><b>${PM_INF[m].n}</b><em>${t}</em></span>${pmSpark(PM.b[m])}<span class="pm-v"><b class="pm-p ${x ? pmC(x.pc) : ""}">${x ? pmPc(x.pc) : x === null ? "—" : "…"}</b>${pmBar(x)}</span></button>`;
 }
 /* le dollar : la boussole, et ce que ça pousse */
 function pmCompass() {
@@ -164,24 +169,17 @@ function pmNews(m) {
   return `${L.length ? `<ul class="pm-nl">${L.map(({ n, g }) => `<li><span class="chip dim">${esc(g[0].n)}</span><div>${pmSrc(n)}<p><b>Comment le lire :</b> ${(!PM.all && g[0].m && g[0].m[m]) || g[0].le}</p></div></li>`).join("")}</ul>` : `<p class="note">Rien d'important pour ce marché ces derniers jours. Pas de nouvelle, c'est aussi une information : lis seulement ton graphique.</p>`}
     <button type="button" class="btn ghost" data-pm="all">${PM.all ? `Seulement ${PM_INF[m].le.replace(/^L/, "l")}` : "Toutes les nouvelles de mes marchés"}</button>`;
 }
-/* la phrase du haut : l'essentiel de la journée */
-function pmHero() {
-  const v = dayVerdict(isoToday()), evs = uniqEv(getEvents().filter((e) => e.prem !== false && e.time && minutesUntil(e) > 0)).sort((a, b) => minutesUntil(a) - minutesUntil(b)), e = evs[0], near = e && minutesUntil(e) < 1440;
-  const wd = weekdayOf(isoToday()), t = wd === 6 ? "Les vrais marchés sont fermés, sauf le Bitcoin" : wd === 0 ? "Prépare ta semaine" : v.k === "bad" ? "Aujourd'hui, tu ne trades pas" : v.k === "off" ? "Aujourd'hui, tu prépares" : v.k === "warn" ? "Tu peux trader, avec prudence" : "Tu peux trader, checklist en main";
-  return `<div class="pm-hero v-${wd === 6 ? "off" : v.k}"><strong>${t}</strong><p>${wd === 6 ? "Profites-en pour comprendre où ils se sont arrêtés." : v.k === "ok" ? "Rien de spécial dans le calendrier : tes règles habituelles suffisent." : esc(v.s) + "."} ${near ? `<b>${esc(e.title)} dans ${fmtDur(minutesUntil(e))}.</b>` : e ? `Prochaine annonce : ${esc(e.title)}, ${esc(dateFr(e.date))} à ${esc(e.time)}.` : "Aucune annonce importante connue pour l'instant."}</p></div>`;
-}
 function pmInner() {
   if (!PM.m) PM.m = [0, 6].includes(weekdayOf(isoToday())) ? "BTC" : "XAUUSD";
   const m = PM.m, I = PM_INF[m], old = PM.newsAt && Date.now() - PM.newsAt > 5 * 36e5, [k, st] = pmState(m), A = pmAdapt(m);
-  const step = (n, t, h, c = "") => `<div class="pm-s ${c}"><h3><i>${n}</i>${t}</h3>${h}</div>`;
+  const step = (t, h) => `<div class="pm-s"><h3>${t}</h3>${h}</div>`, x = PM.px[m], T = [["bref", "En bref"], ["pq", "Pourquoi"], ["zone", "Ma zone"], ["news", "Nouvelles"]];
   return `<div class="sec-head"><div><h2>Point marché</h2><p class="note">${PM.at ? `Prix à ${anHm(PM.at)}` : "Lecture des prix"}${PM.newsAt ? ` · <span class="${old ? "k-warn" : ""}">nouvelles ${pmAgo(PM.newsAt)}</span>` : ""}</p></div><button type="button" class="btn ghost" data-pm="go" ${PM.busy ? "disabled" : ""}>${PM.busy ? "Lecture…" : "Relire"}</button></div>
-    ${pmHero()}${pmCompass()}
-    <div class="pm-ts" role="group" aria-label="Choisis un marché">${PM_MK.map(pmTile).join("")}</div>
-    <div class="pm-f"><div class="pm-fh"><h2>${I.n}</h2><span class="pm-st t-${k}">${st}</span><button type="button" class="btn ghost" data-pm="an">Ouvrir l'analyse</button></div>
-      <div class="pm-g">${step(1, "Ce qui se passe", pmWhat(m))}${step(2, "Pourquoi ça bouge", pmLesson(m))}${step(3, "Ce que dit ta stratégie", pmRead(m))}
-      ${step(4, "Ce que tu fais aujourd'hui", A.length ? `<ol class="pm-a">${A.map(([c, t, s]) => `<li class="k-${c}"><b>${esc(t)}</b><span>${esc(s)}</span></li>`).join("")}</ol>` : "<p>Je prépare ton plan…</p>", "me")}</div>
-      <h3 class="pm-h3">${PM.all ? "Toutes les nouvelles de mes marchés" : `Les nouvelles qui touchent ${I.le.replace(/^L/, "l")}`}</h3>${pmNews(m)}</div>
-    <p class="note">Ce point t'aide à comprendre. L'entrée vient toujours de ta stratégie et de ta checklist.</p>`;
+    ${pmCompass()}
+    <div class="pm-w"><div class="pm-ts" role="group" aria-label="Choisis un marché">${PM_MK.map(pmTile).join("")}</div>
+    <div class="pm-f" id="pmF"><div class="pm-fh">${pmBadge(m)}<div><h2>${I.n}</h2><span class="pm-st t-${k}">${st}</span></div><div class="pm-big"><b class="${x ? pmC(x.pc) : ""}">${x ? pmPc(x.pc) : "…"}</b><small>sur 24 h</small></div></div>
+      <div class="seg pm-sg" role="group" aria-label="Que veux-tu voir ?">${T.map(([v, t]) => `<button type="button" data-pm-t="${v}" class="${PM.t === v ? "on" : ""}" aria-pressed="${PM.t === v}">${t}</button>`).join("")}</div>
+      <div class="pm-g">${PM.t === "pq" ? pmLesson(m) : PM.t === "zone" ? pmRead(m) : PM.t === "news" ? pmNews(m) : `${step("Ce qui se passe", pmWhat(m))}${step("Ce que tu fais aujourd'hui", A.length ? `<ol class="pm-a">${A.map(([c, t, s]) => `<li class="k-${c}"><b>${esc(t)}</b><span>${esc(s)}</span></li>`).join("")}</ol>` : "<p>Je prépare ton plan…</p>")}`}</div>
+      <button type="button" class="btn ghost" data-pm="an">Ouvrir l'analyse complète</button></div></div>`;
 }
 const pointHtml = () => `<section class="card pm" id="point" aria-label="Point marché">${pmInner()}</section>`;
 function pmShow() { const b = document.getElementById("point"); if (b) b.innerHTML = pmInner(); }
@@ -215,8 +213,9 @@ async function pointLoad(force) {
 function bindPoint(view) {
   const b = view.querySelector("#point"); if (!b) return;
   b.addEventListener("click", (e) => {
-    const x = e.target.closest("[data-pm],[data-pm-m]"); if (!x) return;
-    if (x.dataset.pmM) { PM.m = x.dataset.pmM; PM.all = false; pmShow(); const t = b.querySelector(`[data-pm-m="${PM.m}"]`); if (t) t.focus({ preventScroll: true }); }
+    const x = e.target.closest("[data-pm],[data-pm-m],[data-pm-t]"); if (!x) return;
+    if (x.dataset.pmT) { PM.t = x.dataset.pmT; pmShow(); const t = b.querySelector(`[data-pm-t="${PM.t}"]`); if (t) t.focus({ preventScroll: true }); return; }
+    if (x.dataset.pmM) { PM.m = x.dataset.pmM; PM.all = false; pmShow(); const t = b.querySelector(`[data-pm-m="${PM.m}"]`); if (t) t.focus({ preventScroll: true }); const f = document.getElementById("pmF"); if (f && f.getBoundingClientRect().top > window.innerHeight * 0.6) f.scrollIntoView({ behavior: "smooth", block: "start" }); }
     else if (x.dataset.pm === "go") pointLoad(true);
     else if (x.dataset.pm === "all") { PM.all = !PM.all; pmShow(); }
     else { A.market = PM.m; location.hash = "#analyse"; }

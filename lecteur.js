@@ -290,7 +290,7 @@ async function anTick() {
 function anNowHtml(r, m) {
   const now = anNow(r, m);
   return `<section class="card an-now n-${now.k}"><div><small>${esc(m)} · ${fmtNum(r.px, r.dec)} · ${r.live ? "à " + new Date(r.seen || r.at).toLocaleTimeString("fr-CA", { timeZone: "America/Toronto" }) : "bougies importées"}</small><strong>${now.t}</strong><p>${now.s}</p></div>
-    <div class="an-n"><b>${anStage(r)}<span>/6</span></b><small>${r.zone ? (r.dir === 1 ? "achats" : "ventes") : "aucun sens"}</small></div></section>`;
+    ${viSpk(m, "big")}${viRing(anStage(r), 6, r.zone ? (r.dir === 1 ? "achats" : "ventes") : "aucun sens", r.zone ? (r.dir === 1 ? "ok" : "") : "")}</section>`;
 }
 /* redessine sans gêner : jamais pendant que tu écris, mais dès que tu as fini */
 const anTyping = () => { const a = document.activeElement; return !!(a && a.closest && a.closest("#view") && /TEXTAREA|INPUT/.test(a.tagName) && !/radio|checkbox/.test(a.type)); };
@@ -317,7 +317,7 @@ function softRender() {
   const a = v.querySelector(".an-c"), b = t.querySelector(".an-c");
   v.classList.remove("enter");
   if (a && b && a.dataset.key === b.dataset.key) swapAround(v, t, a, b); else v.replaceChildren(...t.childNodes);
-  BINDS[current()](v); updateTimeline();
+  BINDS[current()](v); updateTimeline(); viOn();
   const e = f && v.querySelector(f);
   v.querySelectorAll(".mts").forEach((s, i) => { const on = s.querySelector(".on"); s.scrollLeft = sx[i] || 0; if (on && (on.offsetLeft < sx || on.offsetLeft + on.offsetWidth > sx + s.clientWidth)) s.scrollLeft = on.offsetLeft - 16; });
   if (e) e.focus({ preventScroll: true });
@@ -358,7 +358,7 @@ function bindCard(view, m) {
 function anTile(x) {
   const m = x.id, r = AN.res[m], n = r ? anStage(r) : 0;
   const st = AN.busy[m] ? "Lecture…" : AN.err[m] ? "Indisponible" : r && !x.prio && m !== A.market && anOld(m) ? "À relire" : r ? (r.zone ? `${n}/6 · ${r.dir === 1 ? "achats" : "ventes"}` : r.con ? "Contre le Daily" : "Je passe") : anCan(m) ? "À lire" : "Graphique";
-  return `<button data-am="${esc(m)}" class="mt ${A.market === m ? "on" : ""} ${r && r.zone ? (r.dir === 1 ? "up" : "dn") : ""}" aria-pressed="${A.market === m}"><b>${esc(m)}${saOn(m) ? `<span class="sa-d" title="Alertes d'étape activées"></span>` : ""}${r && r.zone ? `<i>${r.dir === 1 ? "▲" : "▼"}</i>` : ""}</b><small>${st}</small><span class="mt-p">${AN_STEPS.map((_, i) => `<u class="${i < n ? "f" : ""}"></u>`).join("")}</span></button>`;
+  return viTile({ m, attr: "data-am", on: A.market === m, d: r && r.zone ? r.dir : 0, st, n, tot: AN_STEPS.length, mark: saOn(m) ? `<span class="sa-d" title="Alertes d'étape activées"></span>` : "" });
 }
 /* mes marchés, puis mes synthétiques ; le samedi, les synthétiques d'abord */
 function anRows() {
@@ -400,7 +400,7 @@ PAGES.analyse = pageAnalyse;
 
 BINDS.analyse = (view) => {
   const all = (s, f) => view.querySelectorAll(s).forEach(f);
-  all("[data-am]", (b) => b.addEventListener("click", () => { A.market = b.dataset.am; AN.tf = null; delete AN.err[A.market]; anPaint(); if (anOld(A.market)) anRead(A.market); }));
+  all("[data-am]", (b) => b.addEventListener("click", () => { A.market = b.dataset.am; AN.tf = null; viSwap(); delete AN.err[A.market]; anPaint(); if (anOld(A.market)) anRead(A.market); }));
   all("[data-poi]", (b) => b.addEventListener("click", () => { poiSet(b.dataset.poi); }));
   all("[data-det]", (d) => d.addEventListener("toggle", () => { AN.open[d.dataset.det] = d.open; if (d.dataset.det === "hist" && d.open) hiRun(A.market); }));
   all("[data-az]", (b) => b.addEventListener("click", () => {

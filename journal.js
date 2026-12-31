@@ -90,7 +90,7 @@ const monthFr = (mo) => new Date(mo + "-15T12:00:00Z").toLocaleDateString("fr-CA
 /* un trade dans une liste : la capture d'abord, puis l'essentiel */
 function tradeRow(t) {
   const im = t.imgApres || t.imgAvant;
-  return `<button type="button" class="card jt" data-show="${esc(t.id)}"><span class="jt-i" ${im ? `data-thumb="${esc(im)}"` : ""}>${im ? "" : svg("journal")}</span>
+  return `<button type="button" class="card jt jt-${jCol(t.r) || "z"}" data-show="${esc(t.id)}"><span class="jt-i ${im ? "" : "no"}" ${im ? `data-thumb="${esc(im)}"` : ""}>${im ? "" : viBadge(t.marche)}</span>
     <span class="jt-m"><b>${esc(t.marche)}${t.sens ? ` · ${esc(t.sens)}` : ""}${t.favori ? ' <i title="Trade modèle">★</i>' : ""}</b><small>${[t.hEntree && esc(t.hEntree), tradeSes(t) && esc(tradeSes(t)), esc(jSeq(t))].filter(Boolean).join(" · ")}</small>${t.respect ? "" : '<small class="neg">Hors plan</small>'}</span>
     <span class="jt-r ${jCol(t.r)}"><b>${jR(t.r)}</b><small>${t.usd != null && t.usd !== "" ? fmtUSD(+t.usd) + " · " : ""}${t.compte ? esc(t.compte) : "compte ?"}</small></span></button>`;
 }
@@ -98,6 +98,12 @@ function tradeRow(t) {
 function tradeDays(L) {
   const days = [...new Set(L.map((t) => t.date))];
   return days.map((d) => { const x = L.filter((t) => t.date === d), s = x.reduce((a, t) => a + (+t.r || 0), 0); return `<div class="jd"><div class="jd-h"><h3>${dateFr(d)}${d.slice(0, 4) === isoToday().slice(0, 4) ? "" : " " + d.slice(0, 4)}</h3>${x.length > 1 ? `<span>${jPl(x.length)} · ${s ? fmtR(s) : "0R"}</span>` : ""}</div>${x.map(tradeRow).join("")}</div>`; }).join("");
+}
+/* mon mois en une ligne : le total en R après chaque trade */
+function jmLine(L) {
+  if (L.length < 2) return "";
+  let c = 0; const P = [0, ...L.slice().sort((a, b) => jSort(b, a)).map((t) => (c += +t.r || 0))], lo = Math.min(...P), k = Math.max(...P) - lo || 1, p = P.map((v, i) => `${((i / (P.length - 1)) * 100).toFixed(1)} ${(4 + (1 - (v - lo) / k) * 36).toFixed(1)}`), u = c >= 0 ? "u" : "d";
+  return `<span class="vsp jm-l" role="img" aria-label="Évolution du mois, de 0R à ${c ? fmtR(c) : "0R"}"><svg class="${u}" viewBox="0 0 100 44" preserveAspectRatio="none"><path class="a" d="M${p.join("L")}L100 44L0 44Z"/><path class="l" d="M${p.join("L")}"/></svg></span>`;
 }
 /* le mois en un coup d'œil : le résultat de chaque jour */
 function monthCal(all) {
@@ -130,8 +136,8 @@ function pageJournal() {
   return head + seg + prJournal() + `
   <section class="card jm"><div>${monthNav()}${monthCal(all)}</div>
     <div class="jm-s"><small>Résultat du mois</small><strong class="${s.n ? jCol(s.totR) : ""}">${s.totR ? fmtR(s.totR) : "0R"}</strong>
-      <dl><div><dt>Trades</dt><dd>${s.n}</dd></div><div><dt>Gagnants</dt><dd>${s.n ? Math.round(s.wr * 100) + " %" : "–"}</dd></div><div><dt>Plan respecté</dt><dd>${s.n ? Math.round(s.disc * 100) + " %" : "–"}</dd></div>${s.hasUSD && accView() !== "Tous" ? `<div><dt>Montant</dt><dd>${fmtUSD(s.totUSD)}</dd></div>` : ""}</dl>
-      <div class="jm-t ${dr.k}"><b>Aujourd'hui : ${dr.n} sur ${PLAN.trades}</b><p>${dr.msg.replace(/^Compte (réel|démo) · /, "")} <span class="note">Compte ${dr.acc.toLowerCase()}.</span></p></div></div></section>
+      <p class="jm-n">${jPl(s.n)}</p>${jmLine(inM)}<div class="jm-k">${viPct(s.n ? s.wr : null, "gagnants")}${viPct(s.n ? s.disc : null, "plan respecté", "w")}</div><dl>${s.hasUSD && accView() !== "Tous" ? `<div><dt>Montant</dt><dd>${fmtUSD(s.totUSD)}</dd></div>` : ""}</dl>
+      <div class="jm-t ${dr.k}"><b>Aujourd'hui <span class="jm-d" role="img" aria-label="${dr.n} sur ${PLAN.trades}">${Array.from({ length: Math.max(PLAN.trades, dr.n) }, (_, i) => `<i class="${i < dr.n ? "on" : ""}"></i>`).join("")}</span></b><p>${dr.msg.replace(/^Compte (réel|démo) · /, "")} <span class="note">Compte ${dr.acc.toLowerCase()}.</span></p></div></div></section>
   ${all.length ? `<div class="jf"><div class="st-by" role="group" aria-label="Période">${chip("scope", "month", J.day && J.scope !== "all" ? dateFr(J.day) + " ✕" : monthFr(J.month), J.scope !== "all")}${chip("scope", "all", "Tous les mois", J.scope === "all")}</div>
     <div class="st-by" role="group" aria-label="Résultat">${J_RES.map(([k, l]) => chip("res", k, l, J.res === k)).join("")}</div>
     ${mks.length > 1 ? `<div class="st-by" role="group" aria-label="Marché">${chip("filter", "tous", "Tous les marchés", J.filter === "tous")}${mks.map((m) => chip("filter", m, m, J.filter === m)).join("")}</div>` : ""}</div>` : ""}

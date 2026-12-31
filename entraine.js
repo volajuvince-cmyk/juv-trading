@@ -241,9 +241,9 @@ function tnPage() {
 /* la carte dans la page Études */
 function tnCard() {
   const L = tnAll(), same = L.filter((x) => x.sig === tnSig() && x.r != null), mk = tnMk(), pc = TN_Q.map(([k, n]) => { const q = L.filter((x) => x.q && x.q[k] != null); return [n, q.length, q.filter((x) => x.q[k]).length]; }).filter((x) => x[1]);
-  return `<section class="card tn-c"><div><h2>M'entraîner bougie par bougie</h2><p>Une situation passée, tirée au hasard dans mes sessions. Je dis ce que je vois avec mes règles, puis l'application me montre sa lecture.</p>
+  return `<section class="card tn-c"><div><h2>M'entraîner bougie par bougie</h2><p>Je lis une situation passée, puis je compare avec l'application.</p>
       <div class="tn-go"><label class="field"><span>Marché</span><select id="tnM"><option value="">Au hasard</option>${mk.map((m) => `<option ${TN.m === m ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></label><button type="button" class="btn red" data-tn="next" ${mk.length ? "" : "disabled"}>Commencer</button></div></div>
-    ${L.length ? `<div><h3>Je vois comme l'application · ${rN(L.length, "situation")}</h3><dl>${pc.map(([n, a, b]) => `<div><dt>${n}</dt><dd>${b} sur ${a}</dd></div>`).join("")}</dl>${same.length ? `<p class="note">${same.length < ET_MIN ? `${rN(same.length, "trade")} sur ${ET_MIN} avec mes règles actuelles : trop tôt pour parler de résultat.` : `${same.length} trades avec mes règles actuelles : ${etR0(same.reduce((a, x) => a + x.r, 0))} au total, sans les frais ni le spread. À part de mes vrais trades.`}</p>` : ""}</div>` : ""}</section>`;
+    ${L.length ? `<div><h3>Je vois comme l'application · ${rN(L.length, "situation")}</h3><dl>${pc.map(([n, a, b]) => `<div><dt>${n}</dt><dd>${b} sur ${a}</dd></div>`).join("")}</dl>${same.length ? `<p class="note">${same.length < ET_MIN ? `${rN(same.length, "trade")} sur ${ET_MIN} avec mes règles actuelles : trop tôt pour parler de résultat.` : `${same.length} trades avec mes règles actuelles : ${etR0(same.reduce((a, x) => a + x.r, 0))} au total, sans les frais ni le spread. À part de mes vrais trades.`}</p>` : ""}</div>` : viScene("tn-v")}</section>`;
 }
 function tnBind(view) {
   const box = view.querySelector("#et");

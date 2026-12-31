@@ -117,3 +117,21 @@ function bindRisk(root) {
   ci && ci.addEventListener("input", () => { const v = parseFloat(ci.value); if (v > 0) { const all = DB.get("contracts", {}); all[RK.m] = v; DB.set("contracts", all); riskOut(root); } });
   riskOut(root);
 }
+
+/* ── le tiroir « Mon lot » ── ouvert depuis le haut de l'écran, dans tous les onglets */
+function openLot() {
+  if (document.getElementById("lotOv")) return;
+  if (!RK.mode) RK.mode = "cap"; // ici, on vient chercher un lot
+  const back = document.activeElement, ov = document.createElement("div"); ov.id = "lotOv"; ov.className = "lot-ov";
+  ov.innerHTML = `<div class="lot-in" role="dialog" aria-modal="true" aria-label="Calculatrice de lot"><div class="lot-h"><div><h2>Mon lot</h2><p>Combien je mets sur ce trade.</p></div><button type="button" class="icon-btn" data-lotx aria-label="Fermer">✕</button></div>${riskCalc("rkLot")}</div>`;
+  const close = () => { document.removeEventListener("keydown", key); ov.classList.add("out"); setTimeout(() => ov.remove(), 180); if (back && back.isConnected) back.focus({ preventScroll: true }); };
+  const key = (e) => {
+    if (e.key === "Escape") { close(); return; } if (e.key !== "Tab") return;
+    const L = [...ov.querySelectorAll("button, input, select, summary, a[href]")].filter((x) => x.offsetParent), a = document.activeElement; // le clavier reste dans le tiroir
+    if (!ov.contains(a) || (e.shiftKey ? a === L[0] : a === L[L.length - 1])) { e.preventDefault(); L[e.shiftKey ? L.length - 1 : 0].focus(); }
+  };
+  ov.addEventListener("click", (e) => { if (e.target === ov || e.target.closest("[data-lotx], [data-tc], a[href]")) close(); });
+  document.addEventListener("keydown", key); document.body.appendChild(ov); bindRisk(ov.querySelector("#rkLot"));
+  const i = ov.querySelector('[data-rk="cap"]'); (i && !i.value ? i : ov.querySelector("[data-lotx]")).focus({ preventScroll: true });
+}
+{ const b = document.getElementById("btnCalc"); if (b) { b.innerHTML = `${svg("calc")}<span>Mon lot</span>`; b.addEventListener("click", openLot); } }

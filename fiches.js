@@ -48,7 +48,7 @@ function ficheRow(f) {
 function fichesHtml() {
   const L = getFiches().sort((a, b) => b.at - a.at), show = FI.all ? L : L.slice(0, 8);
   return `<section class="card clh" id="fiches" style="margin-top:16px"><div class="card-title"><h2>Mes checklists enregistrées</h2>${L.length ? `<span class="sec-count">${L.length}</span>` : ""}</div>
-    ${L.length ? show.map(ficheRow).join("") : `<p class="note">Aucune pour l'instant. Celles que tu enregistres restent ici, même quand la checklist repart à zéro.</p>`}
+    ${L.length ? show.map(ficheRow).join("") : `<div class="et-0">${svg("check")}<div><b>Ma première checklist</b><p>Elle restera ici, même quand je repars à zéro.</p></div></div>`}
     ${L.length > show.length ? `<button class="btn ghost" id="fiAll">Voir les ${L.length}</button>` : ""}</section>`;
 }
 function bindFiches(view) {

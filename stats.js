@@ -77,7 +77,7 @@ function pageStats() {
   const G = statGroups(tr, acc), cur = G.find((g) => g[0] === ST.by) || G[0], pl = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
   const seg = `<div class="seg">${[["tout", "Tout"], ["30j", "30 jours"], ["semaine", "Cette semaine"]].map(([k, l]) => `<button type="button" data-period="${k}" class="${ST.period === k ? "on" : ""}" aria-pressed="${ST.period === k}">${l}</button>`).join("")}</div>`;
   const head = `${pageHead("Stats", "Mes résultats", "Calculés depuis mon journal.", seg)}${accBar()}`;
-  if (!s.n) return `${head}<section class="card empty"><h2>Aucun trade ici</h2><p>${ST.period === "tout" ? "Note ton premier trade au journal : tes résultats apparaîtront tout seuls." : "Choisis une période plus longue, ou un autre compte."}</p><a class="btn red" href="#journal">Ouvrir mon journal</a></section>`;
+  if (!s.n) return `${head}<section class="card s0"><div class="s0-g" aria-hidden="true"><svg viewBox="0 0 800 240" preserveAspectRatio="none"><path class="a" d="M0 190C60 180 90 150 150 160S240 120 300 130 380 90 450 105 540 60 610 75 720 30 800 34V240H0Z"/><path class="l" d="M0 190C60 180 90 150 150 160S240 120 300 130 380 90 450 105 540 60 610 75 720 30 800 34"/></svg></div><h2>${ST.period === "tout" ? "Ma courbe commence ici" : "Aucun trade ici"}</h2><p>${ST.period === "tout" ? "Note ton premier trade : ta réussite, ta moyenne et ta discipline se calculent toutes seules." : "Choisis une période plus longue, ou un autre compte."}</p><a class="btn red" href="#journal">Ouvrir mon journal</a></section>`;
   const parts = [["g", s.wins, "gagnant"], ["z", s.be, "à BE"], ["l", s.loss, "perdant"]], money = unit === "$" ? s.totUSD : s.totR;
   return `${head}
   <section class="card st">

@@ -69,15 +69,15 @@ function prepDay() {
   const d = P.date, now = d === isoToday(), q = dayQuality(d), wd = weekdayOf(d), dr = dayRule(d), evs = eventsOn(d).sort((a, b) => a.time.localeCompare(b.time)), plan = !!MARCHES[wd];
   const s = q.k === "bad" ? ["stop", now ? "Pas de trade aujourd'hui" : "Pas de trade ce jour-là", "Je peux préparer pour m'entraîner."] : !plan ? ["wait", wd === 0 ? "Jour de préparation" : "Jour de repos", "Ce n'est pas un jour de trading de mon plan."]
     : dr.k === "stop" ? ["stop", "Journée fermée", dr.losses >= PLAN.losses ? `${rN(PLAN.losses, "perte")} : je reviens demain.` : `${rN(PLAN.trades, "trade")} pris : c'est mon maximum.`] : q.k === "warn" ? ["live", "Prudence", "Je trade moins, et seulement si tout est propre."] : ["go", now ? "Je peux trader" : "Bon jour pour trader", `Mes sessions : ${SESSIONS.map((x) => `${hh(x.a)}–${hh(x.b)}`).join(", ")}.`];
-  return `<section class="card pd n-${s[0]}"><div class="pd-h"><div><small>${esc(dateFr(d))}</small><strong>${s[1]}</strong><p>${s[2]}</p></div>
-      <div class="an-n"><b>${dr.n}<span>/${PLAN.trades}</span></b><small>trades · ${dr.acc.toLowerCase()}</small></div></div>
+  return `<section class="card pd n-${s[0]}"><div class="pd-h"><span class="pd-i">${svg({ stop: "stop", go: "tick", live: "warn" }[s[0]] || "wait")}</span><div><small>${esc(dateFr(d))}</small><strong>${s[1]}</strong><p>${s[2]}</p></div>
+      ${viRing(dr.n, PLAN.trades, `trades · ${dr.acc.toLowerCase()}`)}</div>
     ${q.reasons.length ? `<div class="chips">${q.reasons.map((r) => `<span class="chip ${r.k === "bad" ? "red" : "gold"}" title="${esc(r.t)}">${esc(r.s || r.t)}</span>`).join("")}</div>` : ""}
     ${dayLine(d, evs)}
     <p class="note pd-e">${evs.length ? `${evs.map((e) => `<b>${esc(e.time || "?")}</b> ${esc(e.title)}`).join(" · ")}. ` : "Aucune annonce importante connue. "}<a href="#calendrier" class="lnk">Calendrier</a></p></section>`;
 }
 function prepTile(m) {
   const p = getPrep(P.date, m), d = prepTrend(p), n = prepStage(p), con = prepCon(p), bad = d === 0 || con || prepFib(p).ok === false;
-  return `<button type="button" data-market="${esc(m)}" class="mt ${P.market === m ? "on" : ""} ${bad ? "" : d === 1 ? "up" : d === -1 ? "dn" : ""}" aria-pressed="${P.market === m}"><b>${esc(m)}${d && !bad ? `<i>${d === 1 ? "▲" : "▼"}</i>` : ""}</b><small>${con ? "Contre le Daily" : bad ? "Je passe" : d ? `${n}/6 · ${d === 1 ? "achats" : "ventes"}` : "À préparer"}</small><span class="mt-p">${AN_STEPS.map((_, i) => `<u class="${i < n && !bad ? "f" : ""}"></u>`).join("")}</span></button>`;
+  return viTile({ m, attr: "data-market", on: P.market === m, d: bad ? 0 : d, st: con ? "Contre le Daily" : bad ? "Je passe" : d ? `${n}/6 · ${d === 1 ? "achats" : "ventes"}` : "À préparer", n: bad ? 0 : n, tot: AN_STEPS.length });
 }
 
 function pagePrep() {
@@ -87,7 +87,9 @@ function pagePrep() {
   const m = P.market, p = getPrep(P.date, m), fib = prepFib(p), now = prepNow(p, m), today = isoToday(), tomorrow = isoToday(1);
   const radios = (name, opts, cur, cls = "seg wrap") => `<div class="${cls}">${withCur(opts, cur).map((o) => `<label class="seg-opt"><input type="radio" name="${name}" value="${esc(o)}" ${cur === o ? "checked" : ""}><span>${esc(name === "m15" ? o.replace("ma FVG", `ma ${zMot()}`) : o)}</span></label>`).join("")}</div>`;
   const inp = (name, l) => `<label class="field"><span>${l}</span><input type="number" step="any" inputmode="decimal" name="${name}" value="${esc(p[name] == null ? "" : p[name])}" placeholder="prix"></label>`;
-  const wkp = getWeek(mondayOf(P.date), m), canWk = !!(weekZone(wkp).z), can = anCan(m), step = (n, t, on, h) => `<section class="ps ${on ? "ok" : ""}"><h3><i>${on ? "✓" : n}</i>${t}</h3><div class="fields">${h}</div></section>`;
+  const wkp = getWeek(mondayOf(P.date), m), canWk = !!(weekZone(wkp).z), can = anCan(m), cur = !p.biasD ? "D" : prepTrend(p) == null || (prepTrend(p) && (num(p.zTop) == null || num(p.zBot) == null)) ? 1 : !fib.side ? 2 : 3,
+    pk = (n) => `ps|${P.date}|${m}|${n}`, isO = (n) => AN.open[pk(n)] ?? n === cur,
+    step = (n, t, on, h, val) => `<details class="ps ${on ? "ok" : ""} ${n === cur ? "cur" : ""}" data-ps="${esc(pk(n))}" ${isO(n) ? "open" : ""}><summary><i>${on ? "✓" : n}</i><b>${t}</b>${val ? `<em>${esc(val)}</em>` : ""}</summary><div class="fields">${h}</div></details>`;
   const k = prepRank(p);
   return `
   ${pageHead("Préparation", "Ma journée", "Je prépare avant ma session, puis j'attends ma confirmation.",
@@ -101,20 +103,20 @@ function pagePrep() {
       ${weekReminder(P.date, m)}
     </div>
     <section class="card pf">
-      <div class="pf-n n-${now.k}"><small>${esc(m)} · ${prepStage(p)}/6</small><strong>${now.t}</strong><p>${now.s}</p>${now.k === "go" ? '<a class="btn red" href="#checklist">Ouvrir ma checklist</a>' : ""}</div>
+      <div class="pf-n n-${now.k}"><div class="pf-t"><div><small>${esc(mkOf(m).nom)}</small><strong>${now.t}</strong></div>${viRing(prepStage(p), 6, "étapes")}</div><p>${now.s}</p>${now.k === "go" ? '<a class="btn red" href="#checklist">Ouvrir ma checklist</a>' : ""}</div>
       ${canWk || can ? `<div class="actions pf-a">${canWk ? `<button type="button" class="btn ghost" id="fromWeek">Reprendre ma semaine</button>` : ""}${can ? `<button type="button" class="btn ghost" id="prefill" ${P.date === today ? "" : "disabled title=\"Seulement pour aujourd'hui\""}>Remplir avec l'Analyse</button>` : ""}</div>` : ""}
       ${p._prefill ? `<p class="note k-warn">Rempli avec l'Analyse : vérifie chaque case.</p>` : ""}
       <form id="prepForm" autocomplete="off">
         ${step("D", "Mon biais journalier", !!p.biasD, `${radios("biasD", ["Haussier", "Baissier", "Neutre"], p.biasD)}
-          <p class="pf-f ${prepCon(p) ? "k-bad" : prepBias(p) ? "k-ok" : ""}">${prepCon(p) ? `Ma ${zMot()} va contre lui : je passe.` : prepBias(p) ? `Je cherche seulement des ${anGo(prepBias(p))}.` : p.biasD ? "Le Daily n'a pas de sens clair : je suis plus exigeant." : "Le sens du marché en Daily. Je ne trade pas contre lui."}</p>`)}
+          <p class="pf-f ${prepCon(p) ? "k-bad" : prepBias(p) ? "k-ok" : ""}">${prepCon(p) ? `Ma ${zMot()} va contre lui : je passe.` : prepBias(p) ? `Je cherche seulement des ${anGo(prepBias(p))}.` : p.biasD ? "Le Daily n'a pas de sens clair : je suis plus exigeant." : "Le sens du marché en Daily. Je ne trade pas contre lui."}</p>`, p.biasD)}
         ${step(1, `Ma ${zMot()}`, prepTrend(p) != null, `${radios("fvgDir", ["Haussière", "Baissière", "Aucune"], p.fvgDir)}
           ${radios("zoneTf", ["H4", "H1"], p.zoneTf)}
-          <div class="row2">${inp("zBot", "Bas")}${inp("zTop", "Haut")}</div>`)}
+          <div class="row2">${inp("zBot", "Bas")}${inp("zTop", "Haut")}</div>`, p.fvgDir && [p.fvgDir, p.fvgDir !== "Aucune" && p.zoneTf].filter(Boolean).join(" · "))}
         ${step(2, "Fibonacci", fib.ok === true, `<div class="row2">${inp("fibB", "Bas du mouvement")}${inp("fibH", "Haut du mouvement")}</div>
           ${fib.calc ? "" : `<div class="field"><span>Ou je le lis sur mon graphique</span>${radios("pos", ["Premium", "Discount"], p.pos)}</div>`}
-          <p class="pf-f ${fib.ok === false ? "k-bad" : fib.ok ? "k-ok" : ""}">${fib.eq != null ? `50 % à ${fmtNum(fib.eq, 5)}. ` : ""}${fib.side ? `Ma ${zMot()} est en ${fib.side.toLowerCase()}${fib.ok ? " : valable." : fib.ok === false ? " : je passe." : "."}` : "Baissière en premium, haussière en discount."}</p>`)}
+          <p class="pf-f ${fib.ok === false ? "k-bad" : fib.ok ? "k-ok" : ""}">${fib.eq != null ? `50 % à ${fmtNum(fib.eq, 5)}. ` : ""}${fib.side ? `Ma ${zMot()} est en ${fib.side.toLowerCase()}${fib.ok ? " : valable." : fib.ok === false ? " : je passe." : "."}` : "Baissière en premium, haussière en discount."}</p>`, fib.side)}
         ${step(3, `Ma confirmation · ${ltfT()}`, k === 4, `${radios("m15", M15_STATES, p.m15, "pl")}
-          <div class="field"><span>J'attends la cassure de</span>${radios("conf", CONFS.filter((c) => RULE.confs.includes(c) || c === p.conf), p.conf)}</div>`)}
+          <div class="field"><span>J'attends la cassure de</span>${radios("conf", CONFS.filter((c) => RULE.confs.includes(c) || c === p.conf), p.conf)}</div>`, k === 4 ? "Clôture faite" : "")}
         <details data-det="prepx" ${AN.open.prepx ? "open" : ""}><summary>Facultatif</summary><div class="fields">
           <div class="field"><span>Le prix par rapport à ma FVG</span>${radios("distZone", ["En cours", "Proche", "Sur la zone"], p.distZone)}</div></div></details>
       </form>
@@ -134,7 +136,7 @@ BINDS.preparation = (view) => {
   bindCard(view, P.market);
   all("[data-date]", (b) => b.addEventListener("click", () => go(b.dataset.date)));
   q("#prepDate").addEventListener("change", (e) => { if (e.target.value) go(e.target.value); });
-  all("[data-market]", (b) => b.addEventListener("click", () => { P.market = b.dataset.market; AN.tf = null; softRender(); }));
+  all("[data-market]", (b) => b.addEventListener("click", () => { P.market = b.dataset.market; AN.tf = null; viSwap(); softRender(); }));
   all("[data-papp]", (b) => b.addEventListener("click", () => { P.app = b.dataset.papp === "1"; softRender(); }));
   all("details[data-det]", (d) => d.addEventListener("toggle", () => { AN.open[d.dataset.det] = d.open; }));
   const fill = (auto, p) => { let n = 0; Object.entries(auto).forEach(([k, x]) => { if (x != null && x !== "" && (p[k] == null || p[k] === "")) { p[k] = String(x); n++; } }); return n; };
@@ -157,6 +159,7 @@ BINDS.preparation = (view) => {
     } catch (e) { toast("Remplissage impossible : " + (e.message || e)); }
     if (current() === "preparation") softRender();
   });
+  all("[data-ps] > summary", (x) => x.addEventListener("click", () => { const d = x.parentElement; AN.open[d.dataset.ps] = !d.open; }));
   const f = q("#prepForm"), date = P.date, market = P.market;
   let tmr = null;
   const save = () => {
