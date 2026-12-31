@@ -262,7 +262,7 @@ async function anTick() {
   if (b.t > r.lastBar) r.tick = b;
   r.px = b.c; r.seen = Date.now();
   const put = (s, h) => { const e = document.querySelector(s); if (e) e.outerHTML = h; };
-  if (current() === "analyse") { put(".an-now", anNowHtml(r, m)); svTick(r); }
+  if (current() === "analyse") { put(".an-now", anNowHtml(r, m)); put(".mv-w", mvHtml(r, m)); svTick(r); }
   put(".fb", anFibHere(r));
   if (AN.se && document.getElementById("anChart") && AN.tf !== "TV") {
     const tf = anTf(r), l = anBars(r, tf).slice(-1)[0];
@@ -359,7 +359,7 @@ function pageAnalyse() {
   <div class="poi"><div><b>Aujourd'hui, je trade</b><small>${poiDay() ? "Choix du jour. Demain, l'application reprend mes règles." : "Mon choix dans Mes règles. Je peux changer pour aujourd'hui."}</small></div><div class="seg" role="group" aria-label="Ce que je trade aujourd'hui">${[["FVG", "FVG"], ["OB", "OB"], ["both", "Les deux"]].map(([k, l]) => `<button type="button" data-poi="${k}" class="${poiKey(RULE.poi) === k ? "on" : ""}" aria-pressed="${poiKey(RULE.poi) === k}">${l}</button>`).join("")}</div></div>
   ${AN.err[m] ? `<div class="rule" style="margin-bottom:16px">${svg("warn", "ic")}<div><b>Lecture impossible.</b> ${esc(AN.err[m])}</div></div>` : ""}
   ${r ? `${anDay(r, m)}
-  ${svLive(r) || prOpen(m).length ? prHtml(r) + svHtml(r) + anNowHtml(r, m) : anNowHtml(r, m) + prHtml(r) + svHtml(r)}` : ""}
+  ${svLive(r) || prOpen(m).length ? prHtml(r) + svHtml(r) + anNowHtml(r, m) + mvHtml(r, m) : anNowHtml(r, m) + mvHtml(r, m) + prHtml(r) + svHtml(r)}` : ""}
   <div class="${r ? "anw" : ""}">
     ${anCard(m)}
     ${r ? `<section class="card an-s"><h2>Ma séquence</h2>${posHtml(r)}${anPath(r)}${anMarks(r)}${anZones(r)}
