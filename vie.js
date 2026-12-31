@@ -6,7 +6,7 @@ const VIE = { b: {}, at: {}, run: false, sw: null };
 const VIE_BG = { DXY: ["$"], US30: ["30"] };
 /* badge du marché */
 function viBadge(m) {
-  const L = VIE_BG[m] || (typeof PM_BG !== "undefined" && PM_BG[m]) || [m.split(" ")[0]];
+  const own = (o) => Object.hasOwn(o, m) && o[m], L = own(VIE_BG) || (typeof PM_BG !== "undefined" && own(PM_BG)) || [m.split(" ")[0]];
   return `<span class="vb ${L.length > 1 ? "duo" : ""} ${mkOf(m).synth ? "syn" : ""}" aria-hidden="true">${L.map((x) => `<i>${esc(x)}</i>`).join("")}</span>`;
 }
 /* bougies H1 déjà en mémoire, de la plus fraîche à la moins fraîche */

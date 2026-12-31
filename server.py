@@ -11,13 +11,17 @@
 Lancement :
   « Lancer Juv Trading.bat »                 -> cet ordinateur seulement (127.0.0.1)
   « Lancer Juv Trading (téléphone).bat »     -> aussi sur ton Wi-Fi, pour ouvrir la plateforme sur ton téléphone
+                                                (un code est demandé une fois sur chaque appareil)
 """
 import base64
 import datetime
+import hmac
+import ipaddress
 import http.server
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import sys
@@ -36,6 +40,7 @@ CAPS = os.path.join(DATA, "captures")
 VIDS = os.path.join(DATA, "etudes")
 BACK = os.path.join(ROOT, "sauvegardes")
 STORE = os.path.join(DATA, "store.json")
+ACCES = os.path.join(DATA, "acces.json")  # code du Wi-Fi ; supprimer ce fichier et relancer déconnecte tous les appareils
 FEED = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 LOCK = threading.Lock()
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -112,6 +117,44 @@ def private_path(p):
     return any(x in ("donnees", "sauvegardes") or "~" in x or ":" in x or x.endswith((".py", ".bat", ".md")) for x in parts) or "/." in urllib.parse.unquote(p)
 
 
+# ── accès depuis le Wi-Fi ──
+def load_access():
+    try:
+        with open(ACCES, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if re.fullmatch(r"\d{6}", d["code"]) and len(d["jeton"]) >= 32:
+            return d
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    d = {"code": f"{secrets.randbelow(10 ** 6):06d}", "jeton": secrets.token_urlsafe(32)}
+    with open(ACCES, "w", encoding="utf-8") as f:
+        json.dump(d, f)
+    return d
+
+
+ACCESS = load_access() if LAN else None
+_essais = []  # heures des codes faux : 5 au plus en 10 minutes, tous appareils confondus
+
+
+def local_host(h):
+    """L'adresse demandée doit être localhost ou une adresse en chiffres : un site piégé qui pointe son nom vers ce PC est refusé."""
+    h = (h or "").strip().lower()
+    name = h[1:].split("]")[0] if h.startswith("[") else h.rsplit(":", 1)[0] if ":" in h else h
+    if name == "localhost":
+        return True
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return False
+
+
+CODE_PAGE = """<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Juv Trading</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#070708;color:#f4f4f5;font:16px system-ui,sans-serif}form{width:min(320px,86vw)}h1{font-size:24px;margin:0 0 8px}p{color:#b4b4bb;line-height:1.5}
+input,button{box-sizing:border-box;width:100%;min-height:52px;border-radius:12px;font:inherit}input{background:#131316;border:1px solid #3a3a40;color:#fff;text-align:center;font-size:24px;letter-spacing:6px}button{margin-top:12px;border:0;background:#d81f30;color:#fff;font-weight:700}.e{color:#ff8a94}</style>
+<form method="post" action="/acces"><h1>Juv Trading</h1><p><label for="c">Tape le code à 6 chiffres affiché dans la fenêtre du serveur, sur l'ordinateur.</label></p><!--msg--><input id="c" name="code" inputmode="numeric" autocomplete="off" maxlength="6" required autofocus><button>Entrer</button></form></html>"""
+
+
 # ── calendrier ──
 def get_calendar():
     now = time.time()
@@ -145,6 +188,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         super().end_headers()
 
     def log_message(self, fmt, *args):
@@ -164,7 +210,75 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             raise ValueError("trop gros")
         return self.rfile.read(n).decode("utf-8")
 
+    def is_here(self):
+        return ipaddress.ip_address(self.client_address[0]).is_loopback
+
+    def code_page(self, code, msg=""):
+        body = CODE_PAGE.replace("<!--msg-->", f'<p class="e" role="alert">{msg}</p>' if msg else "").encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def allowed(self, write=False):
+        """Vrai si la demande peut continuer ; sinon la réponse est déjà partie."""
+        host, org = self.headers.get("Host"), self.headers.get("Origin")
+        if not local_host(host) or (write and org and org != "http://" + host) or self.headers.get("Sec-Fetch-Site") == "cross-site" and self.headers.get("Sec-Fetch-Mode") != "navigate":
+            self.send_error(403)
+            return False
+        if self.is_here():
+            return True
+        p = self.path.split("?")[0]
+        if p == "/manifest.json" or re.fullmatch(r"/icons/[a-z0-9-]+\.png", p):
+            return True  # demandés sans cookie par le téléphone ; rien de personnel
+        m = re.search(r"(?:^|;\s*)juvacces=([A-Za-z0-9_-]+)", self.headers.get("Cookie") or "")
+        if ACCESS and m and hmac.compare_digest(m.group(1), ACCESS["jeton"]):
+            return True
+        if p == "/acces" and write:
+            return True
+        if p.startswith("/api/") or write:
+            self.send_json({"ok": False, "error": "code demandé"}, 401)
+        else:
+            self.code_page(401)
+        return False
+
+    def do_HEAD(self):
+        if not self.allowed():
+            return
+        if private_path(self.path.split("?")[0]):
+            self.send_error(404)
+            return
+        super().do_HEAD()
+
+    def do_POST(self):
+        if not self.allowed(True):
+            return
+        n = int(self.headers.get("Content-Length") or 0)
+        if self.path != "/acces" or not ACCESS or not 0 < n <= 200:
+            self.send_error(404)
+            return
+        code = urllib.parse.parse_qs(self.rfile.read(n).decode("utf-8", "replace")).get("code", [""])[0].strip()
+        with LOCK:
+            now = time.time()
+            _essais[:] = [t for t in _essais if now - t < 600]
+            full = len(_essais) >= 5
+            good = not full and hmac.compare_digest(code.encode("utf-8"), ACCESS["code"].encode("utf-8"))
+            if not full and not good:
+                _essais.append(now)
+        if full:
+            return self.code_page(429, "Trop d'essais. Attends 10 minutes.")
+        if not good:
+            return self.code_page(401, "Ce n'est pas le bon code.")
+        self.send_response(303)
+        self.send_header("Set-Cookie", f"juvacces={ACCESS['jeton']}; Path=/; Max-Age=15552000; HttpOnly; SameSite=Strict")
+        self.send_header("Location", "/")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
+        if not self.allowed():
+            return
         p = self.path.split("?")[0]
         # jamais servir les données brutes, le serveur ou les lanceurs comme de simples fichiers
         if private_path(p):
@@ -177,7 +291,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             with LOCK:
                 self.send_json(load_store())
         elif p == "/api/info":
-            self.send_json({"lan": LAN, "urls": lan_urls() if LAN else [], "backup": last_backup(), "dossier": DATA})
+            self.send_json({"lan": LAN, "urls": lan_urls() if LAN else [], "backup": last_backup(), "dossier": DATA, "code": ACCESS["code"] if ACCESS and self.is_here() else ""})
         elif p == "/api/videos":
             self.send_json({"ok": True, "videos": list_vids(), "libre": shutil.disk_usage(VIDS).free})
         elif p.startswith("/api/video/"):
@@ -265,6 +379,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return self.send_json({"ok": True, "size": at + n})
 
     def do_PUT(self):
+        if not self.allowed(True):
+            return
         p = self.path.split("?")[0]
         try:
             if p.startswith("/api/video/"):
@@ -294,6 +410,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def do_DELETE(self):
+        if not self.allowed(True):
+            return
         p = self.path.split("?")[0]
         if p.startswith("/api/video/"):
             path = vid_path(p[11:]) if ID_RE.match(p[11:]) else None
@@ -323,6 +441,7 @@ if __name__ == "__main__":
     if LAN:
         for u in lan_urls():
             print(f"Sur ton téléphone (même Wi-Fi) : {u}")
+        print(f"Code à taper une fois sur le téléphone : {ACCESS['code']}")
     print("Tes données : " + DATA)
     print("Ferme cette fenêtre pour arrêter la plateforme.")
     try:

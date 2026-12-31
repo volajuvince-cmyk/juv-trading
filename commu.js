@@ -11,7 +11,7 @@ const coHere = () => location.hash === "#etudes" && AC.tab === "co" && !ET.id &&
 const coDraw = () => { if (coHere()) etRefresh(); };
 const coF = () => ({ k: "a", m: "", d: "", t: "", x: "", img: "" });
 const coId = (d) => d.name.split("/").pop();
-const coDoc = (d) => { const v = mbRead(d); return { ...v, id: coId(d), ts: Date.parse(v.s) || Date.now() }; };
+const coDoc = (d) => { const v = mbRead(d); if (v.m && !MK.some((k) => k.id === v.m)) v.m = ""; /* un marché inventé ne s'affiche pas */ return { ...v, id: coId(d), ts: Date.parse(v.s) || Date.now() }; };
 function coAgo(t) {
   const m = Math.max(0, Math.round((Date.now() - t) / 60000)); if (m < 1) return "à l'instant"; if (m < 60) return `il y a ${m} min`; if (m < 1440) return `il y a ${Math.floor(m / 60)} h`;
   return m < 10080 ? `il y a ${Math.floor(m / 1440)} j` : new Date(t).toLocaleDateString("fr-CA", { day: "numeric", month: "long", year: "numeric" });

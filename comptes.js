@@ -3,6 +3,9 @@
    Tant qu'elles sont vides, l'application marche comme avant, sans comptes. */
 "use strict";
 
+/* en ligne, l'application refuse de s'ouvrir cachée dans la page de quelqu'un d'autre (faux boutons posés par-dessus) */
+if (window.top !== window.self && /\.github\.io$/.test(location.hostname)) { window.stop(); document.documentElement.textContent = ""; throw new Error("Affichage dans une autre page refusé"); }
+
 const MB_CFG = { key: "AIzaSyDgQKP1sQ6B3ut-LPCOkNRrZS6hCS561g4", project: "juv-trading" };
 const MB_ID = "https://identitytoolkit.googleapis.com/v1", MB_TK = "https://securetoken.googleapis.com/v1", MB_FS = "https://firestore.googleapis.com/v1";
 const MB_APP = "https://volajuvince-cmyk.github.io/juv-trading/";
