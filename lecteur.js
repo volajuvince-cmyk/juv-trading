@@ -44,6 +44,17 @@ function anPd(r) {
   const one = (d) => { const v = d === 1 ? q.hi : q.lo, t = d === 1 ? q.hT : q.lT; return `<span class="${q.d === d ? "on" : ""}"><small>${pdN(d)} · ${d === 1 ? "haut" : "bas"} de la veille</small><b>${f(v)}</b><small>${t ? "✓ déjà pris" : q.d === d ? "à viser" : "pas encore pris"}</small></span>`; };
   return `<div class="pdl"><div>${one(1)}${one(-1)}</div><p>${pdSay(r)}</p>${r.pdHold && !r.al ? `<p class="k-warn"><b>${pdWait(r)}</b></p>` : ""}</div>`;
 }
+/* au-delà de ma zone : les liquidités que le prix va chercher, puis le retournement possible */
+const rvN = (r) => (r.rv.dir === -1 ? "buy-side" : "sell-side");
+function rvSay(r) {
+  const v = r.rv, f = anF(r), sell = v.dir === -1, x = v.x, L = v.left;
+  if (L.length) return `Il reste ${L.length > 1 ? `${L.length} liquidités ${rvN(r)} H4` : `une liquidité ${rvN(r)} H4`} ${sell ? "au-dessus" : "en dessous"} : ${L.slice(0, 3).map((q) => f(q.p)).join(" · ")}${L.length > 3 ? `${L.length > 4 ? " …" : " ·"} ${f(L[L.length - 1].p)}` : ""}. Le prix peut aller ${L.length > 1 ? "les" : "la"} chercher : pas de retournement avant.`;
+  const s = `${v.P.length > 1 ? "Les" : "La"} ${rvN(r)} H4 ${sell ? "au-dessus" : "en dessous"} ${v.P.length > 1 ? "sont prises" : "est prise"} (${v.P.map((q) => f(q.p)).join(" · ")}) : un retournement devient possible, pas certain. `;
+  if (!x || x.n < 3) return `${s}Il manque encore ${suT()}.`;
+  const q = x.at[2].z, nm = `${x.conf === "Breaker" ? "le breaker" : "la FVG contraire"} ${x.tf} ${f(q.bot)} – ${f(q.top)}`;
+  return x.n === 3 ? `${s}Le plus proche à casser : ${nm}, par une clôture ${sell ? `sous ${f(q.bot)}` : `au-dessus de ${f(q.top)}`}.` : `${s}Une bougie ${x.tf} a clôturé ${sell ? "sous" : "au-dessus de"} ${nm}, ${anHr(x.at[3].t + TF_MS[x.tf])}.`;
+}
+const rvT = (r) => (r.rv.left.length ? `J'attends la prise des ${rvN(r)}` : !r.rv.x || r.rv.x.n < 3 ? "Liquidités prises, retournement possible" : r.rv.x.n === 3 ? "Retournement possible : j'attends la clôture" : "Retournement confirmé en clôture");
 /* où en est ta séquence : 0 à 6 étapes faites */
 function anStage(r) { return !r.zone ? 0 : 2 + r.x.n; }
 /* ce que tu fais maintenant, en une phrase */
@@ -51,6 +62,7 @@ function anNow(r, m) {
   const f = anF(r), z = r.zone, buy = r.dir === 1, x = r.x;
   if (!z) {
     const bad = r.a.bad || r.b.bad, c = r.con;
+    if (r.lost && r.rv) return { k: "wait", t: rvT(r), s: `${lostSay(r)} ${rvSay(r)}${r.rv.x && r.rv.x.n === 4 ? " C'est une lecture : ce n'est pas une entrée de mon plan." : ""}` };
     if (c) return { k: "stop", t: "Je passe, c'est contre la tendance", s: `${r.lost ? lostSay(r) + " " : ""}${zK(c, "La FVG", "L'OB")} ${c.tf} ${zAdj(c)} ${f(c.bot)} – ${f(c.top)} demande des ${anGo(c.dir)}, mais le Daily est ${anBT(r.bias)}. J'attends une zone pour des ${anGo(r.bias)}.` };
     if (r.lost) return { k: "stop", t: "Scénario invalidé, je passe", s: `${lostSay(r)} J'attends une nouvelle zone.` };
     return { k: "stop", t: "Je passe", s: bad ? `${zK(bad, "La FVG", "L'OB")} ${bad.tf} est en ${bad.side.toLowerCase()} : mauvais côté du Fibonacci.` : `${poiNo()} ${zNo()}.` };
@@ -58,7 +70,7 @@ function anNow(r, m) {
   const zt = `${f(z.bot)} – ${f(z.top)}`;
   if (r.against) return { k: "stop", t: "Contre la tendance", s: `Tu suis une zone pour des ${anGo(r.dir)}, mais le Daily est ${anBT(r.bias)}. Je la lis pour t'aider à comprendre, pas pour entrer.` };
   const over = x.n < 4 && !r.cont && (buy ? r.px < z.bot : r.px > z.top), zc = anHm(closeOf(r.data[z.tf], z.tf, +r.at)), far = f(buy ? z.bot : z.top);
-  if (r.live && over && (x.n > 0 || RULE.clot)) return { k: "live", t: `${zK(z, "Ma FVG", "Mon OB")} peut casser`, s: `Le prix est ${buy ? "sous" : "au-dessus de"} ${far}. La bougie ${z.tf} clôture à ${zc} : si elle clôture ${buy ? "en dessous" : "au-dessus"}, mon scénario est invalidé. Je ne trace rien et je n'entre pas avant.` };
+  if (r.live && over && (x.n > 0 || RULE.clot)) return { k: "live", t: `${zK(z, "Ma FVG", "Mon OB")} peut casser`, s: `Le prix est ${buy ? "sous" : "au-dessus de"} ${far}. La bougie ${z.tf} clôture à ${zc} : si elle clôture ${buy ? "en dessous" : "au-dessus"}, mon scénario est invalidé. Je n'entre pas avant.${r.rv ? " " + rvSay(r) : ""}` };
   if (r.al && !r.late && !mkOf(m).ref) return { k: "wait", t: holdT(r), s: `Pas d'entrée pour l'instant. ${alHow(r)} Séquence : ${anStage(r)}/6.` };
   if (r.hold && x.n > 0 && !r.late) return { k: "wait", t: holdT(r), s: `La liquidité du jour est ${r.pd.d === 1 ? "en haut" : "en bas"}, à ${f(r.pd.tgt)}, contre tes ${anGo(r.dir)}. Pas d'entrée tant qu'elle n'est pas prise ou que la journée n'est pas finie. Séquence : ${anStage(r)}/6.` };
   if (x.n === 0) {
@@ -125,6 +137,7 @@ function anPath(r) {
   const done = z ? n : bad ? 1 : 0;
   return `${anBias(r)}${anPd(r)}${z && x.n ? `<p class="note"><b>${r.cont ? "Continuation" : "Première entrée"}</b> : ${r.cont ? `ma première entrée est confirmée, et ${buy ? "la buy-side" : "la sell-side"} à ${f(r.cont.tgt)} ${x.n === 4 ? "restait" : "reste"} à prendre.` : `je lis le passage du prix dans ma zone ${z.tf}.`}</p>` : ""}<ol class="ap">${anSteps().map((t, i) => `<li class="${i < done ? "ok" : i === done ? (z ? "cur" : "ko") : ""}"><i>${i < done ? "✓" : i === done && !z ? "✕" : i + 1}</i><div><b>${i === 2 && r.cont ? "Prix dans ma FVG M15" : t}</b><small>${d[i]}</small></div></li>`).join("")}</ol>
     ${r.past ? `<p class="note">${r.held ? "Cette séquence est finie. Je la garde à l'écran jusqu'à la prochaine prise de liquidité (4 h au plus)." : `Dernière cassure : ${anHr(r.past.t)} (${r.past.tf}). ${anRes(r)}Je lis la séquence suivante.`}</p>` : ""}
+    ${r.rv ? `<p class="note"><b>Au-delà de ma zone</b><br>${r.rv.P.map((q) => `${q.t != null ? "✓" : "○"} ${rvN(r)} H4 ${f(q.p)} · ${q.t != null ? `prise, ${anHr(q.t)}` : "pas encore prise"}`).join("<br>")}</p>` : ""}
     ${r.lost && zKey(r.lost) !== zKey(z) ? `<p class="note k-warn">${lostSay(r)}</p>` : ""}
     ${x.restart ? `<p class="note">Une cassure précédente a échoué (stop touché) : c'est une nouvelle séquence.</p>` : ""}`;
 }
@@ -177,6 +190,11 @@ function anShapes(r, tf, B) {
   }
   if (!big && x.n === 4) {
     const k = idx(x.at[3].t); dots.push({ i: k, p: B[k].c, n: "Clôture : cassé", c: "#ffffff", s: buy ? 1 : -1 });
+  }
+  // au-delà de ma zone : les liquidités H4, et ce que je dois casser si elles sont toutes prises
+  if (r.rv) {
+    r.rv.P.forEach((q) => { lines.push({ i: Math.max(0, idx(q.t != null ? q.t : r.lastBar) - 20), e: q.t != null ? idx(q.t) : null, p: q.p, n: `${r.rv.dir === -1 ? "BSL" : "SSL"} H4${q.t != null ? " prise" : ""}`, c: TR_COL.liq, d: q.t == null }); if (big || q.t != null || q === r.rv.left[0]) prices.push(q.p); });
+    const y = r.rv.x; if (!big && y && y.n >= 3 && !(x.n >= 3 && x.at[2].z.top === y.at[2].z.top)) { const q = y.at[2]; boxes.push({ i: idx(q.t) - 2, e: y.n === 4 ? idx(y.at[3].t) : null, top: q.z.top, bot: q.z.bot, c: TR_COL.b, n: q.conf === "Breaker" ? "Breaker" : "FVG contraire" }); prices.push(q.z.top, q.z.bot); }
   }
   // ma position, sur toutes les unités ; la page Semaine a déjà la sienne dans la prévision
   const P = current() === "semaine" ? null : posOf(r);

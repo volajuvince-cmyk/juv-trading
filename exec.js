@@ -29,8 +29,9 @@ const M15_STATES = ["En attente", "Prix dans ma FVG", "Prise de liquidité faite
    Un petit sommet formé plus bas pendant un retour ne compte pas : les stops sont au-dessus du sommet laissé.
    co = continuation : s0 est alors le sommet de la première entrée, co.end la bougie où elle est finie. Le prix revient dans une FVG M15
    laissée depuis ce sommet, elle tient en clôture, et la liquidité est le dernier petit sommet formé depuis.
-   g0 = la première bougie qui a le droit de confirmer : celle qui clôture avec la bougie H4 (ou H1) venue toucher ma zone, ou après. */
-function execSeq(E, dir, s, s0 = s, co = null, g0 = 0) {
+   g0 = la première bougie qui a le droit de confirmer : celle qui clôture avec la bougie H4 (ou H1) venue toucher ma zone, ou après.
+   sweep = la liquidité H4 que la bougie s vient de prendre (retournement au-delà de ma zone) : la séquence part de là. */
+function execSeq(E, dir, s, s0 = s, co = null, g0 = 0, sweep = null) {
   // un achat se lit comme une vente sur un graphique retourné : une seule logique pour les deux sens
   const X = dir === -1 ? E : E.map((b) => ({ t: b.t, o: -b.o, h: -b.l, l: -b.h, c: -b.c }));
   const back = (v) => (dir === -1 ? v : -v), n = X.length, P = 1;
@@ -82,12 +83,20 @@ function execSeq(E, dir, s, s0 = s, co = null, g0 = 0) {
         if (co && dans !== fv) { fv = dans; tk = k; } // la FVG où la liquidité est prise
         sw = { t: E[k].t, lvl: back(X[i].h), k }; ext = k;
         a = i; for (let z = i; z <= k; z++) if (X[z].l < X[a].l) a = z; // départ de l'impulsion
+        if (sweep != null && k === s) sw.lvl = sweep;
+      } else if (sweep != null && k === s && from === s) { // aucun petit sommet récent : l'impulsion part du dernier creux
+        sw = { t: E[k].t, lvl: sweep, k }; ext = k;
+        a = k; while (a > 0 && !(a < k && X[a].l <= X[a - 1].l && X[a].l < X[a + 1].l)) a--;
       } else if (sw && X[k].h > X[ext].h) ext = k;
       if (!sw) continue;
-      const alive = (f) => { for (let z = Math.max(f.e + 1, g0); z < k; z++) if (X[z].c < f.bot) return false; return true; };
-      const g = RULE.confs.includes("IFVG") && gaps.filter((f) => f.e > a && f.e <= ext + 1 && f.e < k && alive(f)).pop();
-      sup = g ? { ...g, conf: "IFVG" } : null;
-      if (!sup && RULE.confs.includes("Breaker")) { const b = block(a); if (b && b.e < k && alive(b)) sup = { ...b, conf: "Breaker" }; }
+      const find = (k) => { // ce que je dois casser, connu avant la bougie k : la FVG la plus récente de l'impulsion, donc la plus proche du prix
+        const alive = (f) => { for (let z = Math.max(f.e + 1, g0); z < k; z++) if (X[z].c < f.bot) return false; return true; };
+        const g = RULE.confs.includes("IFVG") && gaps.filter((f) => f.e > a && f.e <= ext + 1 && f.e < k && alive(f)).pop();
+        if (g) return { ...g, conf: "IFVG" };
+        const b = RULE.confs.includes("Breaker") && block(a);
+        return b && b.e < k && alive(b) ? { ...b, conf: "Breaker" } : null;
+      };
+      sup = find(k);
       if (sup && k >= g0 && X[k].c < sup.bot) {
         if (co) { R.fv = fv; R.at[0].t = E[tk].t; }
         R.n = 4; R.conf = sup.conf; R.ext = back(X[ext].h);
@@ -99,6 +108,7 @@ function execSeq(E, dir, s, s0 = s, co = null, g0 = 0) {
         for (let z = k + 1; z < n && r > 0; z++) { if (X[z].h >= X[ext].h) { R.dead = z; break; } if (X[z].l <= en - PLAN.tp * r) break; }
         return R;
       }
+      if (k === n - 1) sup = find(n); // la FVG que la dernière bougie vient de laisser compte déjà : je la trace tout de suite
     }
     if (co) { R.fv = fv; if (fv) R.at[0].t = E[tk].t; else R.n = 0; }
     if (sw) { R.n = 2; R.at.push(sw); R.ext = back(X[ext].h); }
@@ -143,7 +153,13 @@ function closeOf(B, tf, t) {
   let i = B.length - 1; while (i > 0 && B[i].t > t) i--;
   return B[i].t + TF_MS[tf] * (Math.floor((t - B[i].t) / TF_MS[tf]) + 1);
 }
-/* lit la confirmation dans les deux unités et garde la plus avancée ; à égalité, le M30 (moins de bruit).
+/* à égalité entre M30 et M15 : celle dont la FVG contraire (ou la liquidité prise) est la plus proche du prix. Le prix monte, mes niveaux montent avec lui ; sinon le M30 */
+function nearSeq(a, b, dir) {
+  if (a.n !== b.n) return b.n > a.n ? b : a;
+  const v = (x) => (x.n === 3 ? (dir === -1 ? x.at[2].z.bot : -x.at[2].z.top) : x.n === 2 ? -dir * x.at[1].lvl : 0);
+  return v(b) > v(a) ? b : a;
+}
+/* lit la confirmation dans les deux unités et garde la plus avancée ; à égalité, voir nearSeq.
    z = zone avec z.tEnd : l'heure où la FVG est terminée, on ne compte pas un contact avant ;
    z.bars : la bougie H4 (ou H1) qui touche ma zone doit d'abord clôturer sans la casser. Avant, je ne trace rien (gate = l'heure attendue) ;
    z.after : je lis la séquence suivante à partir de là, sans oublier le sommet laissé au début du passage */
@@ -161,7 +177,25 @@ function readExec(M15, dir, z, hours = 24) {
   };
   if (RULE.ltf.length === 1) return RULE.ltf[0] === "M30" ? read(m30From(M15), "M30") : read(M15, "M15");
   const a = read(m30From(M15), "M30"), b = read(M15, "M15");
-  return b.n > a.n ? b : a;
+  return nearSeq(a, b, dir);
+}
+/* ma zone n'a pas tenu, ou le prix est passé de l'autre côté : il va chercher les liquidités H4 au-delà. Tant qu'elles ne sont pas toutes prises,
+   pas de retournement. Quand la dernière est prise, je lis la même séquence à partir de là : liquidité, FVG contraire la plus proche, clôture.
+   lim = jusqu'où je compte : le dernier vrai sommet du Daily (vente) ou son dernier vrai creux (achat), celui qui mettrait la tendance en alerte. */
+function beyond(data, dir, z, lim) {
+  const M15 = data.M15, up = (b) => (dir === -1 ? b.h : -b.l), dn = (b) => (dir === -1 ? b.l : -b.h), far = dir === -1 ? z.top : -z.bot, near = dir === -1 ? z.bot : -z.top, cap = -dir * lim;
+  let i = M15.length - 1; while (i > 0 && M15.length - i < 288 && dn(M15[i]) >= near) i--; // le départ : la dernière bougie encore avant ma zone (3 jours au plus)
+  const t0 = M15[i].t, S = M15.slice(i), P = [];
+  posLiqs({ data }, -dir, dir === -1 ? z.top : z.bot, t0).filter((q) => q.tf === "H4" && -dir * q.p <= cap).forEach((q) => { if (!P.some((o) => o.p === q.p)) P.push({ p: q.p }); });
+  if (!P.length && cap > far) P.push({ p: lim });
+  if (!P.length) return null;
+  P.forEach((q) => { const b = S.find((k) => up(k) >= -dir * q.p); q.t = b ? b.t : null; });
+  const left = P.filter((q) => q.t == null), last = P[P.length - 1].p, R = { dir, z, P, left, x: null };
+  if (left.length) return R;
+  const read = (E, tf) => { const s = E.findIndex((b) => b.t + TF_MS[tf] > t0 && up(b) >= -dir * last); return s < 0 ? { tf, n: 0, at: [], E } : { tf, E, start: s, ...execSeq(E, dir, s, s, null, 0, last) }; };
+  const L = RULE.ltf.map((tf) => read(tf === "M30" ? m30From(M15) : M15, tf));
+  R.x = L.length > 1 ? nearSeq(L[0].tf === "M30" ? L[0] : L[1], L[0].tf === "M30" ? L[1] : L[0], dir) : L[0];
+  return R;
 }
 
 /* swings H4 (motif de 3 bougies) : la dernière liquidité prise, et la prochaine encore intacte dans l'autre sens */

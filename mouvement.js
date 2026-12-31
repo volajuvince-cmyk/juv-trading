@@ -79,12 +79,14 @@ function mvRead(r, m) {
   if (!z) {
     s = r.lost ? "Mon scénario est invalidé. Ce mouvement n'est pas mon trade." : "Je n'ai pas de zone valable. Ce mouvement n'est pas mon trade.";
     if (r.lost) then.push(["ko", "Ce qui a changé", lostSay(r)]);
+    if (r.rv) { then.push(["", "Où le prix peut aller", rvSay(r)]); if (r.rv.left.length) wait.push(`La prise des ${rvN(r)} qui restent`); }
     wait.push("Une nouvelle zone valable dans le sens du Daily");
   } else if (live) {
     const nx = mvNext(r), h = mvHm(gate);
     s = `La vitesse ne dit pas si ${Z} va tenir. C'est la clôture ${z.tf} de ${h} qui décide.`;
     then.push(["ok", `Si la bougie ${z.tf} clôture ${buy ? "au-dessus de" : "sous"} ${far}`, `${Z[0].toUpperCase() + Z.slice(1)} tient. ${into ? `${up ? "La hausse" : "La baisse"} a peut-être seulement pris de la liquidité avant de repartir vers ${buy ? "le haut" : "le bas"}. ` : ""}Je continue ma séquence, sans me presser.`]);
     then.push(["ko", `Si elle clôture ${side} ${far}`, `${zK(z, "Ma FVG devient une IFVG", "Mon OB est cassé")} : scénario invalidé, je passe.${nx ? ` La zone suivante serait ${zK(nx.z, "la FVG", "l'OB")} ${nx.z.tf} ${f(nx.z.bot)} – ${f(nx.z.top)}${nx.mine ? "" : ", mais je ne trade pas " + zK(nx.z, "les FVG", "les OB") + " aujourd'hui"}.` : ""}`]);
+    if (r.rv) then.push(["", "Où le prix peut aller", rvSay(r)]);
     wait.push(`La clôture ${z.tf} de ${h}`, x.n >= 2 ? "Ma zone tient toujours après cette clôture" : `La prise de liquidité dans ma zone, en ${ltfT()}`, conf);
   } else if (x.n === 4) {
     s = r.late ? "Ma confirmation est déjà passée. Je ne cours pas après le prix." : into ? "Ma confirmation est là, mais le prix va contre elle. Mon stop est déjà décidé : je ne le déplace pas." : "Le prix part dans mon sens, après ma confirmation.";

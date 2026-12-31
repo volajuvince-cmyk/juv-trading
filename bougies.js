@@ -592,8 +592,11 @@ function analyse(data, market, now = Date.now(), pick = zPick(market)) {
   const q4 = h4Liquidity(H4), liq = dir === 1 ? q4.bsl : dir === -1 ? q4.ssl : null, against = !!(zone && bias && dir !== bias);
   // le PDH ou le PDL à viser est de l'autre côté : j'attends qu'il soit pris, ou que la journée finisse
   const pd = RULE.pd ? dayLiq(D, M15, px, now) : null, ok = !!(zone && !against && !mkOf(market).ref), pdHold = !!(ok && pd && pd.d && pd.d !== dir && !pd.hit), al = !!(bias && day0.al), hold = pdHold || (ok && al);
+  // ma zone a cassé, ou le prix est passé au-delà : les liquidités qu'il va chercher, puis le retournement possible
+  const lost = a.lost || (!a.f && b.lost) || null, over = zone && !against && !x.cont && x.n > 0 && x.n < 4 && (dir === -1 ? px > zone.top : px < zone.bot), z0 = over ? zone : !zone ? lost : null;
+  const rv = z0 && (!bias || z0.dir === bias) ? beyond(data, z0.dir, z0, bias && (z0.dir === -1 ? day0.lvl > z0.top : day0.lvl < z0.bot) ? day0.lvl : z0.dir === -1 ? z0.leg.hi : z0.leg.lo) : null;
   const k = dq.k === "bad" || !zone || against ? "none" : x.n === 4 && !late && !hold && day && ses && dq.k !== "warn" ? "aplus" : "form";
-  return { ltf: x.tf, day0, al, pdHold, lost: a.lost || (!a.f && b.lost) || null, bias, bLvl: day0.lvl, bT: day0.t, bKnown: RULE.day && day0.known, pd, pdz: dayTaken(M15, pd, x.cont || zone, dir, x), hold, against, con: a.con || b.con, dir, zone, leg, legT, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, k, x, cont: x.n ? x.cont || null : null, past, held, mine, others, a, b, late, day, ses, dq, liq, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(now), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t, data: { D, H4, H1, M15 }, m: market, px0: px };
+  return { ltf: x.tf, day0, al, pdHold, lost, rv, bias, bLvl: day0.lvl, bT: day0.t, bKnown: RULE.day && day0.known, pd, pdz: dayTaken(M15, pd, x.cont || zone, dir, x), hold, against, con: a.con || b.con, dir, zone, leg, legT, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, k, x, cont: x.n ? x.cont || null : null, past, held, mine, others, a, b, late, day, ses, dq, liq, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(now), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t, data: { D, H4, H1, M15 }, m: market, px0: px };
 }
 
 /* ═════════ affichage ═════════ */
