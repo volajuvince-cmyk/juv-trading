@@ -1011,6 +1011,8 @@ input[type=text].et-ti { font: 700 22px/1.3 Inter, sans-serif; background: trans
 .pdl small { display: block; color: var(--txt2); font-size: 13px; } .pdl b { font-variant-numeric: tabular-nums; } .pdl p { margin: 10px 0 0; font-size: 13px; line-height: 1.45; color: var(--txt2); } .pdl p.k-warn b { color: inherit; }
 .bj.up { border-color: var(--ok); } .bj.up > i { background: var(--ok); border-color: var(--ok); color: #04130a; } .bj.up b { color: var(--ok); }
 .bj.dn { border-color: var(--red2); } .bj.dn > i { background: var(--red); border-color: var(--red); color: #fff; } .bj.dn b { color: var(--red2); }
+.bj.al { border-color: var(--warn); } .bj.al > i { background: var(--warn); border-color: var(--warn); color: #1a1000; } .bj.al b { color: var(--warn); }
+.poi { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 0 0 16px; } .poi small { display: block; color: var(--txt2); font-size: 13px; } .poi .seg button { min-height: 44px; }
 .bj-x { display: inline !important; color: var(--red2) !important; font-weight: 700 !important; line-height: inherit !important; font-size: inherit !important; }
 .bj-l { margin: 0 0 14px; font-size: 14px; color: var(--txt2); } .bj-l.ok::before { content: "✓ "; color: var(--ok); font-weight: 800; } .bj-l.ko { color: var(--txt); } .bj-l.ko b { color: var(--red2); }
 @media (max-width: 680px) { .sg-nums > div:first-child { grid-column: 1 / -1; } }

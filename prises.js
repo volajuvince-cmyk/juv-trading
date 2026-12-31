@@ -28,7 +28,7 @@ function prAnswer(m, P) {
 }
 function prAnswerSet(m, yes) {
   const r = AN.res[m], P = prPos(r); if (!P || prAnswer(m, P)) return;
-  const lot = PLAN.risk && rkAuto(m, P.en, P.sl) || tcNum(RK.lot || lotT()), p = { id: prId(m, P.t), m, d: P.d, en: P.en, sl: P.sl, t: P.t, t0: P.t, lot: lot > 0 ? lot : PLAN.lot, dec: r.dec, zoneTf: r.zTf || "", conf: CONFS.includes(P.conf) ? P.conf : "", ltf: P.tf || "", against: !!r.against, cont: !!P.cont, st: yes ? "open" : "no" };
+  const lot = PLAN.risk && rkAuto(m, P.en, P.sl) || tcNum(RK.lot || lotT()), p = { id: prId(m, P.t), m, d: P.d, en: P.en, sl: P.sl, t: P.t, t0: P.t, lot: lot > 0 ? lot : PLAN.lot, dec: r.dec, zoneTf: r.zTf || "", ob: !!(r.zone && r.zone.ob), conf: CONFS.includes(P.conf) ? P.conf : "", ltf: P.tf || "", against: !!r.against, cont: !!P.cont, st: yes ? "open" : "no" };
   prPut(p); PR.panel = null; anPaint();
   if (!yes) { toast("Noté : pas prise. Rien ne va dans ton journal."); return; }
   if (!["sl", "be", "tp2"].includes(P.st)) toast("C'est noté. À la clôture, ce trade ira tout seul dans ton journal.", 5000);
@@ -101,7 +101,7 @@ function prClose(p, e) {
   const T = getTrades(), gone = DB.get("tradesDel", []).includes(p.id);
   if (!gone && !T.some((t) => t.id === p.id)) {
     // _t reste plus ancien que tout ce que je peux corriger moi-même, et identique sur mes appareils : ma correction gagne toujours
-    const rec = { id: p.id, createdAt: new Date(e.at).toISOString(), auto: true, strat: "3.0", compte: "", marche: p.m, sens: p.d === 1 ? "Achat" : "Vente", date, hEntree: h, hSortie: tcHm(e.at), zoneTf: p.zoneTf, conf: p.conf, ltf: p.ltf, fib: true, setup: "Standard", r, usd: risk && !mkOf(p.m).u ? Math.round(r * risk * 100) / 100 : null, respect: !miss.length, manque: miss, note: "", emoAvant: "", emoApres: "", favori: false, modele: "", en: p.en, sl: p.sl, lot: p.lot, cont: !!p.cont, fin: e.k, gap: !!e.gap, _t: e.k === "man" ? Date.now() : p.t0 + Math.round((e.at - p.t0) / 60000) };
+    const rec = { id: p.id, createdAt: new Date(e.at).toISOString(), auto: true, strat: "3.0", compte: "", marche: p.m, sens: p.d === 1 ? "Achat" : "Vente", date, hEntree: h, hSortie: tcHm(e.at), zoneTf: p.zoneTf, ...(p.ob ? { ob: true } : {}), conf: p.conf, ltf: p.ltf, fib: true, setup: "Standard", r, usd: risk && !mkOf(p.m).u ? Math.round(r * risk * 100) / 100 : null, respect: !miss.length, manque: miss, note: "", emoAvant: "", emoApres: "", favori: false, modele: "", en: p.en, sl: p.sl, lot: p.lot, cont: !!p.cont, fin: e.k, gap: !!e.gap, _t: e.k === "man" ? Date.now() : p.t0 + Math.round((e.at - p.t0) / 60000) };
     if (!setTrades([...T, rec])) return; // stockage plein : je réessaie au prochain passage
   }
   prPut({ ...p, st: "done", fin: e.k, r }); delete PR.bars[p.id]; delete PR.ev[p.id]; if (PR.panel && PR.panel.id === p.id) PR.panel = null;

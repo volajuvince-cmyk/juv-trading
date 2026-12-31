@@ -2,9 +2,9 @@
    Fonctions de calcul, sans affichage. Une projection = « si le prix fait ceci, alors il peut aller là ». Ni signal, ni certitude. */
 "use strict";
 
-/* lit une unité : en H4 et H1 la FVG valable donne la direction, en Daily c'est la structure */
+/* lit une unité : en H4 et H1 la FVG valable donne la direction, en Daily c'est la théorie de Dow */
 function readTf(B, tf, px, bias = 0) {
-  const z = fibZone(B, tf, px, tf === "D" ? 0 : bias), s = z.s, f = z.f, d = tf === "D" ? s.st : f ? f.dir : 0, at = atrArr(B), atr = at[at.length - 1];
+  const z = fibZone(B, tf, px, tf === "D" ? 0 : bias), s = z.s, f = z.f, d = tf === "D" ? dow(B).st : f ? f.dir : 0, at = atrArr(B), atr = at[at.length - 1];
   let react = -1; // -1 pas touchée · 0 touchée sans displacement · 1 avec displacement
   if (f) for (let i = f.iEnd + 1; i < B.length; i++) {
     if (react < 0 && (f.dir === 1 ? B[i].l <= f.top : B[i].h >= f.bot)) react = 0;

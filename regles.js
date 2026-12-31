@@ -3,10 +3,10 @@
    La liquidité prise et la cassure en clôture sont toujours demandées. */
 "use strict";
 
-const RG_BASE = { nom: "", day: true, pd: true, h4: true, h1: true, fib: true, confs: ["IFVG", "Breaker"], ltf: ["M30", "M15"], cont: true, tp: 1.5, max: 2, trades: 2, losses: 2, lot: 0.01, risk: 0,
+const RG_BASE = { nom: "", day: true, pd: true, h4: true, h1: true, fib: true, clot: true, poi: ["FVG"], confs: ["IFVG", "Breaker"], ltf: ["M30", "M15"], cont: true, tp: 1.5, max: 2, trades: 2, losses: 2, lot: 0.01, risk: 0,
   ses: [["Londres", 120, 360], ["New York matin", 420, 660], ["New York après-midi", 780, 960]], days: [2, 3, 4], syn: [6], mk: null, perso: [] };
 const RG_SES = { Asie: ["Asie", 1200, 1440], Londres: ["Londres", 120, 360], "New York matin": ["New York", 420, 660], "New York après-midi": ["NY 13h", 780, 960] };
-const RG_KEYS = ["day", "pd", "h4", "h1", "fib", "cont"];
+const RG_KEYS = ["day", "pd", "h4", "h1", "fib", "cont", "clot"];
 const RG = { open: false, d: null, txt: "" };
 const rN = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
 const rgCopy = (x) => JSON.parse(JSON.stringify(x));
@@ -19,7 +19,7 @@ function rgClean(v) {
   o.nom = String(v.nom || "").trim().slice(0, 40);
   RG_KEYS.forEach((k) => { if (typeof v[k] === "boolean") o[k] = v[k]; });
   if (!o.h4 && !o.h1) o.h4 = o.h1 = true;
-  pick("confs", CONFS); pick("ltf", ["M30", "M15"]);
+  pick("poi", ["FVG", "OB"]); pick("confs", CONFS); pick("ltf", ["M30", "M15"]);
   n("tp", (x) => [1.5, 2, 2.5, 3].includes(x)); n("max", (x) => x > 0 && x <= 5); if (o.max <= o.tp) o.max = o.tp + 0.5;
   n("trades", (x) => Number.isInteger(x) && x >= 1 && x <= 5); n("losses", (x) => Number.isInteger(x) && x >= 1 && x <= 5); if (o.losses > o.trades) o.losses = o.trades;
   n("lot", (x) => x > 0 && x <= 100); n("risk", (x) => x >= 0 && x <= 20);
@@ -31,16 +31,29 @@ function rgClean(v) {
 }
 const rgGet = () => rgClean(DB.get("regles", null));
 /* la lecture est-elle encore celle de la 3.0 ? (mes chiffres de test ne valent que pour elle) */
-const rgBase = () => [...RG_KEYS, "confs", "ltf", "tp", "max"].every((k) => JSON.stringify(RG.now[k]) === JSON.stringify(RG_BASE[k]));
+const rgBase = () => [...RG_KEYS, "poi", "confs", "ltf", "tp", "max"].every((k) => JSON.stringify(RG.now[k]) === JSON.stringify(RG_BASE[k]));
 const rgSame = () => { const { nom, ...a } = RG.now, { nom: x, ...b } = RG_BASE; return JSON.stringify(a) === JSON.stringify(b); };
 const rgName = () => RG.now.nom || (rgSame() ? "Juv Stratégie 3.0" : "Ma stratégie");
 RG.now = rgCopy(RG_BASE);
 
 const RG_MK = { XAUUSD: "Or" };
+/* FVG, order block ou les deux : mon choix du jour passe avant mes règles, et s'efface le lendemain */
+const poiKey = (p) => (p.length > 1 ? "both" : p[0]);
+// le mot juste dans les textes : « FVG », ou « zone » si je trade aussi les OB
+const zMot = () => (poiKey(RULE.poi) === "FVG" ? "FVG" : "zone");
+const poiDay = () => { const q = DB.get("poiJour", null); return q && q.d === isoToday() && ["FVG", "OB", "both"].includes(q.v) ? q.v : null; };
+const poiNow = () => { const k = poiDay(); return k ? (k === "both" ? ["FVG", "OB"] : [k]) : RG.now.poi; };
+function poiSet(k) {
+  if (k === poiKey(RULE.poi)) return;
+  DB.set("poiJour", k === poiKey(RG.now.poi) ? null : { d: isoToday(), v: k }); rgApply(); poiFresh();
+  toast(k === "both" ? "Aujourd'hui : FVG et OB. Je suis celle qui tient." : `Aujourd'hui : ${k === "OB" ? "les OB" : "les FVG"} seulement.`);
+  AN.tf = null; render(); anRead(A.market);
+}
+function poiFresh() { AN.res = {}; HI.res = {}; TR.data = {}; }
 /* donne mes règles au reste de l'application. Appelée au démarrage, à l'enregistrement et quand un autre appareil les change */
 function rgApply() {
   const v = rgGet(), before = JSON.stringify(RG.now); RG.now = v;
-  RG_KEYS.forEach((k) => { RULE[k] = v[k]; }); RULE.confs = v.confs; RULE.ltf = v.ltf;
+  RG_KEYS.forEach((k) => { RULE[k] = v[k]; }); RULE.confs = v.confs; RULE.ltf = v.ltf; RULE.poi = poiNow();
   if (RK.lot === lotT()) RK.lot = String(v.lot).replace(".", ","); // le lot proposé, sauf si j'en ai déjà écrit un autre
   ["tp", "max", "trades", "losses", "lot", "risk"].forEach((k) => { PLAN[k] = v[k]; });
   SESSIONS.splice(0, SESSIONS.length, ...v.ses.map(([id, a, b]) => ({ id, court: RG_SES[id][0], a, b })));
@@ -62,15 +75,15 @@ function rgCheck(v) {
   const z = v.h4 && v.h1 ? "en H4, ou en H1 si le H4 n'en a pas" : v.h4 ? "en H4" : "en H1", l = v.ltf.join(" ou "), two = v.confs.length === 2, i = v.confs[0] === "IFVG";
   return [
     { id: "z", titre: `Ma tendance et ma zone · ${v.day ? "Daily, puis " : ""}${[v.h4 && "H4", v.h1 && "H1"].filter(Boolean).join(" ou ")}`, items: [
-      ...(v.day ? [{ id: "b1", t: "Mon biais journalier est clair, et mon trade va dans le même sens", s: "Daily haussier = achats seulement. Daily baissier = ventes seulement. Contre la tendance, je passe." }] : []),
-      { id: "z1", t: `Ma FVG est identifiée ${z}`, s: v.day ? "Dans le sens du Daily : haussière pour acheter, baissière pour vendre." : "Haussière pour acheter, baissière pour vendre." },
-      ...(v.fib ? [{ id: "z2", t: "Fibonacci tracé : elle est dans la bonne zone", s: "Baissière en premium (au-dessus de 50 %), haussière en discount (sous 50 %). Sinon elle n'est pas valide." }] : []),
-      { id: "z3", t: "Le prix est arrivé dans cette FVG", s: v.ltf.length === 2 ? "Je l'attends en M30, puis en M15 pour plus de détails." : `Je l'attends en ${v.ltf[0]}.` },
+      ...(v.day ? [{ id: "b1", t: "Mon biais journalier est clair, et mon trade va dans le même sens", s: "Daily haussier = achats seulement. Daily baissier = ventes seulement. Si le Daily est en alerte, j'attends que la tendance soit confirmée." }] : []),
+      { id: "z1", t: `${RULE.poi.length > 1 ? "Ma FVG ou mon OB est identifié" : RULE.poi[0] === "OB" ? "Mon OB est identifié" : "Ma FVG est identifiée"} ${z}`, s: v.day ? "Dans le sens du Daily : zone haussière pour acheter, baissière pour vendre." : "Zone haussière pour acheter, baissière pour vendre." },
+      ...(v.fib ? [{ id: "z2", t: "Fibonacci tracé : ma zone est du bon côté", s: "Baissière en premium (au-dessus de 50 %), haussière en discount (sous 50 %). Sinon elle n'est pas valide." }] : []),
+      { id: "z3", t: v.clot ? `Le prix est arrivé dans ma zone, et la bougie ${v.h4 && v.h1 ? "H4 (ou H1)" : v.h4 ? "H4" : "H1"} a clôturé sans la casser` : "Le prix est arrivé dans ma zone", s: v.clot ? `Avant cette clôture, je ne trace rien : elle peut encore casser ma zone. Si elle clôture au-delà, mon scénario est invalidé.` : v.ltf.length === 2 ? "Je l'attends en M30, puis en M15 pour plus de détails." : `Je l'attends en ${v.ltf[0]}.` },
     ] },
     { id: "c", titre: `Ma confirmation · ${v.ltf.join(" / ")}`, session: true, modele: true, items: [
       { id: "c1", t: "La prise de liquidité est faite" },
       { id: "c2", t: two ? "La FVG contraire est tracée, ou le breaker s'il n'y a pas de FVG" : i ? "La FVG contraire est tracée" : "Le breaker est tracé" },
-      { id: "c3", t: `Une bougie ${l} a CLÔTURÉ au-delà`, s: "Une mèche ou un rejet dans la FVG ne compte pas : le prix peut encore aller prendre de la liquidité. Dès la clôture, j'entre, sans attendre de retest." },
+      { id: "c3", t: `Une bougie ${l} a CLÔTURÉ au-delà`, s: "Une mèche ou un rejet dans la zone ne compte pas : le prix peut encore aller prendre de la liquidité. Dès la clôture, j'entre, sans attendre de retest." },
     ] },
     ...(v.perso.length ? [{ id: "p", titre: "Mes règles à moi · je les vérifie moi-même", items: v.perso.map((p) => ({ id: "p-" + p.id, t: esc(p.t) })) }] : []),
     { id: "r", titre: "Risque et sortie · déjà décidés", items: [
@@ -98,8 +111,10 @@ function rgHtml() {
   <section class="card rg-c"><label class="field"><span>Nom de ma stratégie</span><input type="text" id="rgNom" maxlength="40" value="${esc(v.nom)}" placeholder="${rgSame() ? "Juv Stratégie 3.0" : "Ma stratégie"}"></label></section>
   ${card("Mon biais et ma zone", yn("day", "Le Daily donne le sens", "Une zone contraire au Daily n'est pas suivie.")
     + yn("pd", "Haut et bas de la veille (PDH, PDL)", "Si la liquidité du jour est de l'autre côté, j'attends.")
-    + row("Où je cherche ma FVG", "", b("zone", "both", "H4, sinon H1", zv === "both") + b("zone", "h4", "H4 seulement", zv === "h4") + b("zone", "h1", "H1 seulement", zv === "h1"))
-    + yn("fib", "Premium et discount", "Vente au-dessus de 50 %, achat en dessous."))}
+    + row("Ce que je trade", "Je peux aussi changer pour une seule journée, dans l'Analyse.", b("poi", "FVG", "FVG", poiKey(v.poi) === "FVG") + b("poi", "OB", "Order blocks", poiKey(v.poi) === "OB") + b("poi", "both", "Les deux", poiKey(v.poi) === "both"))
+    + row("Où je cherche ma zone", "", b("zone", "both", "H4, sinon H1", zv === "both") + b("zone", "h4", "H4 seulement", zv === "h4") + b("zone", "h1", "H1 seulement", zv === "h1"))
+    + yn("fib", "Premium et discount", "Vente au-dessus de 50 %, achat en dessous.")
+    + yn("clot", "Attendre la clôture sur ma zone", "La bougie H4 (ou H1) qui touche ma zone doit clôturer sans la casser avant que je trace quoi que ce soit."))}
   ${card("Ma confirmation", row("Prise de liquidité", "Toujours demandée.", `<span class="chip">Obligatoire</span>`)
     + row("Ce qui doit casser", "Avec les deux : la FVG contraire d'abord, sinon le breaker.", b("confs", "both", "IFVG ou breaker", v.confs.length === 2) + b("confs", "IFVG", "IFVG seulement", v.confs.length === 1 && v.confs[0] === "IFVG") + b("confs", "Breaker", "Breaker seulement", v.confs.length === 1 && v.confs[0] === "Breaker"))
     + row("Clôture en", "Une mèche ne compte jamais.", b("ltf", "both", "M30 ou M15", v.ltf.length === 2) + b("ltf", "M30", "M30 seulement", v.ltf.length === 1 && v.ltf[0] === "M30") + b("ltf", "M15", "M15 seulement", v.ltf.length === 1 && v.ltf[0] === "M15"))
@@ -139,6 +154,7 @@ function rgClick(b) {
   if (k === "lotm") v.risk = x === "fix" ? 0 : v.risk || 1;
   else if (RG_KEYS.includes(k)) v[k] = x === "1";
   else if (k === "zone") { v.h4 = x !== "h1"; v.h1 = x !== "h4"; }
+  else if (k === "poi") v.poi = x === "both" ? ["FVG", "OB"] : [x];
   else if (k === "confs" || k === "ltf") v[k] = x === "both" ? rgCopy(RG_BASE[k]) : [x];
   else if (["tp", "max", "trades", "losses"].includes(k)) { v[k] = +x; if (v.max <= v.tp) v.max = v.tp + 0.5; if (v.losses > v.trades) v.losses = v.trades; }
   else if (k === "ses") { if (v.ses.length === 1 && v.ses[0][0] === x) { toast("Garde au moins une session."); return; } v.ses = v.ses.some((s) => s[0] === x) ? v.ses.filter((s) => s[0] !== x) : [...v.ses, [x, RG_SES[x][1], RG_SES[x][2]]]; }

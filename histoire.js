@@ -7,13 +7,13 @@ const HI = { res: {}, busy: {} };
 function hiWhy(k, r) {
   if (!k) return "";
   const [tf, tEnd] = k.split("|"), B = r.data[tf]; if (!B) return "";
-  const z = fvgList(B).find((f) => B[f.iEnd].t + TF_MS[tf] === +tEnd);
+  const ob = k.endsWith("|OB"), dir = +k.split("|")[2], z = (ob ? obList(B) : fvgList(B)).find((f) => B[f.iEnd].t + TF_MS[tf] === +tEnd && f.dir === dir);
   if (!z) return "";
-  if (!z.valid) return `Une bougie ${tf} a clôturé au-delà de la FVG : elle est cassée.`;
-  const dir = +k.split("|")[2];
+  if (!z.valid) return ob ? `Une bougie ${tf} a clôturé au-delà de l'OB : il est cassé, le scénario est invalidé.` : `Une bougie ${tf} a clôturé au-delà de la FVG : c'est maintenant une IFVG, le scénario est invalidé.`;
+  if (!RULE.poi.includes(ob ? "OB" : "FVG")) return `Je ne trade pas les ${ob ? "OB" : "FVG"} aujourd'hui.`;
   if (r.bias && dir !== r.bias) return `Le Daily est ${r.bias === 1 ? "haussier" : "baissier"} : je ne suis plus les zones ${dir === 1 ? "d'achat" : "de vente"}.`;
-  if (![...r.a.all, ...r.b.all].some((q) => zKey(q) === k)) return RULE.fib ? "Le Fibonacci a bougé avec un nouveau swing : la FVG n'est plus du bon côté." : "Un nouveau swing a changé mes zones.";
-  return r.zone && r.zone.tf === "H4" && tf === "H1" ? "Une FVG H4 valable passe avant le H1." : "L'ancienne zone reste valable, mais celle-ci est plus proche ou plus avancée.";
+  if (![...r.a.all, ...r.b.all].some((q) => zKey(q) === k)) return RULE.fib ? "Le Fibonacci a bougé avec un nouveau swing : ma zone n'est plus du bon côté." : "Un nouveau swing a changé mes zones.";
+  return r.zone && r.zone.tf === "H4" && tf === "H1" ? "Une zone H4 valable passe avant le H1." : "L'ancienne zone reste valable, mais celle-ci est plus proche ou plus avancée.";
 }
 async function hiRun(m) {
   const r = AN.res[m]; if (!r || HI.busy[m] || (HI.res[m] && HI.res[m].r === r)) return;

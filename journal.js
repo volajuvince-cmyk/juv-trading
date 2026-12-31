@@ -84,7 +84,7 @@ function openNewTrade() {
 const jCol = (r) => (r > 0 ? "g" : r < 0 ? "l" : "z");
 const jR = (r) => (r === 0 ? "BE" : fmtR(r));
 const jSort = (a, b) => (b.date + (b.hEntree || "")).localeCompare(a.date + (a.hEntree || ""));
-const jSeq = (t) => [t.zoneTf && `FVG ${t.zoneTf}`, t.conf && t.conf + (t.ltf ? ` en ${t.ltf}` : "")].filter(Boolean).join(" · ");
+const jSeq = (t) => [t.zoneTf && `${t.ob ? "OB" : "FVG"} ${t.zoneTf}`, t.conf && t.conf + (t.ltf ? ` en ${t.ltf}` : "")].filter(Boolean).join(" · ");
 const jPl = (n) => `${n} trade${n > 1 ? "s" : ""}`;
 const monthFr = (mo) => new Date(mo + "-15T12:00:00Z").toLocaleDateString("fr-CA", { month: "long", year: "numeric", timeZone: "UTC" });
 /* un trade dans une liste : la capture d'abord, puis l'essentiel */
@@ -156,7 +156,7 @@ function pageTrade(t) {
     <section class="card"><h2>Ce que j'ai noté</h2><p class="js-x">${t.note ? esc(t.note) : "Aucune note."}</p>${t.favori && t.modele ? `<h3>Pourquoi c'est un modèle</h3><p class="js-x">${esc(t.modele)}</p>` : ""}</section>
   </div><div class="et-l">
     <section class="card"><h2>${t.respect ? "J'ai respecté mon plan" : "Hors plan"}</h2>${t.respect ? "" : `<ul class="js-m">${(t.manque || []).map((m) => `<li>${esc(m)}</li>`).join("")}</ul>`}
-      <dl class="js-d">${row("Session", tradeSes(t))}${row("Zone", t.zoneTf && "FVG " + t.zoneTf)}${old ? row("Ancien modèle", t.modeleStrat) + row("Dans l'OTE", t.fvgOte && "Oui") + row("Golden zone", t.golden && "Oui") : row("Bon côté du Fibonacci", t.fib === false ? "Non" : t.fib ? "Oui" : "", t.fib === false ? "neg" : "")}${row("Confirmation", t.conf)}${row("Clôture en", t.ltf)}${row("Setup", t.setup)}${c && c.n ? row("Checklist", `${c.n} sur ${c.total}${c.blocked ? ", une case bloquée" : ""}`) : ""}${row("Avant d'entrer", t.emoAvant)}${row("Après la sortie", t.emoApres)}</dl></section>
+      <dl class="js-d">${row("Session", tradeSes(t))}${row("Zone", t.zoneTf && (t.ob ? "OB " : "FVG ") + t.zoneTf)}${old ? row("Ancien modèle", t.modeleStrat) + row("Dans l'OTE", t.fvgOte && "Oui") + row("Golden zone", t.golden && "Oui") : row("Bon côté du Fibonacci", t.fib === false ? "Non" : t.fib ? "Oui" : "", t.fib === false ? "neg" : "")}${row("Confirmation", t.conf)}${row("Clôture en", t.ltf)}${row("Setup", t.setup)}${c && c.n ? row("Checklist", `${c.n} sur ${c.total}${c.blocked ? ", une case bloquée" : ""}`) : ""}${row("Avant d'entrer", t.emoAvant)}${row("Après la sortie", t.emoApres)}</dl></section>
   </div></div>`;
 }
 
@@ -209,7 +209,7 @@ function pageEdit() {
       </div>
       ${step(2, "Ma séquence")}<p class="note" id="jPre" ${Object.keys(pre).length && !J.draft ? "" : "hidden"}>Repris de ma page Journée. Corrige si besoin.</p>
       <div class="fields">
-        <div class="row2 je-2"><div class="field"><span>Ma FVG</span>${radios("zoneTf", old ? ["Daily", "H4", "H1"] : ["H4", "H1"], v.zoneTf)}</div>
+        <div class="row2 je-2"><div class="field"><span>Ma ${zMot()}</span>${radios("zoneTf", old ? ["Daily", "H4", "H1"] : ["H4", "H1"], v.zoneTf)}</div>
         ${old ? `<div class="field"><span>Ancien modèle</span>${radios("modeleStrat", ["1.0", "1.1"], v.modeleStrat)}</div>
         <div class="field"><span>FVG en OTE</span>${yn("fvgOte", v.fvgOte)}</div><div class="field"><span>Golden zone</span>${yn("golden", v.golden)}</div>`
     : `<div class="field"><span>Bon côté du Fibonacci</span>${yn("fib", v.fib !== false)}</div>

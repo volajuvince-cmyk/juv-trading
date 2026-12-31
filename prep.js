@@ -30,14 +30,14 @@ function prepStage(p) { const d = prepTrend(p), f = prepFib(p); return !d ? 0 : 
 function prepNow(p, m) {
   const d = prepTrend(p), f = prepFib(p), k = prepRank(p), want = d === 1 ? "achats" : "ventes";
   const b = prepBias(p), bw = b ? anGo(b) : "";
-  if (b == null && !k) return { k: "wait", t: "Je commence par le Daily", s: "Je note mon biais journalier. Je cherche ensuite une FVG dans le même sens." };
-  if (prepCon(p)) return { k: "stop", t: "Je passe, c'est contre la tendance", s: `Ma FVG demande des ${want}, mais mon biais journalier est ${anBT(b)}. J'attends une FVG pour des ${bw}.` };
-  if (d == null) return { k: "wait", t: b ? `Je cherche une FVG pour des ${bw}` : "Je cherche ma FVG", s: "Je regarde en H4. S'il n'y en a pas de valable, je regarde en H1." };
+  if (b == null && !k) return { k: "wait", t: "Je commence par le Daily", s: `Je note mon biais journalier. Je cherche ensuite une ${zMot()} dans le même sens.` };
+  if (prepCon(p)) return { k: "stop", t: "Je passe, c'est contre la tendance", s: `Ma ${zMot()} demande des ${want}, mais mon biais journalier est ${anBT(b)}. J'attends une ${zMot()} pour des ${bw}.` };
+  if (d == null) return { k: "wait", t: b ? `Je cherche une ${zMot()} pour des ${bw}` : `Je cherche ma ${zMot()}`, s: "Je regarde en H4. S'il n'y en a pas de valable, je regarde en H1." };
   if (d === 0) return { k: "stop", t: "Je passe", s: `Pas de FVG ${zNo()} : ${m} n'est pas négociable pour moi aujourd'hui.` };
-  if (f.ok === false) return { k: "stop", t: "Je passe", s: `Ma FVG ${d === 1 ? "haussière est en premium" : "baissière est en discount"} : elle n'est pas valable.` };
-  if (!f.side) return { k: "wait", t: "Je trace mon Fibonacci", s: `Ma FVG doit être en ${d === 1 ? "discount, sous" : "premium, au-dessus de"} 50 %.` };
-  if (k === 0) return { k: "wait", t: `J'attends le prix pour des ${want}`, s: "Je ne fais rien tant qu'il n'est pas dans ma FVG." };
-  if (k === 1) return { k: "wait", t: "J'attends la prise de liquidité", s: `Le prix est dans ma FVG. Je passe en ${ltfT("et")}.` };
+  if (f.ok === false) return { k: "stop", t: "Je passe", s: `Ma ${zMot()} ${d === 1 ? "haussière est en premium" : "baissière est en discount"} : elle n'est pas valable.` };
+  if (!f.side) return { k: "wait", t: "Je trace mon Fibonacci", s: `Ma ${zMot()} doit être en ${d === 1 ? "discount, sous" : "premium, au-dessus de"} 50 %.` };
+  if (k === 0) return { k: "wait", t: `J'attends le prix pour des ${want}`, s: `Je ne fais rien tant qu'il n'est pas dans ma ${zMot()}.` };
+  if (k === 1) return { k: "wait", t: "J'attends la prise de liquidité", s: `Le prix est dans ma ${zMot()}. Je passe en ${ltfT("et")}.` };
   if (k === 2) return { k: "wait", t: "Je trace la FVG contraire", s: "S'il n'y en a pas, je prends le breaker." };
   if (k === 3) return { k: "live", t: "J'attends la clôture", s: `Une bougie ${ltfT()} doit clôturer au-delà. Une mèche ne compte pas.` };
   return { k: "go", t: "Ma confirmation est là", s: "Je passe par ma checklist avant tout." };
@@ -58,7 +58,7 @@ function prepShapes(r, tf, B) {
   if (near(a) && near(b)) {
     const top = Math.max(a, b), bot = Math.min(a, b), T = r.data[p.zoneTf === "H1" ? "H1" : "H4"], g = fvgList(T).filter((x) => x.dir === d && x.top > bot && x.bot < top).pop(); // la même FVG retrouvée dans les bougies : la zone part de là
     if (g) i = anIdx(B, T[g.iEnd - 1].t);
-    S.boxes.push({ i, top, bot, c: d === 1 ? TR_COL.up : d === -1 ? TR_COL.dn : TR_COL.liq, n: `Ma FVG${p.zoneTf ? " " + p.zoneTf : ""}` }); S.prices.push(top, bot);
+    S.boxes.push({ i, top, bot, c: d === 1 ? TR_COL.up : d === -1 ? TR_COL.dn : TR_COL.liq, n: `Ma ${zMot()}${p.zoneTf ? " " + p.zoneTf : ""}` }); S.prices.push(top, bot);
   }
   if ((tf === "H4" || tf === "H1") && fib.eq != null) [[fib.eq, `50 % · ${f(fib.eq)}`, "#e4e4e7"], [num(p.fibH), "Haut du mouvement", TR_COL.liq], [num(p.fibB), "Bas du mouvement", TR_COL.liq]].forEach(([v, n, c]) => { if (!near(v)) return; S.lines.push({ i: Math.max(0, i - 20), p: v, n, c, d: v !== fib.eq }); S.prices.push(v); });
   return S;
@@ -85,7 +85,7 @@ function pagePrep() {
   const mk = prepMarketsFor(P.date);
   if (!P.market || !mk.list.includes(P.market)) P.market = mk.list[0];
   const m = P.market, p = getPrep(P.date, m), fib = prepFib(p), now = prepNow(p, m), today = isoToday(), tomorrow = isoToday(1);
-  const radios = (name, opts, cur, cls = "seg wrap") => `<div class="${cls}">${withCur(opts, cur).map((o) => `<label class="seg-opt"><input type="radio" name="${name}" value="${esc(o)}" ${cur === o ? "checked" : ""}><span>${esc(o)}</span></label>`).join("")}</div>`;
+  const radios = (name, opts, cur, cls = "seg wrap") => `<div class="${cls}">${withCur(opts, cur).map((o) => `<label class="seg-opt"><input type="radio" name="${name}" value="${esc(o)}" ${cur === o ? "checked" : ""}><span>${esc(name === "m15" ? o.replace("ma FVG", `ma ${zMot()}`) : o)}</span></label>`).join("")}</div>`;
   const inp = (name, l) => `<label class="field"><span>${l}</span><input type="number" step="any" inputmode="decimal" name="${name}" value="${esc(p[name] == null ? "" : p[name])}" placeholder="prix"></label>`;
   const wkp = getWeek(mondayOf(P.date), m), canWk = !!(weekZone(wkp).z), can = anCan(m), step = (n, t, on, h) => `<section class="ps ${on ? "ok" : ""}"><h3><i>${on ? "✓" : n}</i>${t}</h3><div class="fields">${h}</div></section>`;
   const k = prepRank(p);
@@ -106,13 +106,13 @@ function pagePrep() {
       ${p._prefill ? `<p class="note k-warn">Rempli avec l'Analyse : vérifie chaque case.</p>` : ""}
       <form id="prepForm" autocomplete="off">
         ${step("D", "Mon biais journalier", !!p.biasD, `${radios("biasD", ["Haussier", "Baissier", "Neutre"], p.biasD)}
-          <p class="pf-f ${prepCon(p) ? "k-bad" : prepBias(p) ? "k-ok" : ""}">${prepCon(p) ? "Ma FVG va contre lui : je passe." : prepBias(p) ? `Je cherche seulement des ${anGo(prepBias(p))}.` : p.biasD ? "Le Daily n'a pas de sens clair : je suis plus exigeant." : "Le sens du marché en Daily. Je ne trade pas contre lui."}</p>`)}
-        ${step(1, "Ma FVG", prepTrend(p) != null, `${radios("fvgDir", ["Haussière", "Baissière", "Aucune"], p.fvgDir)}
+          <p class="pf-f ${prepCon(p) ? "k-bad" : prepBias(p) ? "k-ok" : ""}">${prepCon(p) ? `Ma ${zMot()} va contre lui : je passe.` : prepBias(p) ? `Je cherche seulement des ${anGo(prepBias(p))}.` : p.biasD ? "Le Daily n'a pas de sens clair : je suis plus exigeant." : "Le sens du marché en Daily. Je ne trade pas contre lui."}</p>`)}
+        ${step(1, `Ma ${zMot()}`, prepTrend(p) != null, `${radios("fvgDir", ["Haussière", "Baissière", "Aucune"], p.fvgDir)}
           ${radios("zoneTf", ["H4", "H1"], p.zoneTf)}
           <div class="row2">${inp("zBot", "Bas")}${inp("zTop", "Haut")}</div>`)}
         ${step(2, "Fibonacci", fib.ok === true, `<div class="row2">${inp("fibB", "Bas du mouvement")}${inp("fibH", "Haut du mouvement")}</div>
           ${fib.calc ? "" : `<div class="field"><span>Ou je le lis sur mon graphique</span>${radios("pos", ["Premium", "Discount"], p.pos)}</div>`}
-          <p class="pf-f ${fib.ok === false ? "k-bad" : fib.ok ? "k-ok" : ""}">${fib.eq != null ? `50 % à ${fmtNum(fib.eq, 5)}. ` : ""}${fib.side ? `Ma FVG est en ${fib.side.toLowerCase()}${fib.ok ? " : valable." : fib.ok === false ? " : je passe." : "."}` : "Baissière en premium, haussière en discount."}</p>`)}
+          <p class="pf-f ${fib.ok === false ? "k-bad" : fib.ok ? "k-ok" : ""}">${fib.eq != null ? `50 % à ${fmtNum(fib.eq, 5)}. ` : ""}${fib.side ? `Ma ${zMot()} est en ${fib.side.toLowerCase()}${fib.ok ? " : valable." : fib.ok === false ? " : je passe." : "."}` : "Baissière en premium, haussière en discount."}</p>`)}
         ${step(3, `Ma confirmation · ${ltfT()}`, k === 4, `${radios("m15", M15_STATES, p.m15, "pl")}
           <div class="field"><span>J'attends la cassure de</span>${radios("conf", CONFS.filter((c) => RULE.confs.includes(c) || c === p.conf), p.conf)}</div>`)}
         <details data-det="prepx" ${AN.open.prepx ? "open" : ""}><summary>Facultatif</summary><div class="fields">

@@ -145,11 +145,11 @@ const TN_END = {
   none: () => ["Rien à prendre ici", "Selon tes règles, il n'y a pas de zone à suivre. Passer est la bonne décision."],
   zone: (s) => {
     const z = s.r.zone, L = s.r.data[z.tf], c = L[L.length - 1].c, cut = z.dir === 1 ? c < z.bot : c > z.top;
-    return ["Ta zone n'est plus valable", cut ? `Une bougie ${z.tf} a clôturé ${z.dir === 1 ? "sous" : "au-dessus de"} ta FVG. Ne pas entrer était la bonne décision.` : `Le marché a fait un nouveau mouvement : ${RULE.fib ? "le Fibonacci change et cette FVG n'est plus celle à suivre" : "cette FVG n'est plus celle à suivre"}. Tu cherches une nouvelle zone.`];
+    return ["Ta zone n'est plus valable", cut ? `Une bougie ${z.tf} a clôturé ${z.dir === 1 ? "sous" : "au-dessus de"} ta zone. Ne pas entrer était la bonne décision.` : `Le marché a fait un nouveau mouvement : ${RULE.fib ? "le Fibonacci change et cette zone n'est plus celle à suivre" : "cette zone n'est plus celle à suivre"}. Tu cherches une nouvelle zone.`];
   },
   bias: () => ["Le Daily a changé de sens", "Ta zone est maintenant contre la tendance. Tu la laisses."],
   rien: () => ["Rien ne s'est confirmé en cinq jours", "Attendre sans entrer fait partie de ta stratégie."],
-  hors: (s) => ["Séquence complète, mais pas pour toi", s.r.hold ? "Elle s'est complétée alors que la liquidité du jour était de l'autre côté." : "Elle s'est complétée hors de tes jours ou de tes sessions. Tu n'avais rien à prendre."],
+  hors: (s) => ["Séquence complète, mais pas pour toi", s.r.al ? "Le Daily était en alerte : la tendance pouvait changer, donc pas d'entrée." : s.r.hold ? "Elle s'est complétée alors que la liquidité du jour était de l'autre côté." : "Elle s'est complétée hors de tes jours ou de tes sessions. Tu n'avais rien à prendre."],
   miss: (s) => ["Tu as laissé passer la clôture", `${s.r.x.conf} cassé en clôture ${s.r.x.tf}, ${anHr(anClose(s.r))}. Regarde le graphique : où était la prise de liquidité ?`],
   gap: () => ["Le prix a ouvert au-delà du stop", "Dans ce cas, tu n'entres pas."],
   data: () => ["Fin des bougies disponibles", "La situation s'arrête ici, sans résultat."],
@@ -158,20 +158,20 @@ const TN_END = {
 };
 function tnSay(s) {
   const r = s.r, f = anF(r);
-  if (s.ph === "ask") return ["wait", ...({ bias: ["Le Daily va dans quel sens ?", "Regarde ses creux et ses sommets."], dir: ["Avec tes règles, tu cherches quoi ?", `Regarde ${zNo().replace("ni en", "et en")} s'il y a une FVG pour toi.`], zone: ["Où est ta FVG ?", `Touche-la sur le graphique, ${zNo().replace("ni en", "ou en")}.`] })[s.ask[s.k]]];
+  if (s.ph === "ask") return ["wait", ...({ bias: ["Le Daily va dans quel sens ?", "Regarde ses creux et ses sommets."], dir: ["Avec tes règles, tu cherches quoi ?", `Regarde ${zNo().replace("ni en", "et en")} s'il y a ${RULE.poi.length > 1 ? "une FVG ou un OB" : RULE.poi[0] === "OB" ? "un OB" : "une FVG"} pour toi.`], zone: [RULE.poi.length > 1 ? "Où est ta zone ?" : RULE.poi[0] === "OB" ? "Où est ton OB ?" : "Où est ta FVG ?", `Touche-la sur le graphique, ${zNo().replace("ni en", "ou en")}.`] })[s.ask[s.k]]];
   if (s.ph === "fix") { const L = tnRows(s), n = L.filter((x) => x.ok).length; return [n === L.length ? "go" : "live", n === L.length ? "Vous voyez pareil" : `${n} réponse${n > 1 ? "s" : ""} sur ${L.length} comme l'application`, n === L.length ? "Continue avec cette zone, ou passe." : "Compare avec le graphique avant de continuer."]; }
   if (s.ph === "end") { const [t, d] = TN_END[s.end](s); return [s.end === "miss" || (s.end === "pos" && s.P.st === "sl") ? "stop" : "go", t, d]; }
   if (s.ph === "pos") return ["live", s.P.st === "tp1" ? "1R touché : ton stop passe à BE" : "Tu es en position", `Entrée ${f(s.P.en)}, stop ${f(s.P.st === "tp1" ? s.P.en : s.P.sl)}, objectif ${f(s.P.tp2)}. Tu laisses ton plan travailler.`];
   if (s.msg) return [{ ok: "go", bad: "stop", warn: "live" }[s.msg[0]], s.msg[1], s.msg[2]];
-  if (!s.liq) return ["wait", r.x.n ? "Le prix est arrivé dans ta zone" : "Le prix avance", r.x.n ? "Dis-le quand tu vois la prise de liquidité." : `Ta zone : ${f(r.zone.bot)} – ${f(r.zone.top)}.`];
+  if (!s.liq) return ["wait", r.x.n ? "Le prix est arrivé dans ta zone" : "Le prix avance", r.x.gate ? `Attends la clôture ${r.zone.tf} de ${anHm(r.x.gate)} : avant, elle peut encore casser ta zone.` : r.x.n ? "Dis-le quand tu vois la prise de liquidité." : `Ta zone : ${f(r.zone.bot)} – ${f(r.zone.top)}.`];
   return ["wait", "Tu attends ta clôture", `${suT().replace(/^./, (c) => c.toUpperCase())} doit casser en clôture ${ltfT()}.`];
 }
 /* ma réponse à côté de celle de l'application */
 function tnRows(s) {
   const r = s.r, f = anF(r), z = r.zone, bt = (b) => (b === 1 ? "Haussier" : b === -1 ? "Baissier" : "Pas clair"), go = (d) => (d === 1 ? "Achats" : d === -1 ? "Ventes" : "Je passe"), L = [];
-  if (s.q.bias != null) L.push({ n: "Biais journalier", me: bt(s.a.bias), app: bt(r.bias), ok: s.q.bias, why: r.bias ? `Il tient tant qu'aucune bougie Daily ne clôture ${r.bias === 1 ? "sous" : "au-dessus de"} ${f(r.bLvl)}.` : "Le Daily n'a pas encore choisi son sens." });
-  L.push({ n: "Ce que je cherche", me: go(s.a.dir), app: go(r.dir), ok: s.q.dir, why: z ? `FVG ${z.tf} ${r.dir === 1 ? "haussière" : "baissière"}${RULE.fib ? `, en ${z.side.toLowerCase()}` : ""}${RULE.day && r.bias ? ", dans le sens du Daily" : ""}.` : anNow(r, s.m).s });
-  if (s.q.zone != null) L.push({ n: "Ma FVG", me: f(s.a.zone), app: `${f(z.bot)} – ${f(z.top)}`, ok: s.q.zone, why: s.near ? `Ta zone ${s.near.tf} ${f(s.near.bot)} – ${f(s.near.top)} est valable aussi. Ici, on suit celle de l'application.` : `En ${z.tf}.` });
+  if (s.q.bias != null) L.push({ n: "Biais journalier", me: bt(s.a.bias), app: bt(r.bias), ok: s.q.bias, why: r.al ? `Le Daily est en alerte. ${alHow(r)}` : r.bias ? `Il tient tant qu'aucune bougie Daily ne clôture ${r.bias === 1 ? "sous" : "au-dessus de"} ${f(r.bLvl)}.` : "Le Daily n'a pas encore choisi son sens." });
+  L.push({ n: "Ce que je cherche", me: go(s.a.dir), app: go(r.dir), ok: s.q.dir, why: z ? `${zK(z, "FVG", "OB")} ${z.tf} ${zAdj(z)}${RULE.fib ? `, en ${z.side.toLowerCase()}` : ""}${RULE.day && r.bias ? ", dans le sens du Daily" : ""}.` : anNow(r, s.m).s });
+  if (s.q.zone != null) L.push({ n: zK(z, "Ma FVG", "Mon OB"), me: f(s.a.zone), app: `${f(z.bot)} – ${f(z.top)}`, ok: s.q.zone, why: s.near ? `Ta zone ${s.near.tf} ${f(s.near.bot)} – ${f(s.near.top)} est valable aussi. Ici, on suit celle de l'application.` : `En ${z.tf}.` });
   return L;
 }
 function tnSide(s) {

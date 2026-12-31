@@ -6,7 +6,7 @@
 
 const PLAN = { tp1: 1, tp: 1.5, max: 2, trades: 2, losses: 2, lot: 0.01, risk: 0 }; // en R : BE à tp1, objectif tp, jamais plus loin que max ; puis mes limites du jour
 /* ce que l'application lit. Ces valeurs sont celles de la 3.0 ; regles.js les remplace par les réglages de la personne */
-const RULE = { day: true, pd: true, h4: true, h1: true, fib: true, confs: ["IFVG", "Breaker"], ltf: ["M30", "M15"], cont: true };
+const RULE = { day: true, pd: true, h4: true, h1: true, fib: true, clot: true, poi: ["FVG"], confs: ["IFVG", "Breaker"], ltf: ["M30", "M15"], cont: true };
 const CONFS = ["IFVG", "Breaker"];
 /* mes réglages, en mots */
 const rT = (v) => `${String(v).replace(".", ",")}R`;
@@ -28,8 +28,9 @@ const M15_STATES = ["En attente", "Prix dans ma FVG", "Prise de liquidité faite
    s0 = première arrivée de ce passage. Liquidité (vente) : un sommet de 3 bougies encore intact, et le plus haut depuis s0.
    Un petit sommet formé plus bas pendant un retour ne compte pas : les stops sont au-dessus du sommet laissé.
    co = continuation : s0 est alors le sommet de la première entrée, co.end la bougie où elle est finie. Le prix revient dans une FVG M15
-   laissée depuis ce sommet, elle tient en clôture, et la liquidité est le dernier petit sommet formé depuis. */
-function execSeq(E, dir, s, s0 = s, co = null) {
+   laissée depuis ce sommet, elle tient en clôture, et la liquidité est le dernier petit sommet formé depuis.
+   g0 = la première bougie qui a le droit de confirmer : celle qui clôture avec la bougie H4 (ou H1) venue toucher ma zone, ou après. */
+function execSeq(E, dir, s, s0 = s, co = null, g0 = 0) {
   // un achat se lit comme une vente sur un graphique retourné : une seule logique pour les deux sens
   const X = dir === -1 ? E : E.map((b) => ({ t: b.t, o: -b.o, h: -b.l, l: -b.h, c: -b.c }));
   const back = (v) => (dir === -1 ? v : -v), n = X.length, P = 1;
@@ -83,11 +84,11 @@ function execSeq(E, dir, s, s0 = s, co = null) {
         a = i; for (let z = i; z <= k; z++) if (X[z].l < X[a].l) a = z; // départ de l'impulsion
       } else if (sw && X[k].h > X[ext].h) ext = k;
       if (!sw) continue;
-      const alive = (f) => { for (let z = f.e + 1; z < k; z++) if (X[z].c < f.bot) return false; return true; };
+      const alive = (f) => { for (let z = Math.max(f.e + 1, g0); z < k; z++) if (X[z].c < f.bot) return false; return true; };
       const g = RULE.confs.includes("IFVG") && gaps.filter((f) => f.e > a && f.e <= ext + 1 && f.e < k && alive(f)).pop();
       sup = g ? { ...g, conf: "IFVG" } : null;
       if (!sup && RULE.confs.includes("Breaker")) { const b = block(a); if (b && b.e < k && alive(b)) sup = { ...b, conf: "Breaker" }; }
-      if (sup && X[k].c < sup.bot) {
+      if (sup && k >= g0 && X[k].c < sup.bot) {
         if (co) { R.fv = fv; R.at[0].t = E[tk].t; }
         R.n = 4; R.conf = sup.conf; R.ext = back(X[ext].h);
         R.at.push(sw, { t: E[Math.max(sup.e, sw.k)].t, z: zone(sup), conf: sup.conf }, { t: E[k].t, z: zone(sup), conf: sup.conf });
@@ -137,8 +138,14 @@ function m30From(B) {
   });
   return out.filter((b) => b.t + S <= end);
 }
+/* l'heure où clôture la bougie de l'unité B qui contient l'instant t */
+function closeOf(B, tf, t) {
+  let i = B.length - 1; while (i > 0 && B[i].t > t) i--;
+  return B[i].t + TF_MS[tf] * (Math.floor((t - B[i].t) / TF_MS[tf]) + 1);
+}
 /* lit la confirmation dans les deux unités et garde la plus avancée ; à égalité, le M30 (moins de bruit).
    z = zone avec z.tEnd : l'heure où la FVG est terminée, on ne compte pas un contact avant ;
+   z.bars : la bougie H4 (ou H1) qui touche ma zone doit d'abord clôturer sans la casser. Avant, je ne trace rien (gate = l'heure attendue) ;
    z.after : je lis la séquence suivante à partir de là, sans oublier le sommet laissé au début du passage */
 function readExec(M15, dir, z, hours = 24) {
   const read = (E, tf) => {
@@ -146,7 +153,11 @@ function readExec(M15, dir, z, hours = 24) {
     // début du passage en cours dans la zone : le premier contact, sans coupure de plus de 24 h. Ce point ne bouge pas pendant la séquence.
     let start = -1, s0 = -1, prev = E[E.length - 1].t;
     for (let i = E.length - 1; i >= 0 && E[i].t >= (z.tEnd || 0) && prev - E[i].t <= hours * 3600000; i--) if (E[i].h >= z.bot && E[i].l <= z.top) { s0 = i; prev = E[i].t; if (E[i].t >= (z.after || 0)) start = i; }
-    return start < 0 ? { tf, n: 0, at: [], state: M15_STATES[0], start, E } : { tf, start, E, ...execSeq(E, dir, start, s0) };
+    if (start < 0) return { tf, n: 0, at: [], state: M15_STATES[0], start, E };
+    const ms = TF_MS[tf], gate = z.bars ? closeOf(z.bars, z.tf, E[s0].t) : 0;
+    if (gate > M15[M15.length - 1].t + TF_MS.M15) return { tf, start, E, n: 1, at: [{ t: E[start].t }], state: M15_STATES[1], hist: [], need: null, dead: -1, gate };
+    let g0 = 0; while (gate && g0 < E.length && E[g0].t + ms < gate) g0++;
+    return { tf, start, E, ...execSeq(E, dir, start, s0, null, g0) };
   };
   if (RULE.ltf.length === 1) return RULE.ltf[0] === "M30" ? read(m30From(M15), "M30") : read(M15, "M15");
   const a = read(m30From(M15), "M30"), b = read(M15, "M15");

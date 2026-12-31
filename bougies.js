@@ -376,10 +376,31 @@ function legInfo(s) {
    Un swing = 3 bougies (P = 1) : le sommet d'une petite remontée en pleine chute compte (V100 du 26/12, 375,50 sauté pour 400,51).
    Il compte seulement si la chute partie de lui a cassé le creux d'avant : un petit sommet formé ensuite ne remplace pas mon tracé
    tant que le bas tient. Le swing plus large, sur 5 bougies, est gardé aussi. */
-function brokeSwing(B, i, up, hi, lo) {
-  let v = null; // le creux (ou sommet) d'avant, depuis le dernier sommet plus haut
+/* le creux (ou sommet) d'avant, depuis le dernier sommet plus haut */
+function swingBefore(B, i, up) {
+  let v = null;
   for (let j = i - 1; j >= 0 && (up ? B[j].h <= B[i].h : B[j].l >= B[i].l); j--) { const x = up ? B[j].l : B[j].h; v = v == null ? x : up ? Math.min(v, x) : Math.max(v, x); }
-  return v == null || (up ? lo < v : hi > v);
+  return v;
+}
+function brokeSwing(B, i, up, hi, lo) { const v = swingBefore(B, i, up); return v == null || (up ? lo < v : hi > v); }
+/* mes order blocks : la dernière bougie contraire juste avant une impulsion qui a laissé une FVG et cassé le creux (ou le sommet) d'avant (BOS).
+   Zone = toute la bougie, mèches comprises. Comme une FVG, il est cassé quand une bougie de son unité clôture au-delà. it = le départ de l'impulsion. */
+function obList(B) {
+  const at = atrArr(B), out = [], n = B.length;
+  for (let i = 2; i < n; i++) {
+    const d = B[i].l - B[i - 2].h >= 0.1 * at[i] && B[i].l > B[i - 2].h ? 1 : B[i - 2].l - B[i].h >= 0.1 * at[i] && B[i].h < B[i - 2].l ? -1 : 0;
+    if (!d) continue;
+    let j = i - 2; while (j >= Math.max(0, i - 5) && (B[j].c - B[j].o) * d >= 0) j--;
+    if (j < Math.max(0, i - 5) || out.some((o) => o.i0 === j && o.dir === d)) continue;
+    const up = d === -1, top = B[j].h, bot = B[j].l;
+    let it = j; for (let k = j + 1; k < i; k++) if (up ? B[k].h > B[it].h : B[k].l < B[it].l) it = k;
+    let brokeAt = -1; for (let k = i + 1; k < n; k++) if (up ? B[k].c > top : B[k].c < bot) { brokeAt = k; break; }
+    const v = swingBefore(B, it, up); let b = v == null ? i : -1;
+    for (let k = it + 1; b < 0 && k < (brokeAt < 0 ? n : brokeAt); k++) if (up ? B[k].l < v : B[k].h > v) b = k;
+    if (b < 0) continue; // pas de BOS : ce n'est pas un order block
+    out.push({ ob: true, dir: d, top, bot, i0: j, it, iEnd: Math.max(i, b), mid: (top + bot) / 2, valid: brokeAt < 0, ...(brokeAt < 0 ? {} : { brokeAt }) });
+  }
+  return out;
 }
 function fibLegs(B, s) {
   const L = [], m = legInfo(s), at = atrArr(B), n = B.length, free = (i, up) => { for (let j = i + 1; j < n; j++) if (up ? B[j].h > B[i].h : B[j].l < B[i].l) return false; return true; };
@@ -397,29 +418,81 @@ function fibLegs(B, s) {
 /* mes FVG d'une unité, avec le filtre Fibonacci : haussière valable sous 50 % (discount), baissière au-dessus (premium).
    Sur le dernier swing, seule la FVG laissée dans le sens de ce swing compte. Une FVG reste valable tant qu'aucune bougie
    de son unité n'a CLÔTURÉ au-delà : un simple passage du prix ne l'efface pas. */
-function fibZone(B, tf, px, bias = 0) {
-  const s = structure(B, 3), legs = fibLegs(B, s), all = [], bads = [], V = fvgList(B).filter((f) => f.valid).reverse();
-  legs.forEach((leg) => { let top = true; V.forEach((f) => {
-    if (leg.dir ? f.dir !== leg.dir || f.i0 < leg.i : f.iEnd < leg.i) return;
+function fibZone(B, tf, px, bias = 0, poi = ["FVG"], again = false) {
+  const s = structure(B, 3), legs = fibLegs(B, s), all = [], bads = [], F = [...(poi.includes("FVG") ? fvgList(B) : []), ...(poi.includes("OB") ? obList(B) : [])], V = F.filter((f) => f.valid).sort((x, y) => y.iEnd - x.iEnd || !!x.ob - !!y.ob);
+  legs.forEach((leg) => { const first = { FVG: true, OB: true }; V.forEach((f) => {
+    const kd = f.ob ? "OB" : "FVG", top = first[kd];
+    if (leg.dir ? f.dir !== leg.dir || (f.ob ? f.it : f.i0) < leg.i : f.iEnd < leg.i) return;
     if (f.top <= leg.lo || f.bot >= leg.hi) return;
     const z = { ...f, tf, tEnd: B[f.iEnd].t + TF_MS[tf], leg, legT: B[leg.i].t, side: f.mid >= leg.eq ? "Premium" : "Discount", pd: f.dir === -1 ? f.mid >= leg.eq : f.mid <= leg.eq };
     if (!z.pd && RULE.fib) { bads.push(z); return; }
-    const q = all.find((o) => o.iEnd === z.iEnd);
+    const q = all.find((o) => o.iEnd === z.iEnd && !!o.ob === !!z.ob && o.dir === z.dir);
     if (bias && z.dir !== bias) { if (!q) all.push({ ...z, main: false, con: true }); return; } // contre le biais journalier : montrée, jamais suivie d'office
     if (!q) all.push({ ...z, main: top }); else if (top) q.main = true;
-    top = false; // main : la FVG la plus récente de ce tracé, celle que je suis ; les autres restent en réserve
+    first[kd] = false; // main : la FVG la plus récente de ce tracé, celle que je suis ; les autres restent en réserve
   }); });
   const away = (f) => Math.max(0, f.dir === 1 ? px - f.top : f.bot - px);
   all.sort((x, y) => away(x) - away(y) || y.iEnd - x.iEnd); // la plus proche du prix d'abord
   const f = all.find((z) => z.main) || null;
-  return { tf, s, leg: f ? f.leg : legs[legs.length - 1] || null, f, all, bad: bads[0] || null, con: all.find((z) => z.con) || null };
+  // la dernière zone que je suivais et qu'une bougie de son unité vient de casser en clôture (24 h au plus)
+  let lost = null;
+  if (!again) for (const x of F.filter((o) => !o.valid && o.brokeAt >= B.length - 86400000 / TF_MS[tf] && (!bias || o.dir === bias)).sort((x, y) => y.brokeAt - x.brokeAt || y.iEnd - x.iEnd || !!x.ob - !!y.ob).slice(0, 4)) {
+    const C = B.slice(0, x.brokeAt), q = fibZone(C, tf, C[C.length - 1].c, bias, poi, true).all.find((o) => o.main && o.iEnd === x.iEnd && !!o.ob === !!x.ob);
+    if (q) { lost = { ...q, at: B[x.brokeAt].t + TF_MS[tf] }; break; }
+  }
+  return { tf, s, lost, leg: f ? f.leg : legs[legs.length - 1] || null, f, all, bad: bads[0] || null, con: all.find((z) => z.con) || null };
 }
-/* le biais journalier : la structure du Daily, avec ses bougies clôturées. lvl = le dernier creux (ou sommet) à tenir :
-   le biais ne change que si une bougie Daily clôture au-delà */
+/* la théorie de Dow, comme je la lis à l'œil. Tendance baissière : sommets et creux de plus en plus bas.
+   prot = le dernier vrai sommet : celui d'où est partie la chute qui a cassé le creux d'avant (swing de 5 bougies).
+   ALERTE (al) : une bougie clôture au-dessus de ce sommet, ou au-dessus du sommet du rebond (h) après un creux plus haut. La tendance peut changer.
+   CONFIRMÉE : les deux sont cassés, ou, après l'alerte, le prix fait un repli puis un nouveau BOS. Une clôture sous le dernier creux annule l'alerte.
+   Une hausse se lit pareil, sur un graphique retourné. al2 = le niveau de l'alerte ; cf = la clôture qui confirme (null : il manque encore un repli) ; lv = la clôture qui continue la tendance. */
+function dow(B) {
+  const n = B.length, ev = [], UP = B.map((b) => ({ h: -b.l, l: -b.h, c: -b.c }));
+  const piv = (X, c, P) => { if (c < P) return false; for (let j = c - P; j <= c + P; j++) if (j !== c && (X[j].h > X[c].h || (j < c && X[j].h === X[c].h))) return false; return true; };
+  let st = 0, X = B, al = false, aI = -1, pb = false, hb = false, prot = null, pI = -1, lv = null, eI = -1, H = [];
+  const top = () => H.reduce((a, k) => (a < 0 || X[k].h > X[a].h ? k : a), -1); // le plus haut sommet du rebond
+  // le dernier sommet d'où est partie la chute jusqu'au dernier creux (il se voit deux bougies après)
+  const last = (i) => { for (let c = Math.min(i - 2, eI - 1); c > Math.max(pI, 1); c--) if (piv(X, c, 2) && brokeSwing(X, c, true, X[c].h, X[eI].l)) return c; return -1; };
+  const prots = (i) => { const c = last(i); if (c > pI) { pI = c; prot = X[c].h; } };
+  const flip = (d, i, from) => { // nouvelle tendance d, à partir du sommet from qui vient de casser
+    st = d; X = d === -1 ? B : UP; al = pb = hb = false; aI = -1; H = [];
+    pI = from; for (let j = from; j <= i; j++) if (X[j].h > X[pI].h) pI = j;
+    prot = X[pI].h; eI = pI; for (let j = pI; j <= i; j++) if (X[j].l < X[eI].l) eI = j;
+    lv = X[eI].l; ev.push({ i, dir: d, k: "tendance" });
+  };
+  let a = -1, z = -1;
+  for (let i = 0; i < n; i++) {
+    if (!st) {
+      if (piv(B, i - 3, 3)) a = i - 3; if (piv(UP, i - 3, 3)) z = i - 3;
+      if (a >= 0 && B[i].c > B[a].h) flip(1, i, a); else if (z >= 0 && B[i].c < B[z].l) flip(-1, i, z);
+      continue;
+    }
+    if (i - 3 > eI && piv(X, i - 3, 3)) H.push(i - 3);
+    const x = X[i], k = top();
+    if (x.l < X[eI].l) { eI = i; H = []; hb = false; }
+    if (x.c < lv) { // BOS dans le sens de la tendance : elle continue
+      if (al) ev.push({ i, dir: st, k: "reprise" });
+      al = pb = false; lv = X[eI].l; prots(i);
+      continue;
+    }
+    if (!al && lv === X[eI].l && i - 2 <= eI + 1) prots(i); // le creux vient d'être cassé en clôture : ce sommet peut apparaître juste après
+    if (x.c > prot) pb = true; if (k >= 0 && k > eI && x.c > X[k].h) hb = true;
+    if ((pb && hb) || (al && k >= 0 && x.c > X[k].h && H.some((q) => q > aI))) { flip(-st, i, k); continue; }
+    if (!al && (pb || hb)) { al = true; aI = i; ev.push({ i, dir: st, k: "alerte" }); }
+  }
+  if (!st) return { st, al, ev };
+  const s = st === -1 ? 1 : -1, k = top(), hv = k >= 0 ? X[k].h : null, neuf = H.some((q) => q > aI);
+  const cf = !al ? null : hb ? (neuf ? Math.min(prot, hv) : prot) : hv;
+  return { st, al, ev, prot: s * prot, protI: pI, lv: s * lv, eI, h: hv == null ? null : s * hv, al2: s * (hv == null ? prot : Math.min(prot, hv)), al2I: hv != null && hv < prot ? k : pI, aI, cf: cf == null ? null : s * cf };
+}
+/* le biais journalier : la théorie de Dow sur le Daily, avec ses bougies clôturées. lvl = la clôture qui met la tendance en alerte ;
+   en alerte (al) : cf = la clôture qui confirme le changement, lv = celle qui annule l'alerte */
 function dayBias(D) {
   if (!D || D.length < 30) return { d: 0, known: false };
-  const s = structure(D, 3);
-  return { d: s.st, lvl: s.prot, t: s.protI != null ? D[s.protI].t : null, known: true };
+  const s = dow(D); if (!s.st) return { d: 0, known: true };
+  const c = s.ev.filter((e) => e.k === "tendance").pop();
+  return { d: s.st, al: s.al, lvl: s.al2, t: D[s.al2I].t, lv: s.lv, lvT: D[s.eI].t, cf: s.cf, aT: s.al ? barEnd(D[s.aI], "D") : null, since: barEnd(D[c.i], "D"), known: true };
 }
 /* le haut (PDH) et le bas (PDL) de la veille : la dernière bougie Daily clôturée, comparée à celle d'avant.
    Elle prend un côté en mèche et clôture à l'intérieur : l'autre côté devient la liquidité à viser (d = 1 vers le PDH, -1 vers le PDL).
@@ -454,7 +527,7 @@ function trendZone(H4, H1, px, bias = 0) {
   const a = fibZone(H4, "H4", px, bias), b = fibZone(H1, "H1", px, bias), u = a.f ? a : b.f ? b : null;
   return { a, b, z: u && u.f, leg: u && u.leg, dir: u ? u.f.dir : 0 };
 }
-const zKey = (z) => (z ? [z.tf, z.tEnd, z.dir].join("|") : "");
+const zKey = (z) => (z ? [z.tf, z.tEnd, z.dir, ...(z.ob ? ["OB"] : [])].join("|") : "");
 /* les liquidités devant : swings H1 et H4 encore intacts au-delà de l'entrée, avec les bougies connues à ce moment, la plus proche d'abord */
 function posLiqs(r, d, en, t) {
   const out = [];
@@ -472,6 +545,7 @@ function posLiqs(r, d, en, t) {
    mais on garde l'ancienne à l'écran (held) tant que la suivante n'a pas pris de liquidité, au plus 4 heures.
    Après la première entrée, si le prix repart vers la liquidité visée (la première H1 ou H4 à 1R ou plus), je cherche aussi une continuation. */
 function readSeq(M15, z, now, D) {
+  if (D && D[z.tf] && RULE.clot) z = { ...z, bars: D[z.tf] };
   let x = readExec(M15, z.dir, z), past = null, px = null;
   const old = () => x.n === 4 && now - x.at[3].t > 3 * TF_MS[x.tf];
   const keep = () => { px = x; past = { t: x.at[3].t + TF_MS[x.tf], tf: x.tf, conf: x.conf, sl: x.ext, en: x.open ? x.open.p : null, z: x.at[2].z, cont: !!x.cont }; };
@@ -502,7 +576,8 @@ const overlap = (a, b) => a && b && a.top >= b.bot && a.bot <= b.top;
 function analyse(data, market, now = Date.now(), pick = zPick(market)) {
   const { D, H4, H1, M15, px } = data, dec = mkOf(market).dec != null ? mkOf(market).dec : mkOf(market).pip ? 5 : px < 10 ? 5 : px < 1000 ? 3 : 2;
   // 1 · biais journalier · 2 · zone dans le même sens · 3 · confirmation M30 / M15, à la clôture de cassure
-  const day0 = dayBias(D), bias = RULE.day ? day0.d : 0, only = (q, on) => (on ? q : { ...q, f: null, all: [], bad: null, con: null }), a = only(fibZone(H4, "H4", px, bias), RULE.h4), b = only(fibZone(H1, "H1", px, bias), RULE.h1), { best, mine, L } = pickZone(a, b, M15, now, pick, data);
+  if (typeof poiNow === "function") RULE.poi = poiNow();
+  const day0 = dayBias(D), bias = RULE.day ? day0.d : 0, only = (q, on) => (on ? q : { ...q, f: null, all: [], bad: null, con: null, lost: null }), a = only(fibZone(H4, "H4", px, bias, RULE.poi), RULE.h4), b = only(fibZone(H1, "H1", px, bias, RULE.poi), RULE.h1), { best, mine, L } = pickZone(a, b, M15, now, pick, data);
   const zone = best && best.z, dir = zone ? zone.dir : 0, leg = zone && zone.leg, legT = zone && zone.legT;
   let where = null;
   if (zone) {
@@ -516,9 +591,9 @@ function analyse(data, market, now = Date.now(), pick = zPick(market)) {
   const dq = typeof dayQuality === "function" ? dayQuality(isoToday(), market) : { k: "ok", reasons: [] };
   const q4 = h4Liquidity(H4), liq = dir === 1 ? q4.bsl : dir === -1 ? q4.ssl : null, against = !!(zone && bias && dir !== bias);
   // le PDH ou le PDL à viser est de l'autre côté : j'attends qu'il soit pris, ou que la journée finisse
-  const pd = RULE.pd ? dayLiq(D, M15, px, now) : null, hold = !!(zone && !against && !mkOf(market).ref && pd && pd.d && pd.d !== dir && !pd.hit);
+  const pd = RULE.pd ? dayLiq(D, M15, px, now) : null, ok = !!(zone && !against && !mkOf(market).ref), pdHold = !!(ok && pd && pd.d && pd.d !== dir && !pd.hit), al = !!(bias && day0.al), hold = pdHold || (ok && al);
   const k = dq.k === "bad" || !zone || against ? "none" : x.n === 4 && !late && !hold && day && ses && dq.k !== "warn" ? "aplus" : "form";
-  return { ltf: x.tf, bias, bLvl: day0.lvl, bT: day0.t, bKnown: RULE.day && day0.known, pd, pdz: dayTaken(M15, pd, x.cont || zone, dir, x), hold, against, con: a.con || b.con, dir, zone, leg, legT, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, k, x, cont: x.n ? x.cont || null : null, past, held, mine, others, a, b, late, day, ses, dq, liq, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(now), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t, data: { D, H4, H1, M15 }, m: market, px0: px };
+  return { ltf: x.tf, day0, al, pdHold, lost: a.lost || (!a.f && b.lost) || null, bias, bLvl: day0.lvl, bT: day0.t, bKnown: RULE.day && day0.known, pd, pdz: dayTaken(M15, pd, x.cont || zone, dir, x), hold, against, con: a.con || b.con, dir, zone, leg, legT, zTf: zone ? zone.tf : null, side: zone ? zone.side : null, where, k, x, cont: x.n ? x.cont || null : null, past, held, mine, others, a, b, late, day, ses, dq, liq, px, dec, m15State: x.state, conf: x.n >= 3 ? x.conf : null, at: new Date(now), live: data.live, proxy: !!data.proxy, lastBar: M15[M15.length - 1].t, data: { D, H4, H1, M15 }, m: market, px0: px };
 }
 
 /* ═════════ affichage ═════════ */
@@ -595,7 +670,7 @@ async function zoneWatch() {
       const key = isoToday() + "|" + m;
       if (r.where === "Sur la zone" && r.zone && !r.against && !done[key]) {
         done[key] = Date.now();
-        const msg = `${m} : le prix est sur ta zone d'attaque (FVG ${r.zTf} ${fmtNum(r.zone.bot, r.dec)}–${fmtNum(r.zone.top, r.dec)}). Passe en ${ltfT("puis")} et attends ta confirmation.${r.hold ? ` ${pdWait(r)}` : ""}`;
+        const msg = `${m} : le prix est sur ta zone d'attaque (${r.zone.ob ? "OB" : "FVG"} ${r.zTf} ${fmtNum(r.zone.bot, r.dec)}–${fmtNum(r.zone.top, r.dec)}). ${RULE.clot && r.x.n <= 1 && (r.x.gate || !r.x.n) ? `Attends d'abord la clôture de la bougie ${r.zTf}.` : `Passe en ${ltfT("puis")} et attends ta confirmation.`}${r.hold ? ` ${pdWait(r)}` : ""}`;
         showNotif("Juv Trading · zone atteinte", msg, "zone-" + m, "./#analyse");
         toast(msg, 8000);
       }
