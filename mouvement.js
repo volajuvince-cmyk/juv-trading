@@ -90,7 +90,7 @@ function mvRead(r, m) {
     wait.push(`La clôture ${z.tf} de ${h}`, x.n >= 2 ? "Ma zone tient toujours après cette clôture" : `La prise de liquidité dans ma zone, en ${ltfT()}`, conf);
   } else if (x.n === 4) {
     s = r.late ? "Ma confirmation est déjà passée. Je ne cours pas après le prix." : into ? "Ma confirmation est là, mais le prix va contre elle. Mon stop est déjà décidé : je ne le déplace pas." : "Le prix part dans mon sens, après ma confirmation.";
-    wait.push(r.late ? "Une nouvelle séquence complète" : "Si je suis entré, je suis mon plan : stop, BE à 1R, objectif", "Si je ne suis pas entré à la clôture, je ne cours pas après");
+    wait.push(r.late ? "Une nouvelle séquence complète" : `Si je suis entré, je suis mon plan : stop, ${beT()}objectif`, "Si je ne suis pas entré à la clôture, je ne cours pas après");
   } else if (!into) {
     s = `Le prix part ${up ? "vers le haut" : "vers le bas"}, dans mon sens, mais sans ma confirmation. Je ne cours pas après.`;
     then.push(["", "S'il revient", `Il doit revenir dans ${Z} ${zt} et faire ma séquence. S'il ne revient pas, ce n'était pas mon trade.`]);

@@ -85,7 +85,7 @@ function riskOut(root) {
   const pts = mk.pip ? [fmtNum(dist / mk.pip, 1), "pips"] : [fmtNum(dist, dec), "points"];
   const tiles = [
     ...(S && !S.small ? [["Mon lot", rkLotT(lot), `maximum pour ${rkMoney(S.money)} de risque`]] : []),
-    [`Objectif · ${rT(PLAN.tp)}`, fmtNum(en + d * PLAN.tp * dist, dec), `maximum ${rT(PLAN.max)} : ${fmtNum(en + d * PLAN.max * dist, dec)}`], ["TP1 · 1R", fmtNum(en + d * dist, dec), "atteint : stop à l'entrée (BE)"], ["Distance du stop", pts[0], pts[1]],
+    [`Objectif · ${rT(PLAN.tp)}`, fmtNum(en + d * PLAN.tp * dist, dec), maxOn() ? `maximum ${rT(PLAN.max)} : ${fmtNum(en + d * PLAN.max * dist, dec)}` : "je prends mon gain ici"], ...(beOn() ? [["TP1 · 1R", fmtNum(en + d * dist, dec), "atteint : stop à l'entrée (BE)"]] : []), ["Distance du stop", pts[0], pts[1]],
     ["Risque", no ? "—" : money(-risk), S ? (S.small ? "pas de lot possible" : `${rkP((risk / S.cap) * 100)} de mon capital`) : `au lot ${String(RK.lot).replace(".", ",")}`], [`Gain à ${rT(PLAN.tp)}`, no ? "—" : money(PLAN.tp * risk), "si l'objectif est atteint"]];
   const pct = S ? (S.money / S.cap) * 100 : 0, day = S && !S.small && PLAN.losses > 1 ? PLAN.losses * risk : 0;
   const capMsg = !S ? "" : (S.small ? warn(`<b>Ce stop est trop grand pour ce risque.</b> ${S.min ? `Même au lot minimum (${rkLotT(S.min)}), je perdrais ${rkMoney(S.min * S.one)}, soit ${rkP((S.min * S.one * 100) / S.cap)} de mon capital, au lieu de ${rkMoney(S.money)}. Je passe ce trade, sans rapprocher mon stop.` : `Il faudrait moins de ${rkLotT(S.st)} lot.`}`) : "")

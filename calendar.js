@@ -188,7 +188,7 @@ function planHtml(e) {
       <div class="sc3 no"><i>B</i><b>L'annonce casse ta FVG</b><span>Clôture H4 au-delà : plus de tendance</span><em>Pas de trade aujourd'hui</em></div>
       <div class="sc3"><i>C</i><b>Rien de clair</b><span>Mèches des deux côtés, aucune clôture</span><em>Pas de trade, j'attends</em></div>
     </div>
-    <div class="chips plan-risk"><span class="chip">${PLAN.risk ? "Risque" : "Lot"} ${PLAN.risk ? String(PLAN.risk).replace(".", ",") + " %" : lotT()}</span><span class="chip">Stop derrière le spike</span><span class="chip">BE à 1R</span><span class="chip">Objectif ${rT(PLAN.tp)}</span><span class="chip">1 seul essai</span></div>`}
+    <div class="chips plan-risk"><span class="chip">${PLAN.risk ? "Risque" : "Lot"} ${PLAN.risk ? String(PLAN.risk).replace(".", ",") + " %" : lotT()}</span><span class="chip">Stop derrière le spike</span>${beOn() ? `<span class="chip">BE à 1R</span>` : ""}<span class="chip">Objectif ${rT(PLAN.tp)}</span><span class="chip">1 seul essai</span></div>`}
     ${outSession ? "" : `<details class="more"><summary>À savoir avant d'entrer</summary>
       <ul class="clean">
         <li>Le <b>range pré-annonce</b>, c'est la liquidité que le spike va probablement aller chercher. Regarde aussi l'Asie et le PDH / PDL.</li>

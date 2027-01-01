@@ -4,12 +4,15 @@
    Une mèche ou un rejet dans la FVG n'est pas une cassure. */
 "use strict";
 
-const PLAN = { tp1: 1, tp: 1.5, max: 2, trades: 2, losses: 2, lot: 0.01, risk: 0 }; // en R : BE à tp1, objectif tp, jamais plus loin que max ; puis mes limites du jour
+const PLAN = { tp1: 1, tp: 3, max: 3, trades: 2, losses: 2, lot: 0.01, risk: 0 }; // en R : BE à tp1, objectif tp, jamais plus loin que max ; puis mes limites du jour
 /* ce que l'application lit. Ces valeurs sont celles de la 3.0 ; regles.js les remplace par les réglages de la personne */
 const RULE = { day: true, pd: true, h4: true, h1: true, fib: true, clot: true, poi: ["FVG"], confs: ["IFVG", "Breaker"], ltf: ["M30", "M15"], cont: true };
 const CONFS = ["IFVG", "Breaker"];
 /* mes réglages, en mots */
 const rT = (v) => `${String(v).replace(".", ",")}R`;
+const maxOn = () => PLAN.max > PLAN.tp;  // ma limite est-elle plus loin que mon objectif ?
+const beOn = () => PLAN.tp > PLAN.tp1;   // avec un objectif à 1R, je sors là où je passerais à BE
+const beT = () => (beOn() ? "BE à 1R, " : "");
 const lotT = () => String(PLAN.lot).replace(".", ",");
 /* mon lot dans mes règles : fixe, ou calculé selon un risque en % de mon capital */
 const lotP = () => (PLAN.risk ? `risque ${String(PLAN.risk).replace(".", ",")} %` : `lot ${lotT()}`);

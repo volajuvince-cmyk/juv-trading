@@ -19,7 +19,7 @@ const SG_STEPS = [
   ["Prise de liquidité", (b) => `Le prix va chercher les stops ${b ? "sous le dernier creux" : "au-dessus du dernier sommet"}. Si le prix en a déjà laissé un dans ma zone, c'est celui-là qu'il doit prendre. Si c'est aussi le ${b ? "bas de la veille (PDL)" : "haut de la veille (PDH)"}, l'application me l'écrit. <b>Je n'entre pas encore.</b>`],
   ["FVG contraire ou breaker", (b, k) => (k ? `Le mouvement n'a pas laissé de FVG : je trace le <b>breaker</b>, le bloc de bougies juste avant l'impulsion.` : `Je trace la FVG <b>${b ? "baissière" : "haussière"}</b> laissée par le mouvement qui a pris la liquidité. S'il n'y en a pas, je prends le breaker.`)],
   ["La clôture", (b, k) => `Une bougie M30 ou M15 <b>clôture ${b ? "au-dessus" : "en dessous"}</b> : ${k ? "le breaker est cassé" : "la FVG devient une IFVG"}, j'entre sans attendre de retest. La mèche d'avant ne comptait pas.`],
-  ["Je gère", (b) => `Stop ${b ? "sous le dernier creux" : "au-dessus du dernier sommet"}. À <b>1R</b>, je passe à BE. Objectif <b>${rT(PLAN.tp)}</b>, jamais plus loin que ${rT(PLAN.max)}. <b>Continuation</b> : tant que ${b ? "la buy-side" : "la sell-side"} n'est pas prise, le prix peut revenir dans une FVG M15 laissée en route. Si elle tient en clôture, j'attends encore la liquidité et la cassure.`],
+  ["Je gère", (b) => `Stop ${b ? "sous le dernier creux" : "au-dessus du dernier sommet"}. ${beOn() ? "À <b>1R</b>, je passe à BE. " : ""}Objectif <b>${rT(PLAN.tp)}</b>${maxOn() ? `, jamais plus loin que ${rT(PLAN.max)}` : ""}. <b>Continuation</b> : tant que ${b ? "la buy-side" : "la sell-side"} n'est pas prise, le prix peut revenir dans une FVG M15 laissée en route. Si elle tient en clôture, j'attends encore la liquidité et la cassure.`],
 ];
 
 /* la même étape en une phrase ; le texte complet s'ouvre avec « Tout lire » */
@@ -31,7 +31,7 @@ const SG_C = [
   (b) => `Le prix prend les stops ${b ? "sous le dernier creux" : "au-dessus du dernier sommet"}. <b>Je n'entre pas encore.</b>`,
   (b, k) => (k ? "Le mouvement n'a pas laissé de FVG : je trace le <b>breaker</b>." : `Je trace la FVG <b>${b ? "baissière" : "haussière"}</b> laissée par ce mouvement.`),
   (b) => `Une bougie M30 ou M15 <b>clôture ${b ? "au-dessus" : "en dessous"}</b> : j'entre.`,
-  () => `À <b>1R</b>, je passe à BE. Objectif <b>${rT(PLAN.tp)}</b>.`,
+  () => `${beOn() ? "À <b>1R</b>, je passe à BE. " : ""}Objectif <b>${rT(PLAN.tp)}</b>.`,
 ];
 
 function sgChart() {
@@ -67,7 +67,7 @@ function sgChart() {
     if (n === 5) fg += tag("Mèche : non", X(10) - step * 0.4, T.C[10][2], "var(--txt2)", { end: 1, dy: 14, flip: 1, cls: "sg-in" }) + tag("Clôture : j'entre", X(11) + step * 0.6, T.C[11][3], "#fff", { dy: 12, flip: 1, cls: "sg-in" }) + `<circle class="sg-pulse" cx="${X(11)}" cy="${Y(T.C[11][3])}" r="7" fill="none" stroke="#fff" stroke-width="2"/>`;
     if (n === 6) {
       const a = X(12) - step / 2; bg += box(T.sl, T.en, a, W - 4, dn, 0.2, "sg-in") + box(T.en, tp, a, W - 4, up, 0.16, "sg-in") + line(tp1, a, W - 4, up, "5 4", "sg-in");
-      fg += [["Stop", T.sl, dn, 0], ["Entrée", T.en, "#fff", 0], ["1R : BE", tp1, up, 0], [`Objectif ${rT(PLAN.tp)}`, tp, up, 0]].map(([s, v, c]) => tag(s, a - 4, v, c, { end: 1, cls: "sg-in" })).join("");
+      fg += [["Stop", T.sl, dn, 0], ["Entrée", T.en, "#fff", 0], ...(beOn() ? [["1R : BE", tp1, up, 0]] : []), [`Objectif ${rT(PLAN.tp)}`, tp, up, 0]].map(([s, v, c]) => tag(s, a - 4, v, c, { end: 1, cls: "sg-in" })).join("");
     }
   }
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Exemple dessiné, étape ${SG.step + 1} : ${SG_STEPS[SG.step][0]}">${bg}${candles}${fg}</svg><span class="sg-tf">${d1 ? "Daily" : h4 ? "H4" : "M30 · M15"}</span>`;
@@ -107,7 +107,7 @@ function pageStrategie() {
   <section class="card sg" id="sgHero">${sgHero()}</section>
   ${rgBase() ? "" : `<p class="note sg-dif">Ce dessin montre la séquence complète de la Juv Stratégie 3.0. L'Analyse suit tes règles à toi, juste en dessous.</p>`}
 
-  <ol class="sg-f">${[[v.day ? "Daily" : "—", v.day ? "mon biais" : "pas de biais demandé", "analyse"], v.h4 ? ["H4", v.h1 ? "ma zone, sinon H1" : "ma zone", "strat"] : ["H1", "ma zone", "strat"], [v.ltf.join(" · "), v.confs.length === 2 ? "ma confirmation" : `ma confirmation, ${v.confs[0]}`, "check"], [rT(v.tp), "objectif, BE à 1R", "stats"], [v.trades, `trade${v.trades > 1 ? "s" : ""} par jour, ${lotP()}`, "calc"]].map(([a, b, i]) => `<li>${svg(i)}<b>${a}</b><small>${b}</small></li>`).join("")}</ol>
+  <ol class="sg-f">${[[v.day ? "Daily" : "—", v.day ? "mon biais" : "pas de biais demandé", "analyse"], v.h4 ? ["H4", v.h1 ? "ma zone, sinon H1" : "ma zone", "strat"] : ["H1", "ma zone", "strat"], [v.ltf.join(" · "), v.confs.length === 2 ? "ma confirmation" : `ma confirmation, ${v.confs[0]}`, "check"], [rT(v.tp), v.tp > 1 ? "objectif, BE à 1R" : "objectif", "stats"], [v.trades, `trade${v.trades > 1 ? "s" : ""} par jour, ${lotP()}`, "calc"]].map(([a, b, i]) => `<li>${svg(i)}<b>${a}</b><small>${b}</small></li>`).join("")}</ol>
 
   <div class="cvt c4" role="tablist" aria-label="Ma stratégie en détail">${[["close", "La clôture"], ["non", "Je passe si"], ["jours", "Mes jours"], ["mots", "Comprendre"]].map(([k, l]) => `<button type="button" role="tab" data-sgv="${k}" class="${SG.v === k ? "on" : ""}" aria-selected="${SG.v === k}">${l}</button>`).join("")}</div>
   <div class="cv-in" id="sgV">${sgView()}</div>`;

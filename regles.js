@@ -3,13 +3,15 @@
    La liquidité prise et la cassure en clôture sont toujours demandées. */
 "use strict";
 
-const RG_BASE = { nom: "", day: true, pd: true, h4: true, h1: true, fib: true, clot: true, poi: ["FVG"], confs: ["IFVG", "Breaker"], ltf: ["M30", "M15"], cont: true, tp: 1.5, max: 2, trades: 2, losses: 2, lot: 0.01, risk: 0,
+const RG_BASE = { nom: "", day: true, pd: true, h4: true, h1: true, fib: true, clot: true, poi: ["FVG"], confs: ["IFVG", "Breaker"], ltf: ["M30", "M15"], cont: true, tp: 3, max: 3, trades: 2, losses: 2, lot: 0.01, risk: 0,
   ses: [["Londres", 120, 360], ["New York matin", 420, 660], ["New York après-midi", 780, 960]], days: [2, 3, 4], syn: [6], mk: null, perso: [] };
 const RG_SES = { Asie: ["Asie", 1200, 1440], Londres: ["Londres", 120, 360], "New York matin": ["New York", 420, 660], "New York après-midi": ["NY 13h", 780, 960] };
 const RG_KEYS = ["day", "pd", "h4", "h1", "fib", "cont", "clot"];
 const RG = { open: false, d: null, txt: "" };
 const rN = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
 const rgCopy = (x) => JSON.parse(JSON.stringify(x));
+
+const RG_TP = [1, 1.2, 1.3, 1.5, 2, 2.5, 3]; // les choix de l'indicateur TradingView, de 1R à 3R
 
 /* une règle illisible ou incomplète reprend la valeur de la 3.0 : l'application ne reste jamais sans règle */
 function rgClean(v) {
@@ -20,7 +22,7 @@ function rgClean(v) {
   RG_KEYS.forEach((k) => { if (typeof v[k] === "boolean") o[k] = v[k]; });
   if (!o.h4 && !o.h1) o.h4 = o.h1 = true;
   pick("poi", ["FVG", "OB"]); pick("confs", CONFS); pick("ltf", ["M30", "M15"]);
-  n("tp", (x) => [1.5, 2, 2.5, 3].includes(x)); n("max", (x) => x > 0 && x <= 5); if (o.max <= o.tp) o.max = o.tp + 0.5;
+  n("tp", (x) => RG_TP.includes(x)); n("max", (x) => x > 0 && x <= 5); if (o.max < o.tp) o.max = o.tp;
   n("trades", (x) => Number.isInteger(x) && x >= 1 && x <= 5); n("losses", (x) => Number.isInteger(x) && x >= 1 && x <= 5); if (o.losses > o.trades) o.losses = o.trades;
   n("lot", (x) => x > 0 && x <= 100); n("risk", (x) => x >= 0 && x <= 20);
   for (const k of ["days", "syn"]) if (Array.isArray(v[k])) o[k] = [0, 1, 2, 3, 4, 5, 6].filter((d) => v[k].includes(d));
@@ -29,9 +31,12 @@ function rgClean(v) {
   if (Array.isArray(v.perso)) o.perso = v.perso.filter((p) => p && p.id && String(p.t || "").trim()).slice(0, 8).map((p) => ({ id: String(p.id), t: String(p.t).trim().slice(0, 140) }));
   return o;
 }
-const rgGet = () => rgClean(DB.get("regles", null));
-/* la lecture est-elle encore celle de la 3.0 ? (mes chiffres de test ne valent que pour elle) */
-const rgBase = () => [...RG_KEYS, "poi", "confs", "ltf", "tp", "max"].every((k) => JSON.stringify(RG.now[k]) === JSON.stringify(RG_BASE[k]));
+/* une position ouverte avant le passage à 3R garde l'objectif qu'elle avait (1,5R, 2R au maximum) jusqu'à sa sortie */
+const rgHold = () => { const v = DB.get("regles", null), l = tcGet(); return !(v && RG_TP.includes(Number(v.tp))) && (prOpen().some((p) => (p.tp || 1.5) !== RG_BASE.tp) || !!(l && (l.tp || 1.5) !== RG_BASE.tp)); };
+const rgGet = () => { const v = rgClean(DB.get("regles", null)); return rgHold() ? { ...v, tp: 1.5, max: 2 } : v; };
+/* la lecture est-elle encore celle de la 3.0 ? Mes chiffres de test ne valent que pour elle, avec un objectif à 1,5R */
+const rgBase = () => [...RG_KEYS, "poi", "confs", "ltf"].every((k) => JSON.stringify(RG.now[k]) === JSON.stringify(RG_BASE[k]));
+const rgTest = () => rgBase() && PLAN.tp === 1.5;
 const rgSame = () => { const { nom, ...a } = RG.now, { nom: x, ...b } = RG_BASE; return JSON.stringify(a) === JSON.stringify(b); };
 const rgName = () => RG.now.nom || (rgSame() ? "Juv Stratégie 3.0" : "Ma stratégie");
 RG.now = rgCopy(RG_BASE);
@@ -88,7 +93,7 @@ function rgCheck(v) {
     ...(v.perso.length ? [{ id: "p", titre: "Mes règles à moi · je les vérifie moi-même", items: v.perso.map((p) => ({ id: "p-" + p.id, t: esc(p.t) })) }] : []),
     { id: "r", titre: "Risque et sortie · déjà décidés", items: [
       { id: "r1", t: `${v.risk ? `Lot calculé : je risque ${String(v.risk).replace(".", ",")} % de mon capital, pas plus` : `Lot ${String(v.lot).replace(".", ",")} vérifié`} · ${rN(v.trades, "trade")} maximum dans la journée, toutes sessions comprises` },
-      { id: "r2", t: `Stop loss derrière le dernier swing · objectif ${rT(v.tp)}`, s: `À 1R (TP1), je passe à BE et je laisse le reste aller à l'objectif. Jamais plus loin que ${rT(v.max)}.` },
+      { id: "r2", t: `Stop loss derrière le dernier swing · objectif ${rT(v.tp)}`, s: `${v.tp > 1 ? "À 1R (TP1), je passe à BE et je laisse le prix aller à l'objectif." : "À 1R, je prends mon gain."}${v.max > v.tp ? ` Jamais plus loin que ${rT(v.max)}.` : ""}` },
       { id: "r3", t: "Trade noté au journal avec capture et résultat en R" },
     ] },
   ];
@@ -120,8 +125,8 @@ function rgHtml() {
     + row("Clôture en", "Une mèche ne compte jamais.", b("ltf", "both", "M30 ou M15", v.ltf.length === 2) + b("ltf", "M30", "M30 seulement", v.ltf.length === 1 && v.ltf[0] === "M30") + b("ltf", "M15", "M15 seulement", v.ltf.length === 1 && v.ltf[0] === "M15"))
     + (v.ltf.includes("M15") ? yn("cont", "Continuation", "Après la première entrée, une FVG M15 laissée en route.") : row("Continuation", "Elle se lit en M15 : ajoute le M15 pour l'utiliser.", `<span class="chip dim">Pas possible</span>`)))}
   ${card("Ma sortie et mes limites", row("Stop et BE", "Pas encore réglables.", `<span class="chip">Derrière le dernier swing</span><span class="chip">BE à 1R</span>`)
-    + one("tp", "Objectif", lock ? "Tu as une position en cours : tu pourras changer à sa clôture." : "", [1.5, 2, 2.5, 3].map((x) => [x, rT(x)]), lock)
-    + one("max", "Jamais plus loin que", "", [2, 2.5, 3, 3.5, 4, 5].filter((x) => x > v.tp).map((x) => [x, rT(x)]), lock)
+    + one("tp", "Objectif", lock ? "Tu as une position en cours : tu pourras changer à sa clôture." : "", RG_TP.map((x) => [x, rT(x)]), lock)
+    + one("max", "Jamais plus loin que", "", [...new Set([v.tp, 1.5, 2, 2.5, 3, v.max])].filter((x) => x >= v.tp).sort((a, b) => a - b).map((x) => [x, rT(x)]), lock)
     + one("trades", "Trades par jour", "", [1, 2, 3, 4, 5].map((x) => [x, x])) + one("losses", "Pertes qui ferment ma journée", "", [1, 2, 3, 4, 5].filter((x) => x <= v.trades).map((x) => [x, x]))
     + row("Mon lot", v.risk ? "La calculatrice trouve le lot de chaque trade avec mon capital et mon stop." : "Le même lot à chaque trade.", b("lotm", "fix", "Fixe", !v.risk) + b("lotm", "risk", "Selon mon risque", !!v.risk) + (v.risk ? `<input type="text" inputmode="decimal" id="rgRisk" aria-label="Mon risque par trade, en % de mon capital" value="${esc(String(v.risk).replace(".", ","))}"><span>%</span>` : `<input type="text" inputmode="decimal" id="rgLot" aria-label="Mon lot" value="${esc(String(v.lot).replace(".", ","))}">`)))}
   ${card("Quand je trade", `<p class="note">Heure de Toronto. Mes anciens trades sont classés avec ces heures aussi.</p>` + Object.keys(RG_SES).map((id) => { const s = ses(id); return row(id, "", b("ses", id, s ? "Oui" : "Non", s) + (s ? `<span class="rg-h">${hrs(id, 1, s[1])}<i>à</i>${hrs(id, 2, s[2])}</span>` : "")); }).join("")
@@ -148,7 +153,8 @@ function rgClick(b) {
     const lot = parseFloat(String(v.lot).replace(",", ".")); if (!(lot > 0 && lot <= 100)) { toast("Écris ton lot, par exemple 0,01."); return; }
     if (Number.isNaN(v.risk) || v.risk > 20) { toast("Écris ton risque par trade, par exemple 1. Le maximum est 20 %."); return; }
     if (rgLock() && (v.tp !== RG.now.tp || v.max !== RG.now.max)) { toast("Tu as une position en cours : ton objectif ne change pas avant sa clôture."); return; }
-    DB.set("regles", rgClean({ ...v, lot })); rgApply(); CL = loadCL(); RG.open = false; tickClock(); render(); window.scrollTo(0, 0); toast("Tes règles sont enregistrées. L'application les suit."); return;
+    const o = rgClean({ ...v, lot }); if (rgHold()) { delete o.tp; delete o.max; } // gardé le temps de la position, pas enregistré
+    DB.set("regles", o); rgApply(); CL = loadCL(); RG.open = false; tickClock(); render(); window.scrollTo(0, 0); toast("Tes règles sont enregistrées. L'application les suit."); return;
   }
   if (k === "base") { RG.d = rgCopy(RG_BASE); toast("Règles de la 3.0 remises. Il reste à enregistrer."); return rgPaint(); }
   if (k === "lotm") v.risk = x === "fix" ? 0 : v.risk || 1;
@@ -156,7 +162,7 @@ function rgClick(b) {
   else if (k === "zone") { v.h4 = x !== "h1"; v.h1 = x !== "h4"; }
   else if (k === "poi") v.poi = x === "both" ? ["FVG", "OB"] : [x];
   else if (k === "confs" || k === "ltf") v[k] = x === "both" ? rgCopy(RG_BASE[k]) : [x];
-  else if (["tp", "max", "trades", "losses"].includes(k)) { v[k] = +x; if (v.max <= v.tp) v.max = v.tp + 0.5; if (v.losses > v.trades) v.losses = v.trades; }
+  else if (["tp", "max", "trades", "losses"].includes(k)) { v[k] = +x; if (v.max < v.tp) v.max = v.tp; if (v.losses > v.trades) v.losses = v.trades; }
   else if (k === "ses") { if (v.ses.length === 1 && v.ses[0][0] === x) { toast("Garde au moins une session."); return; } v.ses = v.ses.some((s) => s[0] === x) ? v.ses.filter((s) => s[0] !== x) : [...v.ses, [x, RG_SES[x][1], RG_SES[x][2]]]; }
   else if (k === "days" || k === "syn") v[k] = rgFlip(v[k], +x);
   else if (k === "mk") { const l = rgFlip(v.mk || MARKETS, x); if (!l.length) { toast("Garde au moins un marché."); return; } v.mk = l.length === MARKETS.length ? null : l; }

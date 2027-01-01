@@ -1,5 +1,5 @@
 /* Mon trade en cours : je note mon entrée et mon stop, l'application suit le prix en R et me rappelle mon plan.
-   BE à 1R, objectif 1,5R, maximum 2R. Elle ne touche jamais à mes ordres : c'est moi qui agis chez mon courtier.
+   BE à 1R, puis mon objectif et ma limite. Elle ne touche jamais à mes ordres : c'est moi qui agis chez mon courtier.
    « live » ne change que quand j'agis ; les paliers se relisent dans les bougies depuis l'entrée, même après une veille. */
 "use strict";
 
@@ -56,7 +56,7 @@ function tcEval(l, B, iv, seen = {}) {
   const last = B[B.length - 1];
   if (off.far) return { m, px: last.c, r: null, hi: null, off, t: last.t }; // prix douteux : aucune alerte
   let hi = -Infinity;
-  const mark = (r, t) => { hi = Math.max(hi, r); [["r1", PLAN.tp1], ["r15", PLAN.tp], ["r2", PLAN.max]].forEach(([k, v]) => { if (!m[k] && r >= v - 1e-9) m[k] = t; }); };
+  const mark = (r, t) => { hi = Math.max(hi, r); [...(beOn() ? [["r1", PLAN.tp1]] : []), ["r15", PLAN.tp], ...(maxOn() ? [["r2", PLAN.max]] : [])].forEach(([k, v]) => { if (!m[k] && r >= v - 1e-9) m[k] = t; }); };
   for (const b of B) {
     if (m.sl) break;
     if (b.t < from) continue;
@@ -92,7 +92,7 @@ async function tcTick() {
 }
 const TC_MSG = {
   r1: (l) => [`${l.marche} : 1R atteint`, tcBe(l) ? "Ton stop est déjà à l'entrée. Attends ton objectif." : `Passe ton stop à BE : ${fmtNum(l.en, tcDec(l.en))}.`],
-  r15: (l) => [`${l.marche} : objectif ${rT(PLAN.tp)} atteint`, `Prix de ton objectif : ${fmtNum(tcAt(l, PLAN.tp), tcDec(l.en))}. Prends ton gain, ou vise ${rT(PLAN.max)} au maximum.`],
+  r15: (l) => [`${l.marche} : objectif ${rT(PLAN.tp)} atteint`, `Prix de ton objectif : ${fmtNum(tcAt(l, PLAN.tp), tcDec(l.en))}. Prends ton gain${maxOn() ? `, ou vise ${rT(PLAN.max)} au maximum` : ""}.`],
   r2: (l) => [`${l.marche} : ${rT(PLAN.max)}, ton maximum`, "Ton plan s'arrête ici : prends ton gain."],
   sl: (l, m) => [`${l.marche} : ${Math.abs(m.slr) < 0.01 ? "retour à ton entrée (BE)" : "ton stop est touché"}`, "Vérifie chez ton courtier, puis note ton trade."],
 };
@@ -120,14 +120,14 @@ function tcState(l) {
   if (m.sl) return { k: "stop", t: Math.abs(m.slr) < 0.01 ? "Retour à ton entrée" : "Ton stop est touché", s: `Vers ${tcHm(m.sl)}. Vérifie chez ton courtier que le trade est bien fermé.`, go: "exit" };
   if (l.mute) return { k: "live", t: "Aligne le prix sur ton courtier", s: "Sans ça, je ne peux pas surveiller ton stop.", go: "align" };
   if (m.r2) return { k: "go", t: `${rT(PLAN.max)} : c'est ton maximum`, s: "Ton plan s'arrête ici. Prends ton gain.", go: "exit" };
-  if (m.r15) return { k: "go", t: `Objectif ${rT(PLAN.tp)} atteint`, s: `Prends ton gain, ou vise ${rT(PLAN.max)} (${p(tcAt(l, PLAN.max))}), jamais plus loin.`, go: "exit" };
+  if (m.r15) return { k: "go", t: `Objectif ${rT(PLAN.tp)} atteint`, s: maxOn() ? `Prends ton gain, ou vise ${rT(PLAN.max)} (${p(tcAt(l, PLAN.max))}), jamais plus loin.` : "Ton plan s'arrête ici. Prends ton gain.", go: "exit" };
   if (m.r1 && !be) return { k: "live", t: "Passe ton stop à BE maintenant", s: `1R a été touché vers ${tcHm(m.r1)}. Mets ton stop à ${p(l.en)} chez ton courtier.`, go: "be" };
   if (be) return { k: "go", t: "Ton stop est à l'entrée", s: `Laisse le prix aller à ton objectif : ${p(tcAt(l, PLAN.tp))}.` };
-  if (!tcAuto(l) && !TC.last) return { k: "wait", t: "Suis tes trois niveaux", s: `Ce marché n'a pas de prix en direct ici. Mets une alerte TradingView à 1R et à ${rT(PLAN.tp)}.` };
+  if (!tcAuto(l) && !TC.last) return { k: "wait", t: "Suis tes niveaux", s: `Ce marché n'a pas de prix en direct ici. Mets une alerte TradingView à ${beOn() ? "1R et à " : ""}${rT(PLAN.tp)}.` };
   if (e && e.off.far) return { k: "live", t: "Vérifie ton prix d'entrée", s: `Je lis ${p(e.px)}, loin de ton entrée. Aligne le prix sur ton courtier, ou efface ce suivi et recommence.`, go: "align" };
   if (!e || e.r == null) return { k: "wait", t: TC.err ? "Prix indisponible" : "Je cherche le prix", s: TC.err ? "La source ne répond pas. Je réessaie toutes les 10 secondes ; surveille ton trade chez ton courtier." : "Quelques secondes." };
   if (e.r < 0) return { k: "wait", t: "Laisse ton stop faire son travail", s: `Ton risque est déjà décidé. Rien à toucher avant 1R (${p(tcAt(l, 1))}).` };
-  return { k: "wait", t: "Rien à faire avant 1R", s: `À ${p(tcAt(l, 1))}, tu passeras ton stop à BE.` };
+  return { k: "wait", t: "Rien à faire avant 1R", s: `À ${p(tcAt(l, 1))}, tu ${beOn() ? "passeras ton stop à BE" : "prendras ton gain"}.` };
 }
 const tcMoney = (l, r) => { const lot = l.lot, c = contracts()[l.marche], u = mkOf(l.marche).u; return lot > 0 && c ? fmtUSD(r * Math.abs(l.en - l.sl) * c * lot) + (u ? " " + u : "") : ""; };
 const tcStale = (l) => tcAuto(l) && !l.out && TC.ev && TC.ev.t && (TC.err || Date.now() - TC.ev.t > (TC.iv + 9) * 60000);
@@ -146,11 +146,11 @@ function tcBar() {
 
 /* ═════════ écran du trade ═════════ */
 function tcTrack(l) {
-  const e = TC.ev, r = l.out ? l.out.r : e ? e.r : null, x = (v) => ((Math.max(-1.15, Math.min(2.15, v)) + 1.15) / 3.3) * 100, st = tcR(l, tcStop(l)), m = e ? e.m : {}, d = tcDec(l.en);
-  const tk = [[st, tcBe(l) ? "Stop à BE" : "Stop", "sl"], ...(tcBe(l) ? [] : [[0, "Entrée", ""]]), [1, "1R", m.r1 ? "ok" : ""], [PLAN.tp, "Objectif", m.r15 ? "ok" : "tp"], [PLAN.max, "Max", m.r2 ? "ok" : ""]];
+  const e = TC.ev, r = l.out ? l.out.r : e ? e.r : null, top = Math.max(PLAN.max, 2) + 0.15, x = (v) => ((Math.max(-1.15, Math.min(top, v)) + 1.15) / (top + 1.15)) * 100, st = tcR(l, tcStop(l)), m = e ? e.m : {}, d = tcDec(l.en);
+  const tk = [[st, tcBe(l) ? "Stop à BE" : "Stop", "sl"], ...(tcBe(l) ? [] : [[0, "Entrée", ""]]), ...(beOn() ? [[1, "1R", m.r1 ? "ok" : ""]] : []), [PLAN.tp, "Objectif", m.r15 ? "ok" : "tp"], ...(maxOn() ? [[PLAN.max, "Max", m.r2 ? "ok" : ""]] : [])];
   return `<div class="tct" role="img" aria-label="${r == null ? "Prix en attente" : "Tu es à " + tcRtxt(r)}">
     <div class="tct-b">${r == null ? "" : `<u class="${r >= 0 ? "g" : "l"}" style="left:${Math.min(x(0), x(r))}%;width:${Math.abs(x(r) - x(0))}%"></u>`}${tk.map(([v, , c]) => `<i class="${c}" style="left:${x(v)}%"></i>`).join("")}${r == null ? "" : `<b style="left:${x(r)}%"></b>`}</div></div>
-    <dl class="tcl">${[["Stop", tcStop(l), tcBe(l) ? "à BE" : tcRtxt(st), "sl"], ["Entrée", l.en, "0R", ""], ["1R, stop à BE", tcAt(l, 1), m.r1 ? "touché" : tcMoney(l, 1) || "+1R", m.r1 ? "ok" : ""], [`Objectif ${rT(PLAN.tp)}`, tcAt(l, PLAN.tp), m.r15 ? "touché" : tcMoney(l, PLAN.tp) || `+${rT(PLAN.tp)}`, m.r15 ? "ok" : ""], [`Maximum ${rT(PLAN.max)}`, tcAt(l, PLAN.max), m.r2 ? "touché" : tcMoney(l, PLAN.max) || `+${rT(PLAN.max)}`, m.r2 ? "ok" : ""]].map(([a, p, s, c]) => `<div class="${c}"><dt>${a}</dt><dd>${fmtNum(p, d)}</dd><small>${s}</small></div>`).join("")}</dl>`;
+    <dl class="tcl">${[["Stop", tcStop(l), tcBe(l) ? "à BE" : tcRtxt(st), "sl"], ["Entrée", l.en, "0R", ""], ...(beOn() ? [["1R, stop à BE", tcAt(l, 1), m.r1 ? "touché" : tcMoney(l, 1) || "+1R", m.r1 ? "ok" : ""]] : []), [`Objectif ${rT(PLAN.tp)}`, tcAt(l, PLAN.tp), m.r15 ? "touché" : tcMoney(l, PLAN.tp) || `+${rT(PLAN.tp)}`, m.r15 ? "ok" : ""], ...(maxOn() ? [[`Maximum ${rT(PLAN.max)}`, tcAt(l, PLAN.max), m.r2 ? "touché" : tcMoney(l, PLAN.max) || `+${rT(PLAN.max)}`, m.r2 ? "ok" : ""]] : [])].map(([a, p, s, c]) => `<div class="${c}"><dt>${a}</dt><dd>${fmtNum(p, d)}</dd><small>${s}</small></div>`).join("")}</dl>`;
 }
 function tcLiveHtml(l) {
   const s = tcState(l), e = TC.ev, r = l.out ? l.out.r : e ? e.r : null, d = tcDec(l.en), mo = r == null ? "" : tcMoney(l, r);
@@ -169,7 +169,7 @@ function tcPanelHtml(l) {
   if (l.out) return `<div class="actions"><button class="btn ghost" data-tc="reopen">Je me suis trompé, il est encore ouvert</button><button class="btn ghost danger" data-tc="drop">Effacer ce suivi</button></div>`;
   if (TC.panel === "early") return `<section class="card"><h2>Avant de sortir</h2><p>Ton plan a deux sorties : ton stop, ou ton objectif à ${rT(PLAN.tp)}. ${r != null ? `Tu es à <b>${tcRtxt(r)}</b>. ` : ""}Est-ce que ton graphique a changé, ou est-ce la peur de perdre ?</p>
       <div class="actions">${keep}Je garde mon plan</button><button type="button" class="btn ghost" data-tc="exit">Je sors quand même</button></div></section>`;
-  if (TC.panel === "exit") return `<section class="card"><h2>Comment es-tu sorti ?</h2><div class="et-q tcq">${[["sl", tcBe(l) ? "À BE" : "Au stop"], ["tp", `À ${rT(PLAN.tp)}`], ["max", `À ${rT(PLAN.max)}`], ...(TC.ev && TC.ev.r != null && !m.sl ? [["now", "Au prix actuel"]] : [])].map(([k, t]) => `<button type="button" class="btn" data-tcx="${k}">${t}</button>`).join("")}</div>
+  if (TC.panel === "exit") return `<section class="card"><h2>Comment es-tu sorti ?</h2><div class="et-q tcq">${[["sl", tcBe(l) ? "À BE" : "Au stop"], ["tp", `À ${rT(PLAN.tp)}`], ...(maxOn() ? [["max", `À ${rT(PLAN.max)}`]] : []), ...(TC.ev && TC.ev.r != null && !m.sl ? [["now", "Au prix actuel"]] : [])].map(([k, t]) => `<button type="button" class="btn" data-tcx="${k}">${t}</button>`).join("")}</div>
       <form data-tcf="out" class="tcf">${inp("p", "Ou mon prix de sortie")}<button class="btn" type="submit">Valider ce prix</button></form>
       <div class="actions">${m.sl ? `<button type="button" class="btn ghost" data-tc="still">Mon trade est encore ouvert</button>` : `<button type="button" class="btn ghost" data-tc="keep">Annuler</button>`}</div></section>`;
   if (TC.panel === "stop") return `<section class="card"><h2>Avant de toucher à ton stop</h2><p>Il est derrière le dernier swing. Ton plan ne le bouge qu'une fois : à BE, quand le prix touche 1R (${fmtNum(tcAt(l, 1), d)}). L'éloigner, c'est perdre plus que ce que tu as décidé au calme.</p>
@@ -221,7 +221,7 @@ const tcRead = (f) => { const g = (k) => (new FormData(f).get(k) || "").trim(); 
 const tcBad = (v) => (!v.sens ? "Choisis achat ou vente." : !(v.en > 0) ? "Écris ton prix d'entrée." : !(v.sl > 0) ? "Écris ton stop." : (v.en - v.sl) * tcDir(v) <= 0 ? `Pour ${v.sens === "Achat" ? "un achat, le stop doit être sous" : "une vente, le stop doit être au-dessus de"} l'entrée.` : "");
 function tcPreview(f) {
   const v = tcRead(f), p = f.querySelector("#tcPrev"), n = (r) => `<b>${fmtNum(tcAt(v, r), tcDec(v.en))}</b>`;
-  p.innerHTML = tcBad(v) ? "" : `Stop à BE quand le prix touche ${n(1)}. Objectif ${rT(PLAN.tp)} à ${n(PLAN.tp)}, maximum ${rT(PLAN.max)} à ${n(PLAN.max)}.${tcMoney(v, -1) ? ` Tu risques <b>${tcMoney(v, 1)}</b>.` : ""}${!PLAN.risk && v.lot > PLAN.lot && !mkOf(v.marche).synth ? ` Ton plan dit lot ${lotT()} pour le moment.` : ""}`;
+  p.innerHTML = tcBad(v) ? "" : `${beOn() ? `Stop à BE quand le prix touche ${n(1)}. ` : ""}Objectif ${rT(PLAN.tp)} à ${n(PLAN.tp)}${maxOn() ? `, maximum ${rT(PLAN.max)} à ${n(PLAN.max)}` : ""}.${tcMoney(v, -1) ? ` Tu risques <b>${tcMoney(v, 1)}</b>.` : ""}${!PLAN.risk && v.lot > PLAN.lot && !mkOf(v.marche).synth ? ` Ton plan dit lot ${lotT()} pour le moment.` : ""}`;
 }
 async function tcLock(on) { // sur téléphone : l'écran ne s'éteint pas tant que cette page est ouverte
   try { if (on && !TC.lock && "wakeLock" in navigator && !document.hidden) { TC.lock = await navigator.wakeLock.request("screen"); TC.lock.addEventListener("release", () => { TC.lock = null; }); if (!TC.open) TC.lock.release(); } else if (!on && TC.lock) TC.lock.release(); } catch (e) { TC.lock = null; }
@@ -249,7 +249,7 @@ async function tcStart(f) {
     if (prOpen(v.marche).length && !confirm(`Tu as déjà dit que tu as pris une position sur ${v.marche} : elle ira toute seule dans ton journal. Suivre un deuxième trade à part ?`)) return;
     const p = jFromPrep(v.marche, date), id = uid();
     Object.assign(TC, { panel: "", pre: {}, last: 0, ev: null, key: "" });
-    DB.set("live", { id, ...v, date, t0, stops: [{ t: t0, p: v.sl }], forced, manque: [], zoneTf: p.zoneTf || "", conf: CONFS.includes(CL.modele) ? CL.modele : p.conf || "", _t: Date.now() });
+    DB.set("live", { id, ...v, tp: PLAN.tp, date, t0, stops: [{ t: t0, p: v.sl }], forced, manque: [], zoneTf: p.zoneTf || "", conf: CONFS.includes(CL.modele) ? CL.modele : p.conf || "", _t: Date.now() });
     tcDraw(); document.getElementById("tcOv").scrollTop = 0; tcBehind(); if (SES.open) renderSession(); tcTick();
   } finally { btn.disabled = false; }
 }

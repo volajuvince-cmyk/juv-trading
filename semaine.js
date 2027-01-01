@@ -68,7 +68,7 @@ function weekScenarios(wk, m) {
   const want = d === 1 ? "BSL" : "SSL", lq = ["H1", "H4", "D"].filter((k) => w[k] && w[k].liqT === want && w[k].liq).map((k) => `${want} ${k === "D" ? "Daily" : k} ${w[k].liq}`);
   return {
     sens,
-    a: `${bNum((w.D || {}).biais) ? `Mon Daily est ${d === 1 ? "haussier" : "baissier"}. ` : ""}Si le prix arrive dans ma ${zTxt(z)} ${zk} (${z.pos.toLowerCase()}), prend une liquidité en ${ltfT()}, puis qu'une bougie clôture au-delà de la FVG contraire (ou du breaker), je cherche des ${sens}. BE à 1R, objectif ${rT(PLAN.tp)}${lq.length ? `, dans la direction de la ${lq[0]}` : ""}.`,
+    a: `${bNum((w.D || {}).biais) ? `Mon Daily est ${d === 1 ? "haussier" : "baissier"}. ` : ""}Si le prix arrive dans ma ${zTxt(z)} ${zk} (${z.pos.toLowerCase()}), prend une liquidité en ${ltfT()}, puis qu'une bougie clôture au-delà de la FVG contraire (ou du breaker), je cherche des ${sens}. ${beOn() ? "BE à 1R, objectif" : "Objectif"} ${rT(PLAN.tp)}${lq.length ? `, dans la direction de la ${lq[0]}` : ""}.`,
     inval: edge ? `Clôture ${zk} ${side} ${edge}` : "",
     obj: lq.length ? lq.join(", puis ") : "",
     b: `Si une bougie ${zk} clôture ${side} ${edge || "cette FVG"}, elle ne me donne plus ma tendance : mon scénario A est annulé. Je cherche une nouvelle FVG en H4, sinon en H1, toujours dans le sens de mon Daily et avec le même filtre Fibonacci.`,

@@ -1,5 +1,5 @@
 /* Prévision de la semaine, dessinée sur le même graphique que l'Analyse (mêmes unités, mêmes bougies, même lecture) :
-   l'outil Long ou Short (stop, TP1 à 1R puis BE, objectif 1,5R), le chemin du scénario A et celui du scénario B.
+   l'outil Long ou Short (stop, TP1 à 1R puis BE, objectif), le chemin du scénario A et celui du scénario B.
    Les chemins avancent en heures de marché : la même prévision finit à la même heure en H4, H1, M30 et M15. */
 "use strict";
 
@@ -79,7 +79,7 @@ function trAdd(S, x, tf, B, small) {
         [[P.tp2, TR_COL.up, []], [P.tp1, TR_COL.up, [4, 3]], [P.en, "#fff", []], [P.sl, TR_COL.dn, []]].forEach(([p, c, d]) => { g.setLineDash(d); g.strokeStyle = c; g.lineWidth = 1.3; g.beginPath(); g.moveTo(a, Y(p)); g.lineTo(b, Y(p)); g.stroke(); });
         g.setLineDash([]);
         const tall = Math.abs(Y(P.sl) - Y(P.tp2)) > 66;
-        [[P.en, P.d === 1 ? "Achat" : "Vente", "#fff"], [P.tp2, `Objectif ${rT(PLAN.tp)}`, TR_COL.up], [P.tp1, "1R · BE", TR_COL.up], [P.sl, "Stop", TR_COL.dn]].slice(0, tall ? 4 : 1).forEach(([p, s, c]) => tag(s, a - g.measureText(s).width - 14, Y(p), c));
+        [[P.en, P.d === 1 ? "Achat" : "Vente", "#fff"], [P.tp2, `Objectif ${rT(PLAN.tp)}`, TR_COL.up], ...(beOn() ? [[P.tp1, "1R · BE", TR_COL.up]] : []), [P.sl, "Stop", TR_COL.dn]].slice(0, tall ? 4 : 1).forEach(([p, s, c]) => tag(s, a - g.measureText(s).width - 14, Y(p), c));
       }
     }
     Q.paths.forEach((p) => {
@@ -125,11 +125,11 @@ const TR_ST = {
 function trHtml(m, w) {
   const x = trData(m); if (!x) return "";
   const t = trText(x), df = trDiff(x, w), { P } = x, f = (v) => trFmt(m, v);
-  const pos = P ? `<div class="tr-pg">${[["Entrée" + (P.real ? "" : " prévue"), f(P.en), ""], ["Stop", f(P.sl), "sl"], ["1R · je passe à BE", f(P.tp1), "tp"], [`Objectif ${rT(PLAN.tp)}`, f(P.tp2), "tp"]].map(([a, b, k]) => `<div class="${k}"><span>${a}</span><b>${b}</b></div>`).join("")}</div>
+  const pos = P ? `<div class="tr-pg">${[["Entrée" + (P.real ? "" : " prévue"), f(P.en), ""], ["Stop", f(P.sl), "sl"], ...(beOn() ? [["1R · je passe à BE", f(P.tp1), "tp"]] : []), [`Objectif ${rT(PLAN.tp)}`, f(P.tp2), "tp"]].map(([a, b, k]) => `<div class="${k}"><span>${a}</span><b>${b}</b></div>`).join("")}</div>
       <p class="note">${P.real ? `Cassure ${P.conf} confirmée ${anHr(P.t)}. ${TR_ST[P.st]}${P.plan ? "" : " <b>Hors de ton plan</b> : cette entrée ne compte pas."}` : P.n === 4 && x.r.late ? "Cette séquence est déjà passée : je n'y entre plus. Ces niveaux sont ceux de la prochaine, si elle se confirme." : P.n === 4 ? "La séquence est faite, mais le prix a dépassé le stop : scénario annulé." : `Rien n'est confirmé (${P.n}/4) : ces niveaux changeront à la clôture de cassure, avec le stop derrière le dernier swing.`}${P.near ? ` <span class="k-warn">La ${esc(P.near.n)} ${f(P.near.p)} est avant ton objectif : le prix peut s'y retourner.</span>` : ""}</p>` : "";
   return `<section class="card tr-c t-${t.d === 1 ? "up" : t.d ? "dn" : "no"}"><div class="sec-head"><div><small>Ma prévision · ${esc(m)}</small><h2>${t.t}</h2></div>${P ? `<button type="button" class="btn ghost" id="trRisk">Calculer mon risque</button>` : ""}</div>
     <div class="tr-ab"><div><b class="tr-a">A</b><p>${esc(t.a)}${t.h ? `<small>Au rythme habituel du marché : environ ${trDur(t.h)}.</small>` : ""}</p></div><div><b class="tr-b">B</b><p>${esc(t.b)}</p></div></div>
     ${pos}
     ${df.length ? `<div class="rule">${svg("warn", "ic")}<div><b>Pas d'accord avec toi.</b> ${esc(df.join(" · "))}. C'est toi qui décides.<div class="actions" style="margin-top:8px"><button type="button" class="btn ghost" id="trUse">Remplacer mes cases par cette lecture</button></div></div></div>` : ""}
-    <details data-det="trk" ${AN.open.trk ? "open" : ""}><summary>Puis-je me fier à cette prévision ?</summary><p class="note">C'est une carte, pas une certitude. Les durées viennent du rythme moyen des 300 dernières heures : le prix peut aller plus vite, plus lentement, ou ailleurs. ${rgBase() ? TR_TEST : "Tes règles n'ont pas été testées sur le passé : je n'ai pas de chiffres pour elles."}</p></details></section>`;
+    <details data-det="trk" ${AN.open.trk ? "open" : ""}><summary>Puis-je me fier à cette prévision ?</summary><p class="note">C'est une carte, pas une certitude. Les durées viennent du rythme moyen des 300 dernières heures : le prix peut aller plus vite, plus lentement, ou ailleurs. ${rgTest() ? TR_TEST : "Tes règles, avec cet objectif, n'ont pas été testées sur le passé : je n'ai pas de chiffres pour elles."}</p></details></section>`;
 }

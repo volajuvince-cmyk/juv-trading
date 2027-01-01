@@ -38,7 +38,7 @@ function followPos(P, B) {
 }
 
 /* plan de position du scénario A, avant confirmation : entrée au milieu de la zone, stop derrière elle,
-   BE à 1R, objectif à 1,5R (tp2). L'entrée réelle attend la cassure en clôture. */
+   BE à 1R, puis mon objectif (tp2). L'entrée réelle attend la cassure en clôture. */
 function planOf(F, R, px) {
   if (!F.d || !F.z) return null;
   const { top, bot } = F.z.f, d = F.d, pad = 0.15 * R.H4.atr, sl = d === 1 ? bot - pad : top + pad, mid = (top + bot) / 2;

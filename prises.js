@@ -1,4 +1,4 @@
-/* « J'ai pris la position » : je le dis une fois dans l'Analyse, l'application suit les prix avec mon plan (BE à 1R, sortie à 1,5R)
+/* « J'ai pris la position » : je le dis une fois dans l'Analyse, l'application suit les prix avec mon plan (BE à 1R, sortie à l'objectif)
    et note le trade toute seule dans le Journal à la clôture, même si elle était fermée entre-temps. Démo ou réel se choisit après.
    Une position = une seule fiche, sur tous mes appareils : son numéro vient du marché et de l'heure de confirmation. */
 "use strict";
@@ -28,7 +28,7 @@ function prAnswer(m, P) {
 }
 function prAnswerSet(m, yes) {
   const r = AN.res[m], P = prPos(r); if (!P || prAnswer(m, P)) return;
-  const lot = PLAN.risk && rkAuto(m, P.en, P.sl) || tcNum(RK.lot || lotT()), p = { id: prId(m, P.t), m, d: P.d, en: P.en, sl: P.sl, t: P.t, t0: P.t, lot: lot > 0 ? lot : PLAN.lot, dec: r.dec, zoneTf: r.zTf || "", ob: !!(r.zone && r.zone.ob), conf: CONFS.includes(P.conf) ? P.conf : "", ltf: P.tf || "", against: !!r.against, cont: !!P.cont, st: yes ? "open" : "no" };
+  const lot = PLAN.risk && rkAuto(m, P.en, P.sl) || tcNum(RK.lot || lotT()), p = { id: prId(m, P.t), m, d: P.d, en: P.en, sl: P.sl, t: P.t, t0: P.t, lot: lot > 0 ? lot : PLAN.lot, dec: r.dec, tp: PLAN.tp, zoneTf: r.zTf || "", ob: !!(r.zone && r.zone.ob), conf: CONFS.includes(P.conf) ? P.conf : "", ltf: P.tf || "", against: !!r.against, cont: !!P.cont, st: yes ? "open" : "no" };
   prPut(p); PR.panel = null; anPaint();
   if (!yes) { toast("Noté : pas prise. Rien ne va dans ton journal."); return; }
   if (!["sl", "be", "tp2"].includes(P.st)) toast("C'est noté. À la clôture, ce trade ira tout seul dans ton journal.", 5000);
@@ -72,6 +72,8 @@ async function prTick() {
       if (e.k) prClose(q, e); else if (e.r1) prAlert1(q, e);
     }
   } finally { PR.busy = false; }
+  if (PR.hold && !rgHold()) { rgApply(); prShow(); } // la dernière position d'avant est sortie : mes règles reprennent
+  PR.hold = rgHold();
   prPaint();
   if (PR.again) { PR.again = false; prTick(); }
 }
@@ -126,7 +128,7 @@ function prOpenHtml(p) {
   const st = er === "gap" ? ["Je n'ai pas toutes les bougies", "Il en manque depuis ton entrée, alors je ne conclus rien. Dis-moi comment tu es sorti."]
     : er === "net" && !e ? ["Prix indisponible", "Je réessaie toutes les 20 secondes."]
       : e && e.r1 ? ["1R est fait, ton stop va à BE", `Mets-le à ${f(p.en)} chez ton courtier. Objectif ${rT(PLAN.tp)} à ${f(prAt(p, PLAN.tp))}.`]
-        : ["Position prise, je la suis", `Stop ${f(p.sl)}, BE quand le prix touche ${f(prAt(p, 1))}, objectif ${f(prAt(p, PLAN.tp))}.`];
+        : ["Position prise, je la suis", `Stop ${f(p.sl)}, ${beOn() ? `BE quand le prix touche ${f(prAt(p, 1))}, ` : ""}objectif ${f(prAt(p, PLAN.tp))}.`];
   const pan = k === "out" ? `<form class="tcf pr-f" data-prf="out" data-id="${esc(p.id)}">${inp("p", "Mon prix de sortie", e && e.px != null ? e.px.toFixed(p.dec) : "")}<button class="btn red" type="submit">Noter dans mon journal</button>${prBtn("shut", p.id, "Annuler")}</form>`
     : k === "fix" ? `<form class="tcf pr-f" data-prf="fix" data-id="${esc(p.id)}">${inp("en", "Mon entrée", p.en.toFixed(p.dec))}${inp("sl", "Mon stop", p.sl.toFixed(p.dec))}${inp("lot", "Lot", String(p.lot).replace(".", ","))}${inp("h", "Heure d'entrée", tcHm(p.t0), 'type="time"')}<button class="btn red" type="submit">Enregistrer</button>${prBtn("shut", p.id, "Annuler")}</form>`
       : `<div class="actions">${prBtn("fix", p.id, "Corriger mon entrée")}${prBtn("out", p.id, "Je suis sorti avant")}${prBtn("undo", p.id, "Finalement, pas prise")}</div>`;

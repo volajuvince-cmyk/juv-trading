@@ -145,7 +145,7 @@ const CHECK = [
   {
     id: "r", titre: "Risque et sortie · déjà décidés", items: [
       { id: "r1", t: "Lot 0,01 vérifié · 2 trades maximum dans la journée, toutes sessions comprises" },
-      { id: "r2", t: "Stop loss derrière le dernier swing · objectif 1,5R", s: "À 1R (TP1), je passe à BE et je laisse le reste aller à l'objectif. Jamais plus loin que 2R." },
+      { id: "r2", t: "Stop loss derrière le dernier swing · objectif 3R", s: "À 1R (TP1), je passe à BE et je laisse le prix aller à l'objectif." },
       { id: "r3", t: "Trade noté au journal avec capture et résultat en R" },
     ],
   },
@@ -170,7 +170,7 @@ function verdict() {
   const n = nChecked();
   if (CL.modele === "none") return { k: "stop", t: "Pas de confirmation, pas de trade", s: `${RULE.confs.length === 2 ? "Aucune FVG contraire ni breaker n'a" : RULE.confs[0] === "IFVG" ? "Aucune FVG contraire n'a" : "Aucun breaker n'a"} cassé en clôture. J'attends : le prix peut encore aller prendre de la liquidité.` };
   if (CL.blocked) return { k: "stop", t: "Pas de trade, on attend le prochain scénario", s: "Une case ne peut pas être cochée honnêtement. Si un seul élément manque, je me méfie du trade." };
-  if (n === TOTAL && CL.modele) return { k: "go", t: "Checklist complète : ta séquence est respectée", s: `Toutes les cases sont cochées honnêtement. La décision reste la tienne : ${lotP()}, stop derrière le dernier swing, BE à 1R, objectif ${rT(PLAN.tp)}.` };
+  if (n === TOTAL && CL.modele) return { k: "go", t: "Checklist complète : ta séquence est respectée", s: `Toutes les cases sont cochées honnêtement. La décision reste la tienne : ${lotP()}, stop derrière le dernier swing, ${beT()}objectif ${rT(PLAN.tp)}.` };
   const reste = TOTAL - n + (CL.modele ? 0 : 1);
   return { k: "wait", t: "Pas encore : pas de trade tant qu'une case manque", s: `Il reste ${reste} élément${reste > 1 ? "s" : ""} à valider${CL.modele ? "" : `, dont ta confirmation (${RULE.confs.length === 2 ? "IFVG ou breaker" : RULE.confs[0]})`}.` };
 }
