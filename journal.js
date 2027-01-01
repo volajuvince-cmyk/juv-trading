@@ -10,7 +10,7 @@ const isOld = (t) => t.strat !== "3.0";
 const EMOS = ["Calme", "Confiant", "Impatient", "Stressé", "Frustré", "Fatigué"];
 const getTrades = () => DB.get("trades", []);
 const setTrades = (t) => DB.set("trades", t);
-const J = { view: "list", editId: null, pending: {}, week: mondayOf(isoToday()), month: isoToday().slice(0, 7), filter: "tous", res: "tous", scope: "month", day: null, more: 40, forced: null, draft: null, back: "list", libSetup: "tous" };
+const J = { view: "list", editId: null, pending: {}, week: mondayOf(isoToday()), month: isoToday().slice(0, 7), pick: false, filter: "tous", res: "tous", scope: "month", day: null, more: 40, forced: null, draft: null, back: "list", libSetup: "tous" };
 
 /* ── deux comptes, deux séries de données : Réel et Démo. Le compte affiché est gardé sur cet appareil ── */
 const COMPTES = ["Réel", "Démo"];
@@ -117,9 +117,18 @@ function monthCal(all) {
 }
 const monthNav = (print) => `<div class="jn"><button type="button" class="btn ghost" data-month="-1" aria-label="Mois précédent">←</button><h2>${monthFr(J.month)}</h2><button type="button" class="btn ghost" data-month="1" aria-label="Mois suivant">→</button>${print ? '<button type="button" class="btn ghost noprint" data-act="print">Imprimer / PDF</button>' : ""}</div>`;
 
+/* le mois ouvert : celui que j'ai choisi, sinon le mois en cours. Tant qu'il est vide, mon dernier mois noté : un nouveau mois ne fait pas croire que tout a disparu */
+function jMonth() {
+  if (J.pick) return;
+  const now = isoToday().slice(0, 7), L = accTrades().map((t) => t.date.slice(0, 7)).filter((m) => m <= now).sort(), mo = L.length ? L[L.length - 1] : now;
+  if (mo !== J.month) { J.month = mo; J.day = null; }
+}
+const jNew = () => { const now = isoToday().slice(0, 7); return !J.pick && J.month < now ? `<p class="note jn-n">Pas encore de trade en ${monthFr(now)}. Voici ${monthFr(J.month)}, ton dernier mois noté.</p>` : ""; };
+
 const SUBS = [["list", "Mes trades"], ["week", "Revue de la semaine"], ["month", "Revue du mois"], ["lib", "Mes modèles"]];
 const J_RES = [["tous", "Tous", () => true], ["g", "Gagnants", (t) => t.r > 0], ["l", "Perdants", (t) => t.r < 0], ["hp", "Hors plan", (t) => !t.respect]];
 function pageJournal() {
+  jMonth();
   if (J.view === "edit") return pageEdit();
   if (J.view === "show") { const t = getTrades().find((x) => x.id === J.editId); if (t) return pageTrade(t); J.view = "list"; }
   const head = pageHead("Journal", "Mon journal", "Chaque trade, noté honnêtement.", `<button class="btn red" data-act="new">Nouveau trade</button>`) + accBar();
@@ -134,7 +143,7 @@ function pageJournal() {
   const L = base.filter((t) => (!J.day || J.scope === "all" || t.date === J.day) && (J.filter === "tous" || t.marche === J.filter)).filter(J_RES.find((r) => r[0] === J.res)[2]), show = L.slice(0, J.more), last = all[0];
   const chip = (attr, k, l, on) => `<button type="button" data-${attr}="${esc(k)}" class="${on ? "on" : ""}" aria-pressed="${on}">${esc(l)}</button>`;
   return head + seg + prJournal() + `
-  <section class="card jm"><div>${monthNav()}${monthCal(all)}</div>
+  <section class="card jm"><div>${monthNav()}${jNew()}${monthCal(all)}</div>
     <div class="jm-s"><small>Résultat du mois</small><strong class="${s.n ? jCol(s.totR) : ""}">${s.totR ? fmtR(s.totR) : "0R"}</strong>
       <p class="jm-n">${jPl(s.n)}</p>${jmLine(inM)}<div class="jm-k">${viPct(s.n ? s.wr : null, "gagnants")}${viPct(s.n ? s.disc : null, "plan respecté", "w")}</div><dl>${s.hasUSD && accView() !== "Tous" ? `<div><dt>Montant</dt><dd>${fmtUSD(s.totUSD)}</dd></div>` : ""}</dl>
       <div class="jm-t ${dr.k}"><b>Aujourd'hui <span class="jm-d" role="img" aria-label="${dr.n} sur ${PLAN.trades}">${Array.from({ length: Math.max(PLAN.trades, dr.n) }, (_, i) => `<i class="${i < dr.n ? "on" : ""}"></i>`).join("")}</span></b><p>${dr.msg.replace(/^Compte (réel|démo) · /, "")} <span class="note">Compte ${dr.acc.toLowerCase()}.</span></p></div></div></section>
@@ -374,7 +383,7 @@ BINDS.journal = (view) => {
   const act = (a) => view.querySelector(`[data-act="${a}"]`);
   act("back") && act("back").addEventListener("click", () => { J.view = J.back || "list"; J.editId = null; render(); window.scrollTo(0, J.y || 0); });
   act("more") && act("more").addEventListener("click", () => { J.more += 40; stay(); });
-  act("last") && act("last").addEventListener("click", () => { const l = accTrades().sort(jSort)[0]; J.month = l.date.slice(0, 7); J.day = null; J.scope = "month"; J.res = J.filter = "tous"; stay(); });
+  act("last") && act("last").addEventListener("click", () => { const l = accTrades().sort(jSort)[0]; J.month = l.date.slice(0, 7); J.pick = true; J.day = null; J.scope = "month"; J.res = J.filter = "tous"; stay(); });
   act("new") && act("new").addEventListener("click", openNewTrade);
   act("csv") && act("csv").addEventListener("click", () => { download(`juv-journal-${isoToday()}.csv`, toCSV(), "text/csv"); });
   act("json") && act("json").addEventListener("click", exportAll);
@@ -383,7 +392,7 @@ BINDS.journal = (view) => {
   view.querySelectorAll("[data-week]").forEach((b) => b.addEventListener("click", () => { J.week = addDays(J.week, +b.dataset.week); render(); }));
   view.querySelectorAll("[data-month]").forEach((b) => b.addEventListener("click", () => {
     const [y, m] = J.month.split("-").map(Number), d = new Date(Date.UTC(y, m - 1 + +b.dataset.month, 1));
-    J.month = d.toISOString().slice(0, 7); J.day = null; J.scope = "month"; stay();
+    J.month = d.toISOString().slice(0, 7); J.pick = true; J.day = null; J.scope = "month"; stay();
   }));
   saveInfo(view.querySelector("#saveInfo"));
 
@@ -501,7 +510,7 @@ BINDS.journal = (view) => {
       if (accView() !== "Tous" && accView() !== rec.compte) DB.set("compte", rec.compte); // le trade doit être visible dans la liste
       if (!t) { linkFiche(rec.id); resetCL(); const l = tcGet(); if (l && J.live === l.id) tcClear(); J.live = null; }
       toast(t ? "Trade mis à jour." : "Trade ajouté au journal. Checklist remise à zéro pour le prochain.");
-      J.month = rec.date.slice(0, 7); J.day = null; J.view = "show"; J.editId = rec.id; if (!t) J.back = "list"; J.pending = {}; J.forced = null; J.draft = null; render(); window.scrollTo(0, 0);
+      J.month = rec.date.slice(0, 7); J.pick = true; J.day = null; J.view = "show"; J.editId = rec.id; if (!t) J.back = "list"; J.pending = {}; J.forced = null; J.draft = null; render(); window.scrollTo(0, 0);
     } else sub.disabled = false;
   });
 };

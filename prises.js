@@ -28,7 +28,7 @@ function prAnswer(m, P) {
 }
 function prAnswerSet(m, yes) {
   const r = AN.res[m], P = prPos(r); if (!P || prAnswer(m, P)) return;
-  const lot = PLAN.risk && rkAuto(m, P.en, P.sl) || tcNum(RK.lot || lotT()), p = { id: prId(m, P.t), m, d: P.d, en: P.en, sl: P.sl, t: P.t, t0: P.t, lot: lot > 0 ? lot : PLAN.lot, dec: r.dec, tp: PLAN.tp, zoneTf: r.zTf || "", ob: !!(r.zone && r.zone.ob), conf: CONFS.includes(P.conf) ? P.conf : "", ltf: P.tf || "", against: !!r.against, cont: !!P.cont, st: yes ? "open" : "no" };
+  const lot = PLAN.risk && rkAuto(m, P.en, P.sl) || tcNum(RK.lot || lotT()), p = { id: prId(m, P.t), m, d: P.d, en: P.en, sl: P.sl, t: P.t, t0: P.t, lot: lot > 0 ? lot : PLAN.lot, dec: r.dec, tp: PLAN.tp, max: PLAN.max, zoneTf: r.zTf || "", ob: !!(r.zone && r.zone.ob), conf: CONFS.includes(P.conf) ? P.conf : "", ltf: P.tf || "", against: !!r.against, cont: !!P.cont, st: yes ? "open" : "no" };
   prPut(p); PR.panel = null; anPaint();
   if (!yes) { toast("Noté : pas prise. Rien ne va dans ton journal."); return; }
   if (!["sl", "be", "tp2"].includes(P.st)) toast("C'est noté. À la clôture, ce trade ira tout seul dans ton journal.", 5000);
@@ -72,8 +72,6 @@ async function prTick() {
       if (e.k) prClose(q, e); else if (e.r1) prAlert1(q, e);
     }
   } finally { PR.busy = false; }
-  if (PR.hold && !rgHold()) { rgApply(); prShow(); } // la dernière position d'avant est sortie : mes règles reprennent
-  PR.hold = rgHold();
   prPaint();
   if (PR.again) { PR.again = false; prTick(); }
 }
@@ -183,7 +181,7 @@ document.addEventListener("submit", (ev) => {
     if (!(x > 0)) { toast("Écris ton prix de sortie."); return; }
     if (Math.abs(r) > 20) { toast("Ce prix est trop loin de ton entrée. Vérifie-le."); return; }
     const be = e.r1 && Math.abs(r) < 0.05;
-    done(); prClose(p, { k: "man", r, at: Date.now(), miss: !be && r > -0.95 && r < PLAN.tp - 0.1 ? ["Sortie avant l'objectif"] : [] }); return;
+    done(); prClose(p, { k: "man", r, at: Date.now(), miss: !be && r > -0.95 && r < rrOf(p).tp - 0.1 ? ["Sortie avant l'objectif"] : [] }); return;
   }
   const v = { sens: p.d === 1 ? "Achat" : "Vente", en: tcNum(f.en.value), sl: tcNum(f.sl.value) }, lot = tcNum(f.lot.value), bad = tcBad(v);
   let t0 = p.t0;

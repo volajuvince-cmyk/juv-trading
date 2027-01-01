@@ -249,7 +249,7 @@ async function tcStart(f) {
     if (prOpen(v.marche).length && !confirm(`Tu as déjà dit que tu as pris une position sur ${v.marche} : elle ira toute seule dans ton journal. Suivre un deuxième trade à part ?`)) return;
     const p = jFromPrep(v.marche, date), id = uid();
     Object.assign(TC, { panel: "", pre: {}, last: 0, ev: null, key: "" });
-    DB.set("live", { id, ...v, tp: PLAN.tp, date, t0, stops: [{ t: t0, p: v.sl }], forced, manque: [], zoneTf: p.zoneTf || "", conf: CONFS.includes(CL.modele) ? CL.modele : p.conf || "", _t: Date.now() });
+    DB.set("live", { id, ...v, tp: PLAN.tp, max: PLAN.max, date, t0, stops: [{ t: t0, p: v.sl }], forced, manque: [], zoneTf: p.zoneTf || "", conf: CONFS.includes(CL.modele) ? CL.modele : p.conf || "", _t: Date.now() });
     tcDraw(); document.getElementById("tcOv").scrollTop = 0; tcBehind(); if (SES.open) renderSession(); tcTick();
   } finally { btn.disabled = false; }
 }
@@ -258,7 +258,7 @@ function tcOut(px, k) {
   if (!Number.isFinite(r) || Math.abs(r) > 20) { toast("Ce prix de sortie est trop loin de ton entrée. Vérifie-le."); return; }
   const atStop = Math.abs(px - tcStop(l)) <= 0.05 * Math.abs(l.en - l.sl);
   if (m.r1 && !tcBe(l) && r < 0) q.push("Pas passé à BE à 1R");
-  if (!atStop && r > -0.95 && r < PLAN.tp - 0.1) q.push("Sortie avant l'objectif");
+  if (!atStop && r > -0.95 && r < rrOf(l).tp - 0.1) q.push("Sortie avant l'objectif");
   TC.panel = ""; tcSet({ out: { px, r, h: tcHm(when) }, manque: q }); tcSheet();
 }
 /* la fiche du Journal, déjà remplie avec ce que l'application sait */
@@ -287,7 +287,7 @@ const TC_DO = {
 };
 document.addEventListener("click", (e) => {
   const b = e.target.closest && e.target.closest("[data-tc], [data-tcx]"); if (!b) return;
-  if (b.dataset.tcx) { const l = tcGet(), k = b.dataset.tcx; tcOut(k === "sl" ? tcStop(l) : k === "tp" ? tcAt(l, PLAN.tp) : k === "max" ? tcAt(l, PLAN.max) : TC.ev.px, k); return; }
+  if (b.dataset.tcx) { const l = tcGet(), k = b.dataset.tcx; tcOut(k === "sl" ? tcStop(l) : k === "tp" ? tcAt(l, rrOf(l).tp) : k === "max" ? tcAt(l, rrOf(l).max) : TC.ev.px, k); return; }
   if (TC_DO[b.dataset.tc]) TC_DO[b.dataset.tc]();
 });
 document.addEventListener("submit", (e) => {

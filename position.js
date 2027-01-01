@@ -9,7 +9,8 @@ function posOf(r) {
   if (r.pos) return r.pos;
   const t = x.at[3].t + TF_MS[x.tf], en = x.open ? x.open.p : x.E[x.k].c, sl = x.ext, R = (en - sl) * d;
   if (!(R > 0)) return null;
-  const P = { d, en, sl, r: R, t, tp1: en + d * PLAN.tp1 * R, tp2: en + d * PLAN.tp * R }, B = r.data.M15.filter((b) => b.t >= t);
+  const q0 = prAnswer(r.m, { t, d, cont: !!r.cont }), own = q0 && q0.st === "open" ? q0 : null, tp = own ? rrOf(own).tp : PLAN.tp; // celle que j'ai prise garde son objectif
+  const P = { d, en, sl, r: R, t, own, tp, tp1: en + d * PLAN.tp1 * R, tp2: en + d * tp * R }, B = r.data.M15.filter((b) => b.t >= t);
   P.st = followPos(P, B); P.end = null;
   if (["sl", "be", "tp2"].includes(P.st)) for (let i = 1; i <= B.length; i++) if (followPos(P, B.slice(0, i)) === P.st) { P.end = B[i - 1].t; break; }
   // la cible : la première liquidité à 1R ou plus. Avant TP1, ce n'est pas une cible mais un obstacle possible (near)
@@ -22,7 +23,7 @@ function posDraw(P, B, f) {
   return (g, X, Y, W, tag) => {
     const a = X(anIdx(B, P.t)), z = P.end ? X(anIdx(B, P.end)) : W, b = Math.min(W, Math.max(z, a + 70)); if (a == null || a > W || b < 0) return;
     const ye = Y(P.en), box = (p, c) => { const y = Y(p); g.fillStyle = c; g.fillRect(a, Math.min(y, ye), b - a, Math.abs(y - ye)); };
-    const L = [[P.tp2, `Objectif ${rT(PLAN.tp)} ${f(P.tp2)}`, TR_COL.up, []], ...(beOn() ? [[P.tp1, `TP1 · BE ${f(P.tp1)}`, TR_COL.up, [4, 3]]] : []), [P.en, `${P.d === 1 ? "Achat" : "Vente"} ${f(P.en)}`, "#fff", []], [P.sl, `Stop ${f(P.sl)}`, TR_COL.dn, []]];
+    const L = [[P.tp2, `Objectif ${rT(P.tp || PLAN.tp)} ${f(P.tp2)}`, TR_COL.up, []], ...((P.tp || PLAN.tp) > PLAN.tp1 ? [[P.tp1, `TP1 · BE ${f(P.tp1)}`, TR_COL.up, [4, 3]]] : []), [P.en, `${P.d === 1 ? "Achat" : "Vente"} ${f(P.en)}`, "#fff", []], [P.sl, `Stop ${f(P.sl)}`, TR_COL.dn, []]];
     box(P.tp2, "rgba(38,166,154,.26)"); box(P.sl, "rgba(239,83,80,.3)");
     L.forEach(([p, , c, d]) => { g.setLineDash(d); g.strokeStyle = c; g.lineWidth = 1.3; g.beginPath(); g.moveTo(a, Y(p)); g.lineTo(b, Y(p)); g.stroke(); });
     if (P.liq && P.lr <= 5) { g.setLineDash([2, 4]); g.strokeStyle = "#60a5fa"; g.beginPath(); g.moveTo(Math.max(0, a - 40), Y(P.liq.p)); g.lineTo(W, Y(P.liq.p)); g.stroke(); }

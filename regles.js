@@ -31,9 +31,25 @@ function rgClean(v) {
   if (Array.isArray(v.perso)) o.perso = v.perso.filter((p) => p && p.id && String(p.t || "").trim()).slice(0, 8).map((p) => ({ id: String(p.id), t: String(p.t).trim().slice(0, 140) }));
   return o;
 }
-/* une position ouverte avant le passage à 3R garde l'objectif qu'elle avait (1,5R, 2R au maximum) jusqu'à sa sortie */
-const rgHold = () => { const v = DB.get("regles", null), l = tcGet(); return !(v && RG_TP.includes(Number(v.tp))) && (prOpen().some((p) => (p.tp || 1.5) !== RG_BASE.tp) || !!(l && (l.tp || 1.5) !== RG_BASE.tp)); };
-const rgGet = () => { const v = rgClean(DB.get("regles", null)); return rgHold() ? { ...v, tp: 1.5, max: 2 } : v; };
+const rgGet = () => rgClean(DB.get("regles", null));
+/* chaque position garde l'objectif et la limite qu'elle avait à l'entrée, même si je change mes règles ensuite.
+   Celles d'avant le 31/12/2026 ne les ont pas notés : c'étaient ceux de mes règles enregistrées, sinon 1,5R et 2R */
+const rrOf = (p) => { const v = DB.get("regles", null) || {}, tp = +p.tp || (RG_TP.includes(+v.tp) ? +v.tp : 1.5); return { tp, max: Math.max(tp, +p.max || (p.tp ? 0 : +v.max) || 2) }; };
+function rrFor(p, f) {
+  if (!p || !p.id) return f();
+  const a = PLAN.tp, b = PLAN.max; Object.assign(PLAN, rrOf(p));
+  try { return f(); } finally { PLAN.tp = a; PLAN.max = b; }
+}
+/* tout ce qui lit ou écrit UNE position se fait avec son objectif à elle */
+const rrWrap = (f, own) => (...a) => rrFor(own(...a), () => f(...a));
+tcEval = rrWrap(tcEval, (l) => l); tcAlert = rrWrap(tcAlert, (l) => l); tcState = rrWrap(tcState, (l) => l); tcTrack = rrWrap(tcTrack, (l) => l); tcPanelHtml = rrWrap(tcPanelHtml, (l) => l);
+prEval = rrWrap(prEval, (p) => p); prOpenHtml = rrWrap(prOpenHtml, (p) => p);
+svHtml = rrWrap(svHtml, (r) => (svPos(r) || {}).own); posHtml = rrWrap(posHtml, (r) => (posOf(r) || {}).own);
+/* avant de changer mes règles : les positions ouvertes notent leur objectif de départ */
+function rrKeep() {
+  prOpen().filter((p) => !p.max).forEach((p) => prPut({ ...p, ...rrOf(p) }));
+  const l = tcGet(); if (l && !l.max) DB.set("live", { ...l, ...rrOf(l), _t: Date.now() });
+}
 /* la lecture est-elle encore celle de la 3.0 ? Mes chiffres de test ne valent que pour elle, avec un objectif à 1,5R */
 const rgBase = () => [...RG_KEYS, "poi", "confs", "ltf"].every((k) => JSON.stringify(RG.now[k]) === JSON.stringify(RG_BASE[k]));
 const rgTest = () => rgBase() && PLAN.tp === 1.5;
@@ -100,14 +116,13 @@ function rgCheck(v) {
 }
 
 /* ═════════ l'écran « Modifier mes règles » ═════════ */
-const rgLock = () => prOpen().length > 0 || !!tcGet(); // une position en cours garde son objectif
 const RG_DAY = [[1, "Lun"], [2, "Mar"], [3, "Mer"], [4, "Jeu"], [5, "Ven"], [6, "Sam"], [0, "Dim"]];
 function rgHtml() {
-  const v = RG.d, lock = rgLock();
+  const v = RG.d, live = prOpen().length > 0 || !!(tcGet() && !tcGet().out);
   const b = (k, val, l, on, off = false) => `<button type="button" data-rg="${k}" data-v="${esc(val)}" aria-pressed="${!!on}" class="${on ? "on" : ""}" ${off ? "disabled" : ""}>${l}</button>`;
   const row = (t, s, h) => `<div class="rg-r"><div><b>${t}</b>${s ? `<small>${s}</small>` : ""}</div><div class="rg-o" role="group" aria-label="${t}">${h}</div></div>`;
   const yn = (k, t, s) => row(t, s, b(k, 1, "Oui", v[k]) + b(k, 0, "Non", !v[k]));
-  const one = (k, t, s, L, off) => row(t, s, L.map(([x, l]) => b(k, x, l, v[k] === x, off)).join(""));
+  const one = (k, t, s, L) => row(t, s, L.map(([x, l]) => b(k, x, l, v[k] === x)).join(""));
   const card = (t, h) => `<section class="card rg-c"><h2>${t}</h2>${h}</section>`, ses = (id) => v.ses.find((s) => s[0] === id);
   const hrs = (id, i, val) => `<select data-rgh="${esc(id)}" data-i="${i}" aria-label="${esc(id)}, ${i === 1 ? "début" : "fin"}">${Array.from({ length: 25 }, (_, h) => h).filter((h) => (i === 1 ? h < 24 : h > 0)).map((h) => `<option value="${h * 60}" ${h * 60 === val ? "selected" : ""}>${String(h).padStart(2, "0")} h</option>`).join("")}</select>`;
   const zv = v.h4 && v.h1 ? "both" : v.h4 ? "h4" : "h1", dirty = JSON.stringify(rgClean(v)) !== JSON.stringify(RG.now);
@@ -125,8 +140,8 @@ function rgHtml() {
     + row("Clôture en", "Une mèche ne compte jamais.", b("ltf", "both", "M30 ou M15", v.ltf.length === 2) + b("ltf", "M30", "M30 seulement", v.ltf.length === 1 && v.ltf[0] === "M30") + b("ltf", "M15", "M15 seulement", v.ltf.length === 1 && v.ltf[0] === "M15"))
     + (v.ltf.includes("M15") ? yn("cont", "Continuation", "Après la première entrée, une FVG M15 laissée en route.") : row("Continuation", "Elle se lit en M15 : ajoute le M15 pour l'utiliser.", `<span class="chip dim">Pas possible</span>`)))}
   ${card("Ma sortie et mes limites", row("Stop et BE", "Pas encore réglables.", `<span class="chip">Derrière le dernier swing</span><span class="chip">BE à 1R</span>`)
-    + one("tp", "Objectif", lock ? "Tu as une position en cours : tu pourras changer à sa clôture." : "", RG_TP.map((x) => [x, rT(x)]), lock)
-    + one("max", "Jamais plus loin que", "", [...new Set([v.tp, 1.5, 2, 2.5, 3, v.max])].filter((x) => x >= v.tp).sort((a, b) => a - b).map((x) => [x, rT(x)]), lock)
+    + one("tp", "Objectif", live ? "Pour mes prochains trades. Ma position en cours garde son objectif de départ." : "", RG_TP.map((x) => [x, rT(x)]))
+    + one("max", "Jamais plus loin que", "", [...new Set([v.tp, 1.5, 2, 2.5, 3, v.max])].filter((x) => x >= v.tp).sort((a, b) => a - b).map((x) => [x, rT(x)]))
     + one("trades", "Trades par jour", "", [1, 2, 3, 4, 5].map((x) => [x, x])) + one("losses", "Pertes qui ferment ma journée", "", [1, 2, 3, 4, 5].filter((x) => x <= v.trades).map((x) => [x, x]))
     + row("Mon lot", v.risk ? "La calculatrice trouve le lot de chaque trade avec mon capital et mon stop." : "Le même lot à chaque trade.", b("lotm", "fix", "Fixe", !v.risk) + b("lotm", "risk", "Selon mon risque", !!v.risk) + (v.risk ? `<input type="text" inputmode="decimal" id="rgRisk" aria-label="Mon risque par trade, en % de mon capital" value="${esc(String(v.risk).replace(".", ","))}"><span>%</span>` : `<input type="text" inputmode="decimal" id="rgLot" aria-label="Mon lot" value="${esc(String(v.lot).replace(".", ","))}">`)))}
   ${card("Quand je trade", `<p class="note">Heure de Toronto. Mes anciens trades sont classés avec ces heures aussi.</p>` + Object.keys(RG_SES).map((id) => { const s = ses(id); return row(id, "", b("ses", id, s ? "Oui" : "Non", s) + (s ? `<span class="rg-h">${hrs(id, 1, s[1])}<i>à</i>${hrs(id, 2, s[2])}</span>` : "")); }).join("")
@@ -135,7 +150,7 @@ function rgHtml() {
   ${card("Mes autres règles", `<p class="note">Une règle que l'application ne sait pas lire. Elle s'ajoute à ma checklist, et c'est moi qui la vérifie.</p>
     ${v.perso.map((p) => `<div class="rg-p"><span>${esc(p.t)}</span><button type="button" class="icon-btn" data-rg="pdel" data-v="${esc(p.id)}" aria-label="Retirer cette règle">✕</button></div>`).join("")}
     ${v.perso.length < 8 ? `<div class="rg-a"><input type="text" id="rgTxt" maxlength="140" aria-label="Ma règle" placeholder="ex. Le DXY va dans le sens inverse de l'or" value="${esc(RG.txt)}"><button type="button" class="btn" data-rg="padd">Ajouter</button></div>` : ""}`)}
-  ${JSON.stringify(rgClean({ ...v, nom: "" })) !== JSON.stringify(RG_BASE) ? `<p class="rg-b"><button type="button" class="btn ghost" data-rg="base" ${lock && (v.tp !== RG_BASE.tp || v.max !== RG_BASE.max) ? "disabled" : ""}>Reprendre la Juv Stratégie 3.0</button></p>` : ""}
+  ${JSON.stringify(rgClean({ ...v, nom: "" })) !== JSON.stringify(RG_BASE) ? `<p class="rg-b"><button type="button" class="btn ghost" data-rg="base">Reprendre la Juv Stratégie 3.0</button></p>` : ""}
   <div class="rg-s ${dirty ? "on" : ""}"><button type="button" class="btn red" data-rg="save" ${dirty ? "" : "hidden"}>Enregistrer mes règles</button></div>`;
 }
 function rgOpen() { RG.d = rgGet(); RG.txt = ""; RG.open = true; render(); window.scrollTo(0, 0); }
@@ -152,9 +167,7 @@ function rgClick(b) {
   if (k === "save") {
     const lot = parseFloat(String(v.lot).replace(",", ".")); if (!(lot > 0 && lot <= 100)) { toast("Écris ton lot, par exemple 0,01."); return; }
     if (Number.isNaN(v.risk) || v.risk > 20) { toast("Écris ton risque par trade, par exemple 1. Le maximum est 20 %."); return; }
-    if (rgLock() && (v.tp !== RG.now.tp || v.max !== RG.now.max)) { toast("Tu as une position en cours : ton objectif ne change pas avant sa clôture."); return; }
-    const o = rgClean({ ...v, lot }); if (rgHold()) { delete o.tp; delete o.max; } // gardé le temps de la position, pas enregistré
-    DB.set("regles", o); rgApply(); CL = loadCL(); RG.open = false; tickClock(); render(); window.scrollTo(0, 0); toast("Tes règles sont enregistrées. L'application les suit."); return;
+    rrKeep(); DB.set("regles", rgClean({ ...v, lot })); rgApply(); CL = loadCL(); RG.open = false; tickClock(); render(); window.scrollTo(0, 0); toast("Tes règles sont enregistrées. L'application les suit."); return;
   }
   if (k === "base") { RG.d = rgCopy(RG_BASE); toast("Règles de la 3.0 remises. Il reste à enregistrer."); return rgPaint(); }
   if (k === "lotm") v.risk = x === "fix" ? 0 : v.risk || 1;

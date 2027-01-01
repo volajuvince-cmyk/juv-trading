@@ -27,12 +27,12 @@ function svPos(r) {
   if (l && l.marche === r.m) {
     const e = TC.ev, m = e ? e.m : {}, off = e && e.off ? e.off.v : 0, d = tcDir(l);
     if (l.out || m.sl || (e && e.off.far)) return null;
-    return { live: l, d, en: l.en - off, sl: l.sl - off, stop: tcStop(l) - off, be: tcBe(l), r: Math.abs(l.en - l.sl), t: l.t0, off, hit: m.r15 ? "tp2" : m.r1 ? "tp1" : "open", cz: cz && r.dir === d && Math.abs(cz.t - l.t0) < 3 * 3600000 ? cz.z : null };
+    return { live: l, own: l, d, en: l.en - off, sl: l.sl - off, stop: tcStop(l) - off, be: tcBe(l), r: Math.abs(l.en - l.sl), t: l.t0, off, hit: m.r15 ? "tp2" : m.r1 ? "tp1" : "open", cz: cz && r.dir === d && Math.abs(cz.t - l.t0) < 3 * 3600000 ? cz.z : null };
   }
   const z = prOpen(r.m)[0]; // une position que j'ai prise : ses vrais prix, jusqu'à ma sortie
   if (z) {
     const e = PR.ev[z.id], off = (e && e.off) || 0, be = !!(e && e.r1), en = z.en - off;
-    return { mine: z.id, d: z.d, en, sl: z.sl - off, stop: be ? en : z.sl - off, be, r: prR(z), t: z.t0, off, hit: be ? "tp1" : "open", cz: cz && r.dir === z.d && Math.abs(cz.t - z.t) < 60000 ? cz.z : null };
+    return { mine: z.id, own: z, d: z.d, en, sl: z.sl - off, stop: be ? en : z.sl - off, be, r: prR(z), t: z.t0, off, hit: be ? "tp1" : "open", cz: cz && r.dir === z.d && Math.abs(cz.t - z.t) < 60000 ? cz.z : null };
   }
   let P = posOf(r);
   if (!P && now && now.en != null && r.dir) P = { d: r.dir, en: now.en, sl: now.sl, r: (now.en - now.sl) * r.dir, t: now.t, st: now.res };
