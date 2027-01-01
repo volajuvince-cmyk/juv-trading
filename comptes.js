@@ -262,7 +262,7 @@ const mbImgGet = async (id) => { try { const d = await mbGet("donnees", MB.s.uid
 /* ── l'Académie ── */
 /* ce que les membres reçoivent : jamais la référence à une vidéo de mes études, ni d'où vient l'exercice */
 const acShare = (x) => acOn(x) && (x.k === "exo" || !!acUrl(x.link) || (x.k === "live" && !!acUrl(x.rep)));
-const mbPack0 = (no) => JSON.stringify(getAcad().filter(acShare).sort((a, b) => a.at - b.at).map((x) => ({ id: x.id, at: x.at, k: x.k, th: x.th, titre: x.titre.trim(), txt: x.txt.trim(), link: acUrl(x.link), rep: acUrl(x.rep), date: x.date, h: x.h, min: x.min, sol: x.sol.trim(), but: x.but, ...(acOkCov(x.cov) && !no.has(x.id) ? { cov: x.cov } : {}) })));
+const mbPack0 = (no) => JSON.stringify(getAcad().filter(acShare).sort((a, b) => a.at - b.at).map((x) => ({ id: x.id, at: x.at, k: x.k, th: x.th, titre: x.titre.trim(), txt: x.txt.trim(), link: acUrl(x.link), rep: acUrl(x.rep), date: x.date, h: x.h, min: x.min, sol: x.sol.trim(), but: x.but, ...(Number.isInteger(x.niv) ? { niv: x.niv } : {}), ...(Number.isFinite(x.pos) ? { pos: x.pos } : {}), ...(acOkCov(x.cov) && !no.has(x.id) ? { cov: x.cov } : {}) })));
 /* la liste a une taille limite : si mes photos la dépassent, les plus anciennes qui ont déjà une affiche YouTube restent chez moi */
 function mbPack() {
   const no = new Set(), L = getAcad().filter((x) => x.cov && acYtOf(x)).sort((a, b) => a.at - b.at); let v = mbPack0(no);

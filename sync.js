@@ -3,7 +3,7 @@
 "use strict";
 
 const SY = { key: "juvsync.cfg", metaKey: NS === "juv." ? "juvsync.meta" : NS + "#dates", busy: false, again: false, tm: null, last: 0, err: "", applying: false };
-const SYNC_KEYS = ["trades", "tradesDel", "reviews", "monthReviews", "weeks", "prep", "events", "riskDays", "contracts", "valid", "checklist.v1", "checklists", "checklistsDel", "etudes", "etudesDel", "acad", "acadDel", "live", "zonePick", "prises", "regles", "poiJour", "train"];
+const SYNC_KEYS = ["trades", "tradesDel", "reviews", "monthReviews", "weeks", "prep", "events", "riskDays", "contracts", "valid", "checklist.v1", "checklists", "checklistsDel", "etudes", "etudesDel", "acad", "acadDel", "acVu", "live", "zonePick", "prises", "regles", "poiJour", "train"];
 const syncCfg = () => { try { return JSON.parse(localStorage.getItem(SY.key)) || null; } catch (e) { return null; } };
 /* possible en ligne, et dans la version ordinateur ouverte sur ce PC. Pas par le Wi-Fi (adresse http sans protection) : la clé n'y serait pas à l'abri. */
 const syncable = () => !mbIs() && (!SERVED || ["localhost", "127.0.0.1"].includes(location.hostname));
@@ -48,7 +48,7 @@ function syncMerge(k, L, Rm, tL, tR, del) {
     return o;
   }
   if (k === "events") { const m = new Map(Rm.map((t) => [t.id, t])); L.forEach((t) => m.set(t.id, tL >= tR || !m.has(t.id) ? t : m.get(t.id))); return [...m.values()]; }
-  if (["reviews", "monthReviews", "valid", "contracts", "zonePick"].includes(k)) return tL >= tR ? { ...Rm, ...L } : { ...L, ...Rm };
+  if (["acVu", "reviews", "monthReviews", "valid", "contracts", "zonePick"].includes(k)) return tL >= tR ? { ...Rm, ...L } : { ...L, ...Rm };
   return tL >= tR ? L : Rm;
 }
 async function syncNow() {
